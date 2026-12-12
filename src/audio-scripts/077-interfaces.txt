@@ -1,0 +1,133 @@
+Interfaces. [pause short] In this lesson, you'll discover why interfaces are the single most important design tool in this entire module, [pause short] and how they let you test, swap, and build software across teams without anyone stepping on each other's code. [pause short]
+
+When you first met interfaces, they probably looked like a bit of a formality. [pause short] A contract starting with a capital I, implemented by one class, [pause short] mostly written because a tutorial told you to put it there. [pause short] In a real codebase, interfaces do something much bigger. [pause short] They're the seams along which a system can be cut apart, [pause short] tested in pieces, and reassembled with completely different parts whenever you want. [pause short]
+
+Think about an order service that takes three dependencies: [pause short] an inventory repository, a payment gateway, and an order notifier. [pause short] When an order comes in, the service checks stock, charges the customer, reserves the items, and sends a notification. [pause short] Because every one of those helpers is an interface, [pause short] an automated test can run that entire process in milliseconds. [pause short] There's no real database, no network call, and no real bank involved. [pause short] The test supplies fake helpers, [pause short] while production supplies the real SQL database, the Stripe payment service, and a real email notifier. [pause short] The order service code stays completely identical in both cases. [pause short] It only ever sees the interfaces. [pause short]
+
+By the end of this lesson, you'll understand default interface methods, [pause short] how interfaces compare honestly to abstract classes, [pause short] how to design interfaces specifically for testability and dependency injection, [pause short] and how interface contracts act as boundaries between entire teams. [pause short]
+
+[pause long] A quick refresher, at intermediate depth. [pause short]
+
+Let's quickly refresh the basics before going deeper. [pause short] An interface declares a set of members, like methods, properties, events, and indexers. [pause short] It holds no state, and historically, it held no implementation either. [pause short] Any class or struct can implement an interface, [pause short] no matter what else that class inherits from. [pause short] What's new at this depth is understanding why that rule of having no state and being implementable from anywhere gives you so much power, [pause short] and how the language expanded interfaces starting with C sharp eight. [pause short]
+
+[pause long] Default interface methods. [pause short]
+
+Before C sharp eight, every single member inside an interface was abstract. [pause short] That meant every class implementing the interface had to write out every method by hand, [pause short] even repetitive boilerplate that looked the same everywhere. [pause short] C sharp eight changed that by introducing default interface methods. [pause short] An interface member can now carry a real body with working code, [pause short] which implementing classes inherit automatically unless they choose to override it. [pause short]
+
+Imagine an interface called I Auditable Entity. [pause short] It requires two date properties: Created At Utc, and Modified At Utc. [pause short] Inside that interface, we can now also write a method called Describe Age, [pause short] complete with code that calculates how many days have passed since creation. [pause short] If it was created less than a day ago, it returns the text, Created today. [pause short] Otherwise, it returns how many days ago it was created. [pause short]
+
+Now, when an Invoice class implements that interface, [pause short] it provides the creation date, [pause short] but it doesn't need to write Describe Age at all. [pause short] It gets that working method for free. [pause short] If you hold that invoice in a variable typed as I Auditable Entity and call Describe Age, [pause short] it runs that default code and prints the age. [pause short]
+
+This feature was created to solve a serious problem called A P I evolution. [pause short] Imagine you published a popular library used by thousands of developers. [pause short] If you added a new method to an interface, you'd break everyone's code, [pause short] because none of their classes implemented your new method yet. [pause short] With default interface methods, you can add a new member with a default body. [pause short] Existing code keeps compiling without breaking, [pause short] inheriting the default until developers decide to customize it. [pause short]
+
+Here's an important gotcha to watch out for. [pause short] A default interface method can only be called through the interface type. [pause short] If your variable is typed as Invoice directly, and Invoice didn't declare Describe Age itself, [pause short] the compiler won't let you call it on that variable. [pause short] You have to view it through the interface first. [pause short]
+
+[pause long] The big picture: interfaces as team boundaries. [pause short]
+
+In a real company, interfaces aren't just a language trick. [pause short] They're often the physical boundary where one team's responsibility stops and another team's begins. [pause short]
+
+Picture a payment gateway interface. [pause short] The platform team owns the contract, an interface named I Payment Gateway, [pause short] which defines a Charge Async method taking an amount, a currency, and a token. [pause short] The checkout team writes their code against that interface. [pause short] They can ship features day in and day out without waiting on the payments team's release schedule. [pause short] Meanwhile, the payments team builds the concrete classes, [pause short] like Stripe Gateway or Pay Pal Gateway. [pause short] They're completely free to swap providers or rewrite their internal code, [pause short] as long as they honor the promise laid out in the interface. [pause short]
+
+Neither team needs to read the other team's source code. [pause short] They only need to agree on the interface. [pause short] That's a much stronger form of decoupling than hoping people don't break your code, [pause short] because the compiler enforces the agreement on every build. [pause short]
+
+[pause long] Designing interfaces for testability and dependency injection. [pause short]
+
+Not every interface is easy to test against. [pause short] A few good habits make the difference between an interface that makes testing a breeze, [pause short] and one that makes testing painful. [pause short]
+
+First, model the behavior your caller actually needs, [pause short] not everything the concrete tool happens to offer. [pause short] An I Payment Gateway interface should have methods like Charge Async and Refund Async. [pause short] It shouldn't include a dozen internal configuration methods meant only for Stripe. [pause short]
+
+Second, keep asynchronous methods consistent and cancellable. [pause short] Putting a Cancellation Token parameter on every member that talks to the network or disk means your real code and your test fakes both handle timeouts and cancellations gracefully. [pause short]
+
+Third, avoid leaking implementation details into your method signatures. [pause short] If an interface method returns a Stripe Charge Response instead of a neutral Payment Result, [pause short] every test fake and every caller is now tied to Stripe's specific data format. [pause short] That ruins the whole point of having an abstraction. [pause short]
+
+Fourth, favor several small, focused interfaces over one giant interface that tries to do everything. [pause short]
+
+[pause long] A simple example: testable by construction. [pause short]
+
+Let's see how an interface makes something untestable completely predictable. [pause short]
+
+Think of an interface called I Clock, [pause short] with a single property called Utc Now, returning a Date Time. [pause short] In real production code, a System Clock class implements I Clock and returns the real wall-clock time from the operating system. [pause short] But for testing, we can write a Fake Clock class that implements I Clock and always returns a fixed date, [pause short] like the first of January, twenty twenty-six. [pause short]
+
+Now look at a Subscription Service. [pause short] It receives an I Clock in its constructor, [pause short] and its Is Expired method checks if the current time is past the subscription expiration date. [pause short]
+
+In a test, we hand the service our Fake Clock, [pause short] pass in a subscription that expired on the thirty-first of December, twenty twenty-five, [pause short] and check if it's expired. [pause short] It returns true immediately, [pause short] every single time. [pause short] There's no waiting for time to pass, and no flaky tests that fail depending on what day you run them. [pause short] Wrapping something as simple as the current time behind an interface gives you complete control over your tests. [pause short] You'll see this same pattern in production for file systems, random numbers, and environment variables. [pause short]
+
+[pause long] A real-world example: testing the order service. [pause short]
+
+Now let's look at the order service from earlier, and see how we test it with zero infrastructure. [pause short]
+
+We have an interface called I Inventory Repository, [pause short] with two methods: Has Stock Async and Reserve Async. [pause short] To test our order service, we write a small class called Fake Inventory Repository that implements that interface. [pause short] It has a simple boolean property to say whether stock is available, [pause short] and another boolean flag that records whether Reserve Async was ever called. [pause short]
+
+In our test, we set the stock availability to false. [pause short] Then we pass that fake repository, along with a fake payment gateway and a fake notifier, [pause short] straight into the order service constructor. [pause short] We call Place Order Async. [pause short]
+
+The order service runs, sees there's no stock, and returns an out of stock result. [pause short] We can instantly assert that the result is out of stock, [pause short] and assert that Reserve Async was never called. [pause short]
+
+Notice why this is so valuable. [pause short] We verified genuine business logic, that we never reserve items when stock is missing, [pause short] without touching a database, a network socket, or a payment sandbox. [pause short] The fake is plain, readable code that needs no external mocking tools, [pause short] because our interface is small and focused. [pause short] That same seam is what makes dependency injection work in production: [pause short] the exact same order service runs against real systems in production, and lightweight fakes in testing. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what the dot net runtime actually does when an interface method gets called. [pause short]
+
+First, whenever a class implements an interface, the runtime builds an interface map for that type. [pause short] It tracks exactly which concrete method satisfies each interface member. [pause short] This map is created once, the moment the type is loaded into memory. [pause short]
+
+Second, when your code calls a method through an interface reference, [pause short] the runtime uses that interface map to look up the real method on the underlying object, [pause short] very much like virtual method lookup. [pause short]
+
+Third, if the class didn't override a default interface method, [pause short] the runtime routes the call straight to the default implementation inside the interface itself, [pause short] provided the variable is typed as the interface. [pause short]
+
+Fourth, interfaces have no storage of their own. [pause short] An interface reference is just a reference pointing to the object on the heap, [pause short] paired with type information so the runtime knows how to dispatch calls. [pause short] There's no extra interface object created in memory. [pause short]
+
+[pause long] Abstract class versus interface: the full comparison. [pause short]
+
+Let's compare abstract classes and interfaces head-to-head across every key difference. [pause short]
+
+First, holding data and state. [pause short] An abstract class can have instance fields and hold state, [pause short] while an interface cannot hold instance state. [pause short]
+
+Second, constructors. [pause short] An abstract class can have constructors to initialize its state, [pause short] while an interface cannot have constructors. [pause short]
+
+Third, multiple usage. [pause short] A class can only inherit from exactly one abstract class, because C sharp uses single class inheritance. [pause short] On the other hand, a class can implement as many interfaces as you like. [pause short]
+
+Fourth, real implementation code. [pause short] An abstract class can freely include full method bodies. [pause short] An interface can also include code through default interface methods, [pause short] but that code is only reachable when calling through the interface type. [pause short]
+
+Fifth, access modifiers. [pause short] An abstract class supports the full range of access, like public, protected, and private. [pause short] Interface members, by default, define a public contract. [pause short]
+
+Sixth, the relationship they describe. [pause short] An abstract class describes an is-a relationship, representing a genuine shared family with shared code. [pause short] An interface describes a can-do capability, independent of what kind of object is doing the work. [pause short]
+
+Seventh, what each is best for. [pause short] An abstract class is best for a stable family tree where you want to write shared setup and helper code once. [pause short] An interface is best for a contract that totally unrelated types can implement, [pause short] acting as the seam for testing and dependency injection. [pause short]
+
+And finally, team boundaries. [pause short] Abstract classes make weak team boundaries, [pause short] because they force everyone into a shared inheritance tree and tightly couple the teams' classes together. [pause short] Interfaces make fantastic team boundaries, [pause short] because teams only need to agree on the contract, [pause short] without caring how the other team builds their classes. [pause short] That freedom is often the deciding factor in large software systems. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is leaking implementation details into an interface. [pause short] For example, putting a method on I Payment Gateway that returns a Stripe Charge Response. [pause short] That ties every implementer and every test fake to Stripe's specific data structures. [pause short] Instead, return a neutral result type owned by the interface, [pause short] and let the Stripe class convert its data into that neutral format. [pause short]
+
+The second mistake is assuming default interface methods work just like base class methods. [pause short] If an Invoice class implements I Auditable Entity and inherits a default Describe Age method, [pause short] you can't call Describe Age directly on a variable of type Invoice. [pause short] The compiler will give you an error. [pause short] You have to view that invoice through the I Auditable Entity interface type to call it. [pause short]
+
+The third mistake is creating an interface for every single concrete class out of habit. [pause short] Mechanically writing an I Order Service for Order Service, or an I Customer Service for Customer Service, [pause short] when there's only ever one implementation and no real seam needed. [pause short] Only introduce an interface when there's a genuine reason, [pause short] like needing a seam for testing, [pause short] having multiple real implementations, [pause short] or establishing a boundary between different teams. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for an interface when a class depends on external systems that you'll want to fake during tests, [pause short] such as databases, web requests, the system clock, or the disk. [pause short]
+
+Use an interface when two or more different implementations exist or are expected, [pause short] such as different payment gateways, different notification tools, or separate versions for production and testing. [pause short]
+
+And use an interface whenever you're defining a boundary between different modules, layers, or teams, [pause short] where both sides need a stable contract that doesn't dictate how either side organizes its own classes. [pause short]
+
+A good rule of thumb is this: [pause short] if you find yourself saying, I need to test this without calling a real service, [pause short] an interface around that service is your answer. [pause short] But if there's only one implementation, no realistic second one, and no testing seam required, [pause short] keep it simple and use a regular concrete class. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+An interface is a promise about behavior, [pause short] with no opinion about what kind of object fulfills it. [pause short] A default interface method is a fallback implementation, reachable only through the interface itself. [pause short]
+
+Remember, an interface is a seam, [pause short] the place where your system can be taken apart for testing and swapped in production. [pause short] Interfaces leave your single inheritance slot completely free. [pause short] And a well-designed interface focuses on what the caller needs, [pause short] rather than everything a specific tool happens to provide. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Default interface methods let interfaces carry real code, [pause short] helping published libraries grow without breaking existing implementations, [pause short] though you can only call them through the interface type. [pause short]
+
+Choosing between an abstract class and an interface comes down to whether you need state and constructors, [pause short] whether you need to implement multiple contracts, [pause short] and whether you're describing what an object is, or what it can do. [pause short]
+
+Interfaces built for testing stay small and focused, [pause short] use neutral return types, [pause short] and model what the calling code actually needs. [pause short]
+
+Most of all, an interface is a design seam. [pause short] It lets your code run against lightweight fakes in tests, [pause short] and real infrastructure in production, without changing a single line of your business logic. [pause short] And it serves as an agreement between teams, [pause short] letting you build and ship software independently with the safety of compiler checks. [pause short]
+
+That's the end of this lesson on interfaces. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

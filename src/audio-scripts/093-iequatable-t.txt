@@ -1,0 +1,139 @@
+I Equatable of T. [pause short] By the end of this lesson, you'll know why this interface exists, [pause short] how it stops dot net from boxing your structs, [pause short] and how to write it properly alongside Equals and Get Hash Code. [pause short]
+
+In the previous lesson, you learned how to override Equals and Get Hash Code so your custom types compare by value. [pause short] That works great, [pause short] but when you compare a struct, an ordinary call to Equals taking an object quietly forces your struct into a box on the heap. [pause short] I Equatable of T exists so it never has to do that. [pause short]
+
+On the page, there's a simple Coordinate struct with latitude and longitude. [pause short] It overrides Equals taking an object and Get Hash Code. [pause short] When you compare coordinate a to coordinate b, it works correctly, [pause short] but behind the scenes, passing that struct into a method that expects an object causes boxing. [pause short] That means dot net allocates memory on the heap every single time you compare two coordinates, [pause short] even though neither coordinate needs the heap at all. [pause short]
+
+In this lesson, you'll learn how I Equatable of T solves this problem, [pause short] why it matters most for value types, [pause short] and how reference types benefit too. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple way to think about it. [pause short] I Equatable of T is a second, more specific way for a type to say, here's how you compare me to another instance of my own exact type. [pause short]
+
+The general-purpose Equals method has to accept literally anything, [pause short] which means it takes an object and figures out what type it is while your program runs. [pause short] In contrast, I Equatable of T gives you an Equals method that already knows the exact type at compile time. [pause short]
+
+Now for the technical definition. [pause short] I Equatable of T is a generic interface with just one method, called Equals, [pause short] which takes a nullable T and returns a boolean. [pause short]
+
+Notice that this is an overload, not an override. [pause short] When your type implements this interface, it ends up with two Equals methods sitting side by side. [pause short] One is the inherited Equals taking an object, [pause short] and the other is the new, strongly-typed Equals taking your exact type. [pause short] The compiler picks whichever one matches the argument you pass in. [pause short] And for a struct, calling the strongly-typed overload never boxes either value. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem this interface solves. [pause short]
+
+As you learned back in the lesson on value types and reference types, [pause short] a value type gets boxed the moment you hand it to something expecting an object. [pause short] Boxing takes that value from the stack and copies it into a new object on the heap. [pause short] That heap allocation comes with a real, measurable performance cost. [pause short]
+
+Because the standard Equals method has an object parameter, calling it on a struct boxes the argument every single time. [pause short]
+
+Now imagine checking for duplicates across a million coordinates in a loop, [pause short] or looking up items inside a Hash Set of Coordinate. [pause short] A million unnecessary boxing allocations creates real garbage collection pressure, [pause short] and it's all caused by the parameter type on Equals. [pause short] Comparing two sets of numbers shouldn't touch the heap at all. [pause short]
+
+Here's how I Equatable of T fixes this. [pause short]
+
+Its Equals method takes a concrete type parameter instead of an object. [pause short] For our Coordinate struct, the method signature becomes Equals taking a Coordinate. [pause short] Because the method expects a Coordinate directly, neither the caller nor the argument ever needs to turn into an object. [pause short]
+
+Even better, dot net's generic collections, such as List of T dot Contains, Dictionary, and Hash Set of T, [pause short] all check whether your type implements I Equatable of T. [pause short] If it does, they call the strongly-typed overload automatically. [pause short] That means implementing this one method makes comparisons across your entire codebase boxing-free, [pause short] without changing any of the code calling your type. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare what happens with and without this interface on a struct. [pause short]
+
+Without I Equatable of T, you only have Equals taking an object. [pause short] When you compare a to b, b is boxed to fit that object parameter. [pause short] That triggers a heap allocation on every single comparison. [pause short]
+
+With I Equatable of Coordinate implemented, you compare a to b, [pause short] and the compiler picks the strongly-typed Equals taking Coordinate. [pause short] No boxing happens, and there's no heap allocation at all. [pause short]
+
+[pause long] How it works. [pause short]
+
+Implementing I Equatable of T correctly takes four clear steps. [pause short]
+
+Step one is implementing the strongly-typed Equals method. [pause short] In the Coordinate struct, you write public bool Equals taking a Coordinate called other. [pause short] Inside, you check that Latitude matches other dot Latitude, and Longitude matches other dot Longitude. [pause short] This is where your real comparison logic lives. [pause short] Because both values are typed as Coordinate from start to finish, no boxing occurs anywhere. [pause short]
+
+Step two is overriding Equals taking an object so it delegates straight to your new method. [pause short] You write public override bool Equals taking a nullable object called obj. [pause short] Inside, you check if obj is a Coordinate called other, [pause short] and if so, call Equals passing other. [pause short] You still need this override because older APIs, non-generic collections, and reflection only know about object dot Equals. [pause short] Delegating to your typed method means your equality logic stays in one place and never drifts out of sync. [pause short]
+
+Step three is overriding Get Hash Code, following the exact same rules from the previous lesson. [pause short] You return Hash Code dot Combine passing Latitude and Longitude. [pause short] I Equatable of T adds a new method to your type, [pause short] but it doesn't replace the rule that equal items must produce identical hash codes. [pause short]
+
+Step four is letting generic collections do their job. [pause short] Collections like List dot Contains, Hash Set, and Dictionary automatically detect I Equatable of Coordinate under the hood. [pause short] They use the boxing-free path on their own, with no extra setup required on your part. [pause short]
+
+[pause long] A simple example. [pause short]
+
+On the page, there's a complete Coordinate struct putting all of this together. [pause short]
+
+It defines init-only properties for Latitude and Longitude. [pause short] It implements Equals taking a Coordinate, [pause short] overrides Equals taking an object to delegate to it, [pause short] and overrides Get Hash Code using Hash Code dot Combine. [pause short]
+
+Let's see what happens when you use it. [pause short]
+
+First, you create coordinate a and coordinate b with the exact same latitude and longitude. [pause short] When you write a dot Equals b, the compiler picks the strongly-typed method because both sides are known to be Coordinate values. [pause short] That check runs completely boxing-free. [pause short]
+
+Next, if you explicitly store coordinate b in an object variable and pass that to a dot Equals, it still works. [pause short] Dot net calls the object overload, which checks the type and immediately hands the work over to your strongly-typed method. [pause short]
+
+Finally, if you add coordinate a to a Hash Set of Coordinate and check if it contains coordinate b, it prints True. [pause short] The Hash Set uses I Equatable of Coordinate internally, [pause short] giving you high performance lookups with zero heap allocations. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A great real-world example is tracking and deduplicating GPS coordinates in real time. [pause short] Imagine a live feed streaming thousands of location pings every second. [pause short] If every equality check boxes a struct, [pause short] your application will constantly allocate memory on the heap and stutter under heavy garbage collection pressure. [pause short]
+
+On the page, we define a readonly struct called GpsReading that implements I Equatable of GpsReading. [pause short] It has Latitude, Longitude, and a Timestamp property. [pause short]
+
+In its strongly-typed Equals method, it compares only Latitude and Longitude. [pause short] The timestamp is deliberately left out, [pause short] because two pings at the exact same coordinates count as the same physical location. [pause short] It also provides the matching object Equals override and Get Hash Code implementation. [pause short]
+
+Next, a LocationDeduplicator class holds a private Hash Set of GpsReading. [pause short] Its IsNewLocation method takes an incoming reading and calls Add on the set. [pause short]
+
+When you pass in reading one, Add returns True, because it's the first time that location has been seen. [pause short] When you pass in reading two, with the same coordinates but a timestamp one second later, Add returns False. [pause short] It recognizes that the location is a duplicate. [pause short]
+
+Because GpsReading implements I Equatable of GpsReading, [pause short] the Hash Set performs every single comparison without boxing the incoming structs. [pause short] That keeps memory usage flat, even at thousands of readings per second. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of boxing a struct like making a paper photocopy of an ID card just to compare it against another card. [pause short] You didn't actually need a copy, [pause short] but the process demanded one anyway. [pause short] So you make the photocopy, glance at it once to check the details, and throw it in the recycling bin. [pause short] If you do that a million times a day, you've wasted a mountain of paper for no reason. [pause short]
+
+I Equatable of T is the shortcut that lets you compare the two original cards side by side on the desk. [pause short] The check produces the exact same answer, [pause short] but you never touch the photocopier. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+You might be wondering: what about classes? Do reference types benefit from this interface too? [pause short]
+
+The answer is yes, but for a different reason. [pause short]
+
+Classes never box when passed as an object, because a reference is already a reference. [pause short] For a class, the strongly-typed Equals method skips the runtime type-check and cast that object dot Equals has to perform. [pause short] That's a small CPU savings rather than a heap allocation savings, [pause short] but it's still a nice bonus. [pause short]
+
+Here's how generic collections actually use the interface. [pause short] Collections don't call dot Equals directly on your items. [pause short] Instead, they go through a helper called Equality Comparer of T dot Default. [pause short] When a collection is first created, this helper inspects your type once. [pause short] If your type implements I Equatable of T, it picks the fast, typed comparison path. [pause short] If not, it falls back to the slower object dot Equals path. [pause short]
+
+And here's a helpful tip: [pause short] both record and record struct automatically generate a complete I Equatable of T implementation for you behind the scenes. [pause short] Whenever your type is pure data, using a record gives you all of these performance benefits without writing a single line of boilerplate. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First, Equals taking T and Equals taking an object are two separate methods, not an override of one by the other. [pause short] Implementing the interface does not replace object dot Equals. [pause short] Both methods exist at the same time, [pause short] which is why you must still override Equals taking an object and delegate to your typed version. [pause short]
+
+Second, implementing I Equatable of T alone doesn't fix hash-based collections. [pause short] If you implement the interface but forget to override Get Hash Code, [pause short] two equal structs can still produce different hash codes. [pause short] That will break lookups in dictionaries and hash sets. [pause short] All three methods must agree: typed Equals, object Equals, and Get Hash Code. [pause short]
+
+Third, the massive boxing savings is specifically a struct story. [pause short] Don't expect huge memory gains by adding this interface to a class, [pause short] because classes never boxed in the first place. [pause short] The big performance win belongs to structs in high-throughput paths. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is writing inconsistent logic between the two Equals methods. [pause short] On the page, a bad example shows typed Equals checking both latitude and longitude, [pause short] while object Equals only checks latitude because someone forgot longitude! [pause short] That means calling Equals can give different answers depending on which overload is picked. [pause short] Always have object Equals delegate directly to typed Equals so you have one single source of truth. [pause short]
+
+The second mistake is implementing I Equatable of T but forgetting Get Hash Code. [pause short] This breaks the equality contract, causing silent bugs when your struct is used as a dictionary key. [pause short] Treat all three methods as an inseparable package. [pause short]
+
+The third mistake is assuming this interface matters equally for every type. [pause short] Spending time adding it to a class that's rarely compared, or to a struct that's never stored in collections, adds code for almost no real gain. [pause short] Prioritize structs that will actually be compared frequently, like coordinates, dates, or financial amounts. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Implement I Equatable of T whenever you're writing a custom struct that will be compared often, [pause short] especially if it will be stored in a list, set, or dictionary. [pause short] You should also implement it whenever you're already overriding Equals and Get Hash Code on a class, [pause short] since adding it takes very little effort and speeds up type checks. [pause short]
+
+You don't need to write it manually when you use a record or a record struct, [pause short] because the compiler generates it for you automatically. [pause short] And you don't need to worry about it if the type is never compared for equality. [pause short]
+
+As a rule of thumb: for any hand-written struct that lives in collections, [pause short] implement the trio together: typed Equals, object Equals delegating to it, and Get Hash Code. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Equals taking an object is the general-purpose tool that forces a struct into a box. [pause short]
+
+I Equatable of T is the precision tool that compares your struct without boxing. [pause short]
+
+And Equality Comparer of T dot Default is the smart helper inside dot net collections, [pause short] choosing the precision tool automatically whenever you provide it. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+I Equatable of T provides a strongly-typed Equals method, [pause short] allowing structs to be compared without boxing on every call. [pause short] Always make your override of object Equals delegate directly to your typed Equals method, [pause short] keeping your comparison logic in one clean place. [pause short] Generic collections use Equality Comparer of T dot Default, [pause short] which automatically uses your typed Equals method for faster lookups. [pause short] Classes benefit too by skipping runtime type checks, [pause short] and records implement this interface for you right out of the box. [pause short]
+
+That's the end of this lesson on I Equatable of T. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

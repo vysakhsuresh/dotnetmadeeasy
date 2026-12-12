@@ -1,0 +1,137 @@
+Encapsulation in real applications. [pause short] In this lesson, you'll discover how encapsulation goes far beyond private fields, [pause short] becoming the primary tool that protects your business rules from ever being broken. [pause short]
+
+When you first learn object-oriented programming, [pause short] you're taught that encapsulation means making your fields private, [pause short] and giving them public getters and setters. [pause short] But in large codebases, [pause short] that basic approach isn't enough. [pause short]
+
+Imagine a bank account class with two public properties: [pause short] a balance, and a list of transactions. [pause short] Technically, the fields are wrapped in properties. [pause short] But somewhere deep inside a two hundred thousand line codebase, [pause short] a developer writes code that subtracts five hundred dollars from the balance, [pause short] and forgets to add a matching transaction record. [pause short] Now the balance and the transaction history disagree forever. [pause short] Later, another developer testing a demo calls clear on the transactions list, [pause short] wiping out the entire audit trail in a single line. [pause short]
+
+Nothing stopped them, [pause short] because the transactions list was fully public and mutable. [pause short] The fields were private in name, [pause short] but the rules of the account were completely unprotected. [pause short] In this lesson, [pause short] we'll look at what encapsulation is really about: [pause short] protecting your business invariants, [pause short] guarding state transitions, [pause short] and designing domain models that actively defend themselves. [pause short]
+
+[pause long] What is it, at this depth? [pause short]
+
+In everyday C sharp development, [pause short] the real unit of encapsulation isn't just an individual field. [pause short] It's an invariant. [pause short] An invariant is a business rule about an object's state that must remain true at every moment of its existence, [pause short] no matter what method was called, [pause short] or in what order. [pause short]
+
+An invariant isn't a data type. [pause short] It's a guarantee. [pause short] For example, [pause short] the balance must always equal the sum of all transaction amounts. [pause short] Or, an order can move from pending to shipped, [pause short] but it can never move backward. [pause short] Or, a date range's start date can never come after its end date. [pause short] Or, a shopping cart can never contain an item with a quantity of zero or less. [pause short]
+
+Real encapsulation means there's no way to create or modify an object into a state that breaks one of these rules. [pause short] It doesn't mean you wrote a validation method that someone ought to remember to run. [pause short] It means the object itself makes invalid states completely impossible to reach. [pause short]
+
+Let's compare the two styles. [pause short] In property-bag encapsulation, [pause short] fields are just wrapped in public get and set properties. [pause short] No relationship between properties is enforced. [pause short] Any outside caller can set any combination of values, [pause short] leaving invalid states wide open and easily reachable. [pause short]
+
+In contrast, [pause short] invariant-protecting encapsulation only allows state to change through explicit methods that enforce the rules. [pause short] Construction validates all required data right at the start. [pause short] Collections are exposed only as read-only views, [pause short] so any changes must go through dedicated methods that express clear intent. [pause short] In short, [pause short] invalid states become unrepresentable, [pause short] because both the compiler and your class design refuse to let them exist. [pause short]
+
+[pause long] Why does this matter more at scale? [pause short]
+
+To see why this is critical in production, [pause short] we have to examine a very common architectural trap: [pause short] the anemic domain model. [pause short]
+
+An anemic model consists of classes that are purely data bags. [pause short] They contain properties with public getters and setters, [pause short] and zero behavior. [pause short] All the actual business logic, [pause short] such as validation, calculations, and rules, [pause short] gets pushed into separate service classes that operate on the data from the outside. [pause short]
+
+On the page, [pause short] you'll see an anemic Order class with an ID, a status, a public list of lines, and a total. [pause short] Next to it is an OrderService class, [pause short] with a Ship method that checks if the order is pending before changing its status to shipped. [pause short]
+
+That code compiles cleanly, [pause short] but the structure is an illusion. [pause short] Any developer, [pause short] anywhere in the solution, [pause short] can write order dot Status equals OrderStatus dot Shipped directly, [pause short] completely bypassing the check in OrderService. [pause short] The rule only exists by convention, [pause short] not by enforcement. [pause short] Once a codebase grows to dozens of developers and thousands of lines, [pause short] rules kept by convention inevitably get broken. [pause short]
+
+The solution is a rich domain model, [pause short] where data and the rules governing that data travel together inside the very same class. [pause short]
+
+In the rich Order example on the page, [pause short] the internal list of order lines is stored in a private field. [pause short] The public Lines property exposes that list as an I Read Only List of OrderLine. [pause short] The Total property has no setter at all, [pause short] instead, it's calculated on the fly by summing up each line's quantity multiplied by its unit price. [pause short] The Status property has a private setter, [pause short] starting at Pending. [pause short]
+
+If you want to add an item, [pause short] you must call the AddLine method. [pause short] That method immediately checks whether the order has already shipped, [pause short] throwing an exception if it has, [pause short] and verifies that the quantity is greater than zero before creating and adding the new order line. [pause short] When you call the Ship method, [pause short] it checks that the status is still pending, [pause short] and confirms that the order actually has items in it, [pause short] before changing the status to shipped. [pause short]
+
+Now, [pause short] there is no code path anywhere in the application that can produce an order with a negative quantity, [pause short] or ship an empty order, [pause short] or modify an order after it has left the warehouse. [pause short] The object defends its own rules. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the four main places where business rules get breached, [pause short] and how to close each gap. [pause short]
+
+Gap number one happens at construction. [pause short] If a constructor or object initializer allows callers to create an object with missing or broken data, [pause short] you start in an invalid state. [pause short] The fix is to validate arguments thoroughly inside the constructor, [pause short] or use required members and factory methods that refuse bad input. [pause short]
+
+Gap number two happens through public setters. [pause short] A public set allows any outside code to overwrite values without checking the rules. [pause short] The fix is to use private setters, [pause short] or no setters at all, [pause short] making state modifications happen only through explicit methods that enforce your invariants. [pause short]
+
+Gap number three happens through exposed mutable collections. [pause short] Returning an ordinary List of T lets external callers call Add, [pause short] Remove, [pause short] or Clear behind the object's back. [pause short] The fix is to expose collections as I Read Only List of T or I Read Only Collection of T, [pause short] providing dedicated methods for the specific mutations you want to permit. [pause short]
+
+Gap number four happens across related fields. [pause short] When two properties need to stay in sync, [pause short] like a balance and a list of transactions, [pause short] allowing both to be set independently guarantees they'll eventually drift apart. [pause short] The fix is to compute one value directly from the other whenever possible, [pause short] rather than storing both. [pause short]
+
+[pause long] A simple example: encapsulating a collection. [pause short]
+
+Let's see this in action with the single most common encapsulation leak: [pause short] exposing a mutable collection. [pause short]
+
+In the flawed example on the page, [pause short] a ShoppingCart class has a public Items property of type List of CartItem, [pause short] with only a getter. [pause short] A developer might think that having only a getter makes it safe. [pause short] But it doesn't. [pause short] Any caller can reach right through that property and call Clear on the list, [pause short] wiping out the cart without the cart class ever knowing. [pause short]
+
+Now look at the encapsulated version. [pause short] The shopping cart stores items in a private field called underscore items. [pause short] The public Items property exposes underscore items through the interface I Read Only List of CartItem. [pause short]
+
+To add an item, [pause short] the caller must use an AddItem method on the cart. [pause short] AddItem checks that the item's quantity is strictly positive before adding it to the private list. [pause short] To remove an item, [pause short] there's a RemoveItem method that matches by product code. [pause short]
+
+If outside code tries to call cart dot Items dot Add or cart dot Items dot Clear, [pause short] the C sharp compiler produces an error on the spot. [pause short] The I Read Only List interface doesn't have an Add or Clear method. [pause short] The underlying list isn't copied, [pause short] it's the exact same list in memory, [pause short] but viewed through a lens that prevents outside mutation. [pause short] Every change is forced through your methods, [pause short] where your validation rules live. [pause short]
+
+[pause long] A real-world example: a bank account that can't lie about its balance. [pause short]
+
+Now let's properly fix the bank account bug from the opening of this lesson. [pause short] The key design choice is simple: [pause short] never store Balance as an independent field. [pause short] Instead, [pause short] compute it dynamically from the transaction history. [pause short]
+
+On the page, [pause short] we define a Transaction as an immutable record containing the date and time, [pause short] the decimal amount, [pause short] and a description. [pause short]
+
+Inside BankAccount, [pause short] transactions are held in a private list, [pause short] exposed to the world as an I Read Only List of Transaction. [pause short] The Balance property is an expression-bodied property that calls dot Sum on the transactions, [pause short] adding up every amount. [pause short] Because the balance is computed rather than stored, [pause short] it's mathematically impossible for the balance and the transactions to disagree. [pause short]
+
+The constructor requires a non-empty account number. [pause short] To put money in, [pause short] callers invoke Deposit with a positive amount and a description, [pause short] which appends a new positive transaction. [pause short] If the amount isn't positive, [pause short] it throws an argument out of range exception. [pause short]
+
+To take money out, [pause short] callers use the Withdraw method. [pause short] Withdraw verifies that the amount is positive, [pause short] and then checks if the requested amount exceeds the current Balance. [pause short] If it does, [pause short] it throws an invalid operation exception for insufficient funds. [pause short] Otherwise, [pause short] it records a transaction with a negative amount. [pause short]
+
+When you create this account, [pause short] deposit one thousand dollars, [pause short] and withdraw two hundred and fifty dollars for rent, [pause short] calling account dot Balance prints seven hundred and fifty dollars. [pause short] If someone tries to withdraw ten thousand dollars, [pause short] the method refuses and throws an exception. [pause short] And if someone tries to call Clear on the transactions list, [pause short] the compiler rejects it. [pause short] The audit trail is fully protected. [pause short]
+
+[pause long] Under the hood: what I Read Only List of T actually buys you. [pause short]
+
+It's important to understand what happens at runtime when you use I Read Only List of T. [pause short]
+
+First, [pause short] it's a view, [pause short] not a copy. [pause short] A standard List of T already implements I Read Only List of T. [pause short] Returning your private list through that interface involves zero extra memory allocations and zero CPU overhead. [pause short]
+
+Second, [pause short] this guarantee is enforced at compile time, [pause short] not at runtime. [pause short] The interface stops everyday code from accidentally calling Add or Clear. [pause short] However, [pause short] if someone wrote reflection, [pause short] or performed an aggressive cast back to List of T, [pause short] they could technically still modify the underlying array. [pause short] That means I Read Only List is a guard rail against honest programming mistakes, [pause short] not a cryptographic security barrier against malicious code running in the same memory space. [pause short]
+
+Third, [pause short] what if you truly need an unbreakable, [pause short] defensive copy? [pause short] For example, [pause short] if you're passing data to a background thread and must ensure the list never changes even if the main thread modifies it later. [pause short] In that case, [pause short] you deliberately materialize a separate snapshot, [pause short] by calling dot ToList dot AsReadOnly, [pause short] or by using ImmutableList from the System dot Collections dot Immutable namespace. [pause short] Making a defensive copy does incur an allocation and copy cost, [pause short] so use it as a deliberate engineering trade-off rather than your default choice. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's address two areas where developers often get tangled up. [pause short]
+
+The first question: [pause short] do private fields automatically mean my code is encapsulated? [pause short]
+
+Not necessarily. [pause short] If every field is private, [pause short] but every field has a public getter and setter that accepts any input without validation, [pause short] you have property-bag encapsulation. [pause short] Your invariants aren't actually protected, [pause short] they're just hidden behind longer syntax. [pause short] Encapsulation is defined by the valid states your object permits, [pause short] not merely by the presence of the private keyword. [pause short]
+
+The second question: [pause short] aren't domain models and D T Os essentially the same thing? [pause short]
+
+They're completely different, [pause short] and treating them as the same is the number one cause of anemic models. [pause short] A D T O, [pause short] or Data Transfer Object, [pause short] exists solely to move data across boundaries, [pause short] like an H T T P request body, [pause short] a message queue payload, [pause short] or a database row. [pause short] D T Os are supposed to be plain data bags with public getters and setters, [pause short] because their only job is to be serialized to and from formats like jason. [pause short]
+
+A domain model, [pause short] on the other hand, [pause short] represents your core business logic and must fiercely protect its invariants. [pause short] If you try to use your rich Order class as an A P I request model, [pause short] the serializer will demand public parameterless constructors and public setters, [pause short] quietly tearing down every defense you built. [pause short] Keep separate D T Os at your system boundaries, [pause short] and map them explicitly to and from your rich domain models. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake number one is placing validation inside an external service instead of inside the object itself. [pause short] If you write an OrderValidator class with a check for shipping rules, [pause short] any code that modifies the order directly will bypass that check. [pause short] Put the validation inside Order dot Ship, [pause short] so the rule is enforced universally, [pause short] whether called from a web controller, [pause short] a background worker, [pause short] or a unit test. [pause short]
+
+Mistake number two is exposing a settable collection just to make data binding convenient. [pause short] Writing a public property with get and set for a List of OrderLine allows external code to wipe or replace the entire list. [pause short] If an external library or O R M insists on settable collections, [pause short] let it bind to a D T O, [pause short] not your domain entity. [pause short]
+
+Mistake number three is storing derived data separately instead of computing it. [pause short] Storing both a balance and a list of transactions creates an invitation for bugs. [pause short] As soon as one part of your app updates the transactions without updating the balance, [pause short] your data is corrupted. [pause short] Compute derived values on demand unless profiling proves you have a severe performance bottleneck. [pause short]
+
+Mistake number four is confusing immutability with encapsulation. [pause short] Developers sometimes think that using a C sharp record makes an object safe because the properties are init-only. [pause short] But if your record contains an ordinary List of T property, [pause short] the reference to the list cannot be changed, [pause short] yet anyone can still add or remove items from inside that list. [pause short] To protect a collection in a record, [pause short] declare the property as an I Read Only List of T. [pause short]
+
+[pause long] When should you invest in this? [pause short]
+
+You should invest heavily in invariant-protecting encapsulation whenever a class represents a core business concept with critical rules, [pause short] such as banking accounts, [pause short] orders, [pause short] bookings, [pause short] or inventory. [pause short] If getting the state wrong costs real money, [pause short] creates data corruption, [pause short] or triggers regulatory compliance violations, [pause short] your domain model must defend itself. [pause short] It's also vital whenever many different parts of a large system interact with the same objects. [pause short]
+
+On the other hand, [pause short] this level of defense is overkill for genuine D T Os, [pause short] whose only purpose is carrying raw data across an H T T P boundary or a database query. [pause short] It's also unnecessary for tiny, [pause short] short-lived helper structs or tuples that have no business rules attached. [pause short]
+
+A great rule of thumb is to ask yourself: [pause short] what states must this object never be allowed to be in? [pause short] If there's a real business rule that answers that question, [pause short] that rule belongs inside the object itself, [pause short] enforced upon creation and during every state transition. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+An invariant is a business rule your object must never be caught breaking. [pause short] Encapsulation is the mechanism that makes breaking that rule impossible, [pause short] not just discouraged. [pause short]
+
+Remember: [pause short] private fields merely hide data, [pause short] but enforced invariants protect meaning. [pause short] If an outside caller can reach into a collection and modify it directly, [pause short] it was never encapsulated, [pause short] it was hidden in plain sight. [pause short] And finally, [pause short] domain models enforce business rules, [pause short] while D T Os carry data. [pause short] Never force one class to do both jobs. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Real encapsulation is about protecting business invariants, [pause short] ensuring that an object's state always satisfies its rules. [pause short]
+
+Always expose internal collections as I Read Only List of T or I Read Only Collection of T, [pause short] routing all mutations through intention-revealing methods that validate changes. [pause short]
+
+Prefer computed properties over independently stored fields whenever two values must stay synchronized. [pause short]
+
+Rich domain models package rules and data together, [pause short] whereas anemic models scatter rules across services where they're easily bypassed. [pause short]
+
+And keep your D T Os completely separate from your domain models, [pause short] so serialization needs never weaken your business guarantees. [pause short]
+
+That's the end of this lesson on encapsulation in real applications. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

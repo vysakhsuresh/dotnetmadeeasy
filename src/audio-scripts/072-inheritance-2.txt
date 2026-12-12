@@ -1,0 +1,149 @@
+Inheritance in depth. [pause short] By the end of this lesson, [pause short] you'll understand what happens to inheritance hierarchies as systems grow over time, [pause short] how to avoid the dangerous fragile base class problem, [pause short] and how to design clean, defensive class hierarchies in real projects. [pause short]
+
+You probably already know the basics of inheritance. [pause short] You know about base classes, derived classes, [pause short] and words like virtual and override. [pause short] This lesson isn't about that basic syntax. [pause short] It's about a very specific, [pause short] very common problem that appears once an inheritance tree has been alive in production for a few years. [pause short]
+
+Let's look at how this happens in real life. [pause short] In year one, [pause short] you write a clean, simple class called Notification Handler. [pause short] It has a virtual method called Handle, [pause short] which takes a notification and calls a protected method called Send. [pause short] Send prints out the notification message to the console. [pause short] Then you create an Email Notification Handler that inherits from it, [pause short] and overrides what it needs for email. [pause short] Everything works great. [pause short]
+
+Now fast forward to year three. [pause short] Nine different subclasses have been written across several teams. [pause short] Someone decides that all notifications need retry logic, [pause short] so they add it right into the base class. [pause short] Inside the Handle method, [pause short] they add a loop that tries to send the message up to three times, [pause short] catching errors on the first two attempts before giving up. [pause short]
+
+Here's the trap. [pause short] Every single one of those nine subclasses that overrode Handle [pause short] and called base dot Handle [pause short] now silently retries three times. [pause short] For some of them, [pause short] retrying might be dangerous, [pause short] like a handler that charges a credit card and shouldn't ever run twice by accident. [pause short] Nobody touched those nine subclass files, [pause short] but every single one of them just changed how it behaves. [pause short]
+
+Nothing here is a bug in the usual sense. [pause short] Every line compiles cleanly, [pause short] and existing automated tests might still pass. [pause short] But the author of the base class accidentally changed the behavior of nine classes they might not have even known existed, [pause short] written by people who no longer work there. [pause short] This is called the fragile base class problem, [pause short] and it's the central problem we're going to tackle today. [pause short]
+
+In this lesson, you'll go deeper into inheritance. [pause short] You'll see how deep hierarchies actually behave in real codebases, [pause short] what the fragile base class problem is and how to defend against it, [pause short] the exact mechanics of virtual, override, and sealed override, [pause short] how constructor chaining works with base, [pause short] and how to spot when an inheritance tree has turned into a liability. [pause short]
+
+[pause long] Deep hierarchies in real codebases. [pause short]
+
+In textbook examples, [pause short] inheritance is usually only two or three levels deep, [pause short] like Animal leading to Dog. [pause short] But in production systems, [pause short] hierarchies grow because each new requirement feels, at the time, [pause short] like just one more specialization. [pause short]
+
+Let's trace how a hierarchy grows over three years. [pause short] At level zero, in year one, [pause short] you have a Payment Handler base class. [pause short] It provides shared methods for Authorize, Capture, and logging. [pause short] At level one, still in year one, [pause short] someone creates Card Payment Handler, [pause short] which adds card-specific validation. [pause short] At level two, in year two, [pause short] someone creates Recurring Card Payment Handler, [pause short] adding subscription billing on top of card handling. [pause short] Then at level three, in year three, [pause short] someone under deadline pressure adds Trial Recurring Card Payment Handler, [pause short] putting trial-period logic on top of recurring billing, [pause short] on top of card handling, [pause short] on top of the base class. [pause short]
+
+Each individual step made local sense to the person writing it. [pause short] They thought, we already have a recurring card handler, [pause short] and trials are basically recurring billing with a delay, [pause short] so let's just inherit from it. [pause short] But four levels deep, [pause short] changing anything back at level zero or level one [pause short] now forces you to think about every single class underneath it. [pause short] Worse, the developer who added level three might not have fully understood how levels zero, one, and two worked together. [pause short] That's how hierarchies become liabilities, [pause short] without anyone making an bad decision along the way. [pause short]
+
+[pause long] The fragile base class problem. [pause short]
+
+Let's look at what the fragile base class problem actually is. [pause short]
+
+It happens when a base class appears completely correct and well-tested in isolation, [pause short] yet a small, reasonable change to it breaks derived classes. [pause short] This doesn't happen because the derived classes did anything wrong, [pause short] but because they made assumptions about how the base class works on the inside, [pause short] not just its public promises. [pause short]
+
+This fragility shows up in two common shapes. [pause short]
+
+The first is behavioral fragility. [pause short] That's when a base method's implementation changes, [pause short] like the retry example we started with. [pause short] Every subclass that calls base dot Method inherits that new behavior, [pause short] whether it makes sense for that subclass or not. [pause short]
+
+The second shape is overload and signature fragility. [pause short] If someone adds a new method overload or a new virtual method to a base class, [pause short] it can change which method a derived class's existing call points to, [pause short] or create compiler confusion, [pause short] all without anyone touching a single line in the derived class. [pause short]
+
+Now let's talk about why C sharp gives you tools to defend against this. [pause short]
+
+The language designers knew that inheritance becomes dangerous when multiple people maintain code over time. [pause short] So C sharp gives you deliberate levers to control how much a derived class can change or assume about a base class. [pause short]
+
+The first lever is virtual. [pause short] Marking a method virtual is an explicit, deliberate invitation. [pause short] It means, this method is designed to be overridden, [pause short] and I've thought carefully about what happens if you do. [pause short]
+
+The second lever is leaving a method non-virtual, [pause short] which is the default in C sharp. [pause short] That tells everyone, this method is not open for changes, [pause short] don't assume you can override it, [pause short] because you can't. [pause short]
+
+The third lever is protected. [pause short] Protected members are visible to subclasses, [pause short] but hidden from the outside world. [pause short] That lets a base class expose a narrow, controlled extension surface, [pause short] rather than leaving its full internal engine open. [pause short]
+
+The fourth lever is sealed override. [pause short] This lets a class in the middle of a hierarchy say, [pause short] this particular override is final, [pause short] no further subclass down the line is allowed to change it again. [pause short] That cuts off fragility at a specific point. [pause short]
+
+[pause long] Virtual, override, and sealed override, precisely. [pause short]
+
+Let's look at how these three keywords form a tight contract. [pause short]
+
+First, step one, is virtual. [pause short] It means, I may be overridden. [pause short] On the page, we have a class called Report Exporter [pause short] with a public virtual method called Get File Extension, [pause short] which returns the text txt. [pause short] It declares a default implementation, [pause short] and explicitly opts into letting subclasses replace it. [pause short]
+
+Second, step two, is override. [pause short] It means, I am replacing that default. [pause short] We have a C S V Report Exporter that inherits from Report Exporter. [pause short] It provides a public override method called Get File Extension, [pause short] returning the text csv. [pause short] The compiler insists that this signature matches the base method exactly, [pause short] so the contract can't silently drift out of sync. [pause short]
+
+Third, step three, is sealed override. [pause short] It means, I've replaced the default, [pause short] and no further subclass may ever change this again. [pause short] On the page, a class called Locked C S V Exporter inherits from C S V Report Exporter. [pause short] Its Get File Extension method is marked public sealed override. [pause short] If any new class tries to derive from Locked C S V Exporter and override Get File Extension, [pause short] the compiler refuses to build. [pause short] It acts as a deliberate circuit breaker, [pause short] stopping fragility from spreading down an already-deep chain. [pause short]
+
+Now let's examine constructor chaining with base. [pause short]
+
+Whenever an object is built in a hierarchy, [pause short] the base class constructor always runs first, [pause short] and the derived constructor body runs second. [pause short] This order is fixed, [pause short] you can't change it or swap it around. [pause short] Every derived constructor must call a base constructor, [pause short] either quietly behind the scenes or explicitly with base. [pause short]
+
+In the code on the page, [pause short] there's a base class called External Service Client. [pause short] It holds a protected Http client and a protected base U R L string. [pause short] Its protected constructor takes both of those values, [pause short] checks that the Http client isn't null, [pause short] and stores them. [pause short]
+
+Then there's a derived class called Inventory Service Client. [pause short] It needs an A P I key as well. [pause short] Its constructor takes the Http client, the base U R L, and the A P I key. [pause short] Right after the parameter list, [pause short] it uses a colon followed by base, [pause short] passing the Http client and base U R L up to the base constructor. [pause short] That base constructor runs first, [pause short] and only after it finishes does the Inventory constructor set its own A P I key field. [pause short]
+
+This matters enormously for real-world design. [pause short] Any rule established by the base constructor, [pause short] like ensuring the Http client is never null, [pause short] is guaranteed to be true before the derived constructor body even begins. [pause short] You can rely on it with total confidence. [pause short] But it also means that if a base constructor requires a parameter, [pause short] every single derived class from that day forward [pause short] has to accept that parameter and pass it along. [pause short] That's another way base class decisions ripple outward. [pause short]
+
+[pause long] Real-world example, designing a hierarchy defensively. [pause short]
+
+Let's look at how an experienced team designs an order-fulfillment hierarchy to keep it resilient. [pause short] They make methods virtual only where extension is truly intended, [pause short] use protected members to guard internals, [pause short] and create small, focused extension points [pause short] instead of one massive method that subclasses can completely rewrite. [pause short]
+
+On the page, there's an abstract base class called Shipment Processor. [pause short] It holds a protected logger, [pause short] received through its constructor. [pause short]
+
+It has a public method called Process, [pause short] which takes a shipment. [pause short] Notice that Process is not virtual. [pause short] Subclasses aren't allowed to change the overall sequence. [pause short] It calls Validate on the shipment, [pause short] then Calculate Shipping Cost, [pause short] logs the calculated cost, [pause short] and finally calls Dispatch. [pause short] This is known as the template method pattern. [pause short] The overall shape is fixed in stone, [pause short] and only specific steps are open to change. [pause short]
+
+Next come the extension points. [pause short] Validate is a protected virtual method. [pause short] Its default check ensures the shipment weight is greater than zero, [pause short] throwing an Argument Exception if it isn't. [pause short]
+
+Calculate Shipping Cost is a protected abstract method. [pause short] It has no default code at all, [pause short] because every carrier calculates prices differently, [pause short] there's no sensible default, so every subclass must write its own. [pause short]
+
+Dispatch is a protected virtual method, [pause short] which writes a message to the logger with the shipment ID and cost. [pause short]
+
+Now look at the subclasses. [pause short] First is Standard Carrier Processor. [pause short] It's marked sealed, [pause short] so no other class can inherit from it. [pause short] Its constructor passes the logger up to the base class using base. [pause short] It provides an override for Calculate Shipping Cost, [pause short] returning the weight multiplied by two dollars and fifty cents. [pause short] It doesn't touch Validate or Dispatch, [pause short] because the base defaults work perfectly. [pause short]
+
+Second is Express Carrier Processor, [pause short] which is also marked sealed. [pause short] In its constructor, it passes the logger up to base. [pause short] It overrides Validate, [pause short] but the very first thing it does is call base dot Validate. [pause short] That reuses the base rule checking that weight is positive. [pause short] Then it adds its own rule, [pause short] throwing an error if the weight is over fifty kilograms. [pause short] Finally, it overrides Calculate Shipping Cost, [pause short] multiplying weight by six dollars and adding a fifteen-dollar rush fee. [pause short]
+
+Let's see why this design resists the fragile base class problem. [pause short]
+
+First, the Process method isn't virtual. [pause short] No subclass can accidentally change the order of validation, pricing, and dispatch. [pause short] The overall workflow is protected. [pause short]
+
+Second, the extension points, Validate, Calculate Shipping Cost, and Dispatch, [pause short] are small and focused. [pause short] Anyone writing a subclass can clearly see what each one is responsible for. [pause short]
+
+Third, both concrete carrier classes are sealed. [pause short] That deliberately caps the hierarchy at two levels, [pause short] preventing someone from hastily adding a third level under deadline pressure. [pause short]
+
+And fourth, if the internal details of Process change later, [pause short] like adding performance metrics, [pause short] the validation and pricing code in the subclasses won't be affected at all, [pause short] because those are the isolated parts the subclasses actually own. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what the dot net runtime is doing behind the scenes when methods run across a hierarchy. [pause short]
+
+First, there's only one slot in the virtual method table, [pause short] often called a vtable, [pause short] for each virtual method, [pause short] no matter how many levels deep the hierarchy goes. [pause short] Each derived class that overrides the method replaces the pointer in that same slot for its objects. [pause short]
+
+Second, the runtime always calls the most-derived override. [pause short] Even if code inside level zero calls a virtual method, [pause short] if the actual object created in memory is a level three instance, [pause short] level three's override is what runs. [pause short] That's exactly why adding retry logic to the base class earlier silently affected all nine subclasses. [pause short] Their overrides still ran, [pause short] but the path that triggered them changed completely. [pause short]
+
+Third, calling base dot Method is a direct, non-virtual call. [pause short] When you write base dot Validate, [pause short] the compiler figures out the exact target at compile time. [pause short] It skips the vtable entirely. [pause short] This is one place where inheritance intentionally steps away from polymorphism, [pause short] because otherwise, calling base dot Method inside an override would just loop back into itself forever. [pause short]
+
+Fourth, non-virtual methods are resolved at compile time. [pause short] If a method isn't virtual, [pause short] dot net decides which code to run based on the declared type of the variable, [pause short] not the actual object in memory. [pause short] That's why using the new keyword to hide a base method is risky. [pause short] Which version runs depends on how the variable is typed, [pause short] which can lead to confusing bugs. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common misunderstandings. [pause short]
+
+First, are deep hierarchies always bad? [pause short] Not necessarily. [pause short] Uncontrolled, unplanned depth is the real problem. [pause short] Frameworks like A S P dot net Core have deep controller classes, [pause short] and the dot net exception hierarchy goes several levels deep, [pause short] from Exception down to System Exception down to Invalid Operation Exception. [pause short] Those work fine because each level represents a stable, [pause short] thoroughly documented contract that changes very rarely, [pause short] designed by engineers thinking about everyone who uses it. [pause short] The danger isn't depth by itself, [pause short] it's organic, unplanned growth under deadline pressure. [pause short]
+
+Second, let's talk about protected members. [pause short] They're an extension contract, not a loophole. [pause short] It's tempting to make a field or method protected just to give a subclass quick access to it. [pause short] But every protected member is a long-term commitment. [pause short] It becomes part of your extension surface, [pause short] and changing it later breaks derived classes, [pause short] just as changing a public method breaks external callers. [pause short] Treat protected with the same care as public, [pause short] it just has a smaller, subclass-only audience. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is making every method virtual just in case. [pause short] Doing that turns the whole class into an extension surface. [pause short] Every virtual method becomes an opportunity for a future change to break a subclass in ways you didn't foresee. [pause short] Only mark a method virtual when you've made a deliberate choice that subclasses should change it, [pause short] and you've planned for that. [pause short]
+
+The second mistake is overriding a method and forgetting to call base when the base logic was essential. [pause short] On the page, an Express processor overrides Validate to check that weight is under fifty kilograms, [pause short] but forgets to call base dot Validate. [pause short] As a result, the check ensuring weight is positive is completely lost. [pause short] Always decide whether an override is meant to replace the base behavior or extend it, [pause short] and call base dot Method when extending. [pause short]
+
+The third mistake is inheriting just to reuse a couple of handy methods. [pause short] That's how our four-level payment hierarchy happened. [pause short] Trial recurring card payment inherited from recurring card payment [pause short] because it had convenient billing helpers, [pause short] not because it had a true is-a relationship. [pause short] If your class just needs some shared behavior, [pause short] use composition instead. [pause short] Inject a helper object rather than inheriting the whole parent class. [pause short]
+
+The fourth mistake is changing a base class's internal code without checking who overrides it. [pause short] Developers often think private implementation details are safe to tweak as long as the public method signature stays the same. [pause short] But if subclasses call base dot Method and depend on what it does, [pause short] its behavior is part of the contract. [pause short] Before editing a base class with lots of subclasses, [pause short] search your codebase for every override that calls base, [pause short] and treat the edit with extreme care. [pause short]
+
+[pause long] When a hierarchy has become a liability. [pause short]
+
+Watch out for these warning signs that an inheritance tree is hurting more than it's helping. [pause short]
+
+First, you can't safely change the base class without reading through every single subclass first. [pause short] That's the fragile base class problem in full view, [pause short] things have become too tightly bound to change safely. [pause short]
+
+Second, a subclass overrides a method just to make it do nothing, [pause short] or throws a Not Supported Exception. [pause short] That's a sign the is-a relationship was never really true in the first place. [pause short]
+
+Third, you're four or more levels deep, [pause short] and new team members can't explain what each level adds without sitting down to read the entire chain. [pause short]
+
+Fourth, you're trying to model multiple, unrelated variations in a single inheritance tree. [pause short] For example, mixing payment methods and billing frequencies together. [pause short] You end up needing Card One Time, Card Recurring, Bank One Time, Bank Recurring, [pause short] and the number of classes explodes. [pause short] That's a clear signal to use composition for at least one of those dimensions instead. [pause short]
+
+As a good rule of thumb, [pause short] inheritance works best for stable, narrow relationships with small, deliberate extension points. [pause short] As soon as you're juggling multiple directions of change, [pause short] or you need a diagram just to explain the class tree, [pause short] switch to composition. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Virtual means, I'm deliberately offering this as an extension point. [pause short] Protected means, this is a permanent contract with my subclasses. [pause short] And sealed override means, this extension point is now closed forever from here down. [pause short]
+
+Remember, every override that calls base is tied to how the base behaves, [pause short] not just what its parameters look like. [pause short] Changing a widely used base class changes every subclass underneath it. [pause short] Depth isn't the enemy, [pause short] uncontrolled, accidental depth is. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The fragile base class problem happens when a change in a base class breaks derived classes that were never edited, [pause short] because those derived classes depend on internal behavior. [pause short] Mark methods virtual intentionally, not by default. [pause short] Every virtual method is a commitment to future extensibility. [pause short] Treat protected members as contracts with your subclasses, [pause short] because changing them is a breaking change. [pause short] Use sealed override to cap hierarchies and stop fragility from spreading. [pause short] Base constructors always execute before derived constructor bodies, [pause short] and using base lets you satisfy that setup cleanly. [pause short] And finally, an inheritance tree has become a liability [pause short] when you can't safely touch the base class without auditing every subclass, [pause short] or when you're modeling multiple independent features in one tree. [pause short]
+
+That's the end of this lesson on inheritance in depth. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.
