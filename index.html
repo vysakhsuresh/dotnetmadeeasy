@@ -733,6 +733,21 @@
             width: 0%;
             transition: width 0.2s ease;
         }
+        .tts-time {
+            font-size: 11.5px;
+            color: var(--text-muted);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .tts-player.has-audio .tts-progress-track {
+            cursor: pointer;
+            height: 6px;
+        }
+        @media (max-width: 480px) {
+            .tts-player { flex-wrap: wrap; }
+            .tts-player .tts-progress-track { order: 5; flex-basis: 100%; }
+        }
         .tts-rate-group {
             display: flex;
             gap: 3px;
@@ -2829,6 +2844,7 @@
                 <div class="tts-player" id="ttsPlayer" hidden>
                     <button class="tts-play-pause" id="ttsPlayPause" aria-label="Play"><svg id="ttsPlayIcon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
                     <div class="tts-progress-track" id="ttsProgressTrack"><div class="fill" id="ttsProgressFill"></div></div>
+                    <span class="tts-time" id="ttsTime" hidden></span>
                     <div class="tts-rate-group">
                         <button class="tts-rate-btn" data-rate="1">1x</button>
                         <button class="tts-rate-btn active" data-rate="1.25">1.25x</button>
@@ -3983,6 +3999,8 @@ JAVASCRIPT — Course Player with Full FILE_MAP
         const ttsPlayPause = $('#ttsPlayPause');
         const ttsPlayIcon = $('#ttsPlayIcon');
         const ttsProgressFill = $('#ttsProgressFill');
+        const ttsProgressTrack = $('#ttsProgressTrack');
+        const ttsTime = $('#ttsTime');
         const ttsStopBtn = $('#ttsStopBtn');
         const ttsRateBtns = $$('.tts-rate-btn');
 
@@ -4606,6 +4624,73 @@ JAVASCRIPT — Course Player with Full FILE_MAP
         const TTS_PAUSE_ICON = '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
         const ttsState = { chunks: [], index: 0, rate: 1.25, playing: false, started: false };
 
+        // ─── Recorded narration ───────────────────────────────────────
+        // Pre-generated MP3s (scripts/lesson_audio.py), listed with each
+        // lesson's length in /audio-index.json. When the open lesson has
+        // one, the same "Listen" controls play it; otherwise they fall back
+        // to the browser voice above.
+        const narration = { index: null, audio: null, slug: null, rate: 1 };
+        fetch('/audio-index.json').then(r => (r.ok ? r.json() : null)).then(idx => { narration.index = idx; refreshListen(); }).catch(() => {});
+
+        function lessonNarration() {
+            const idx = narration.index;
+            const file = state.currentId && FILE_MAP[state.currentId];
+            if (!idx || !idx.lessons || !file) return null;
+            const slug = file.replace(/\.html$/, '');
+            const seconds = idx.lessons[slug];
+            return seconds ? { slug, seconds, src: (idx.base || '/audio/') + slug + '.mp3' } : null;
+        }
+
+        function fmtClock(sec) {
+            sec = Math.max(0, Math.floor(sec || 0));
+            const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+            return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+        }
+
+        function refreshListen() {
+            const n = lessonNarration();
+            if (lessonTts) lessonTts.style.display = (n || TTS_SUPPORTED) ? '' : 'none';
+            ttsPlayer.classList.toggle('has-audio', !!n);
+            ttsTime.hidden = !n;
+            if (ttsPlayer.hasAttribute('hidden')) {
+                ttsToggleLabel.textContent = n ? 'Listen to this lesson \u00b7 ' + Math.max(1, Math.round(n.seconds / 60)) + ' min' : 'Listen to this lesson';
+            }
+            if (n) updateNarrationProgress();
+        }
+
+        function narrationAudio() {
+            if (!narration.audio) {
+                const a = new Audio();
+                a.preload = 'none';
+                a.addEventListener('timeupdate', updateNarrationProgress);
+                a.addEventListener('loadedmetadata', updateNarrationProgress);
+                a.addEventListener('ended', () => {
+                    ttsState.playing = false;
+                    ttsPlayIcon.innerHTML = TTS_PLAY_ICON;
+                    ttsToggleBtn.classList.remove('playing');
+                    a.currentTime = 0;
+                    updateNarrationProgress();
+                });
+                narration.audio = a;
+            }
+            return narration.audio;
+        }
+
+        function updateNarrationProgress() {
+            const n = lessonNarration();
+            if (!n) return;
+            const a = narration.audio && narration.slug === n.slug ? narration.audio : null;
+            const d = a && isFinite(a.duration) && a.duration ? a.duration : n.seconds;
+            const t = a ? a.currentTime : 0;
+            ttsProgressFill.style.width = Math.min(100, (t / d) * 100) + '%';
+            ttsTime.textContent = fmtClock(t) + ' / ' + fmtClock(d);
+        }
+
+        function syncRateButtons() {
+            const rate = lessonNarration() ? narration.rate : ttsState.rate;
+            ttsRateBtns.forEach(b => b.classList.toggle('active', parseFloat(b.dataset.rate) === rate));
+        }
+
         function buildTtsChunks() {
             const clone = lessonBody.cloneNode(true);
             // The fetched lesson file is a full standalone document, and
@@ -4652,6 +4737,20 @@ JAVASCRIPT — Course Player with Full FILE_MAP
         }
 
         function playTts() {
+            const n = lessonNarration();
+            if (n) {
+                const a = narrationAudio();
+                if (narration.slug !== n.slug) { a.src = n.src; narration.slug = n.slug; }
+                a.playbackRate = narration.rate;
+                a.play().catch(() => {});
+                if ('mediaSession' in navigator && window.MediaMetadata) {
+                    try { navigator.mediaSession.metadata = new MediaMetadata({ title: lessonTitle.textContent.trim(), artist: '.NET Made Easy' }); } catch (_) {}
+                }
+                ttsState.playing = true;
+                ttsPlayIcon.innerHTML = TTS_PAUSE_ICON;
+                ttsToggleBtn.classList.add('playing');
+                return;
+            }
             if (!TTS_SUPPORTED) return;
             if (ttsState.started && speechSynthesis.paused) {
                 speechSynthesis.resume();
@@ -4667,8 +4766,12 @@ JAVASCRIPT — Course Player with Full FILE_MAP
         }
 
         function pauseTts() {
-            if (!TTS_SUPPORTED) return;
-            speechSynthesis.pause();
+            if (lessonNarration()) {
+                if (narration.audio) narration.audio.pause();
+            } else {
+                if (!TTS_SUPPORTED) return;
+                speechSynthesis.pause();
+            }
             ttsState.playing = false;
             ttsPlayIcon.innerHTML = TTS_PLAY_ICON;
             ttsToggleBtn.classList.remove('playing');
@@ -4676,6 +4779,10 @@ JAVASCRIPT — Course Player with Full FILE_MAP
 
         function stopTts() {
             if (TTS_SUPPORTED) speechSynthesis.cancel();
+            if (narration.audio) {
+                narration.audio.pause();
+                try { narration.audio.currentTime = 0; } catch (_) {}
+            }
             ttsState.playing = false;
             ttsState.started = false;
             ttsState.index = 0;
@@ -4683,12 +4790,13 @@ JAVASCRIPT — Course Player with Full FILE_MAP
             ttsPlayIcon.innerHTML = TTS_PLAY_ICON;
             ttsToggleBtn.classList.remove('playing');
             updateTtsProgress();
+            if (lessonNarration()) updateNarrationProgress();
         }
 
         function closeTtsPlayer() {
             ttsPlayer.setAttribute('hidden', '');
-            ttsToggleLabel.textContent = 'Listen to this lesson';
             stopTts();
+            refreshListen();
         }
 
         // ─── LOAD LESSON ──────────────────────────────────────────────
@@ -4970,7 +5078,7 @@ JAVASCRIPT — Course Player with Full FILE_MAP
             let savedFocusMode = false;
             try { savedFocusMode = localStorage.getItem('dotnet_focusMode') === '1'; } catch (_) {}
             setFocusMode(savedFocusMode);
-            if (!TTS_SUPPORTED && lessonTts) lessonTts.style.display = 'none';
+            refreshListen();
 
             loadCompleted();
             buildLessonMap();
@@ -5099,11 +5207,12 @@ JAVASCRIPT — Course Player with Full FILE_MAP
             window.addEventListener('resize', updateReadingProgress);
 
             // ─── LISTEN TO THIS LESSON (Web Speech API) ────────────────
-            if (TTS_SUPPORTED) {
+            {
                 ttsToggleBtn.addEventListener('click', () => {
                     const willOpen = ttsPlayer.hasAttribute('hidden');
                     if (willOpen) {
                         ttsPlayer.removeAttribute('hidden');
+                        syncRateButtons();
                         ttsToggleLabel.textContent = 'Hide player';
                         playTts();
                     } else {
@@ -5118,9 +5227,24 @@ JAVASCRIPT — Course Player with Full FILE_MAP
                 ttsRateBtns.forEach(btn => btn.addEventListener('click', () => {
                     ttsRateBtns.forEach(b => b.classList.remove('active'));
                     btn.classList.add('active');
-                    ttsState.rate = parseFloat(btn.dataset.rate);
+                    const rate = parseFloat(btn.dataset.rate);
+                    if (lessonNarration()) {
+                        narration.rate = rate;
+                        if (narration.audio) narration.audio.playbackRate = rate;
+                        return;
+                    }
+                    ttsState.rate = rate;
                     if (ttsState.playing) { speechSynthesis.cancel(); speakTtsChunk(ttsState.index); }
                 }));
+                ttsProgressTrack.addEventListener('click', (e) => {
+                    const n = lessonNarration();
+                    const a = narration.audio;
+                    if (!n || !a || narration.slug !== n.slug) return;
+                    const r = ttsProgressTrack.getBoundingClientRect();
+                    const d = isFinite(a.duration) && a.duration ? a.duration : n.seconds;
+                    a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * d;
+                    updateNarrationProgress();
+                });
             }
 
             window.addEventListener('hashchange', () => {

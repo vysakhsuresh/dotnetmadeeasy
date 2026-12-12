@@ -1,0 +1,113 @@
+Async and await. [pause short] In this lesson, you'll learn what these two small keywords really do, [pause short] and why they changed the way C sharp programs wait for slow work. [pause short]
+
+Here's the one idea to carry with you from the start. [pause short] Await does not mean, stop and wait. [pause short] It means, pause this method here, let the worker go and do something useful, [pause short] and come back to exactly this spot when the result is ready. [pause short]
+
+To see why that matters, let's look at how things were before. [pause short] When a program asks for something slow, like data from the internet, it shouldn't freeze while it waits. [pause short] Before async and await, the way to avoid freezing was to say, when this finishes, run this other piece of code. [pause short] And that other piece of code would say the same about its own next step. [pause short] You'd end up with code nested inside code, nested inside more code. [pause short] Developers nicknamed it callback hell. [pause short] Handling errors was a nightmare, [pause short] because one error handler couldn't cover logic that was scattered across five separate pieces. [pause short]
+
+Async and await solve exactly that. [pause short] They let you write waiting code that reads from top to bottom, like ordinary code. [pause short] Your loops work normally, your error handling works normally, and your variables stay where you expect them, [pause short] while the compiler quietly takes care of the pausing and resuming for you. [pause short]
+
+[pause long] What is it? [pause short]
+
+First, a quick word about threads. [pause short] A thread is a worker that runs your code, one instruction after another. [pause short] Programs only have so many of them, so you don't want them sitting idle. [pause short]
+
+Second, a quick word about tasks. [pause short] When you start some slow work in dot net, you usually get back an object that stands for the work in progress, a bit like an order ticket at a café. [pause short] That object is called a Task. [pause short] When the work finishes, the Task holds the result. [pause short]
+
+Now the two keywords. [pause short] You put async on a method to say, this method may pause partway through, while it waits for something. [pause short] And you put await in front of a Task to say, pause right here until this task finishes, [pause short] but don't hold the thread while you wait. [pause short] Let it go, and pick up again at this exact spot once the result is ready. [pause short]
+
+A little more precisely, here's what await does. [pause short] It first checks whether the task has already finished. [pause short] If it has, the method just carries on. [pause short] If it hasn't, await notes where the method should continue, [pause short] and hands control straight back to whoever called it. [pause short] When the task finishes, the method continues from that spot. [pause short] If the task produced a result, await gives you the result. [pause short] And if the task failed with an error, the error appears right at that line, as if it happened there. [pause short]
+
+So here's the most important sentence in this lesson. [pause short] Await does not block the thread. [pause short] It pauses the method, gives the thread back, and arranges for the rest of the method to carry on later, usually on another worker thread from a shared pool. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Before async and await, you could chain tasks together by hand. [pause short] The example on the page downloads some data. [pause short] Then, in a separate little function, it turns that data into an order. [pause short] Then, in another separate function, it saves the order. [pause short] And in a third one, it prints a message saying the order was saved. [pause short]
+
+It works, but it's a mess. [pause short] Each step is its own separate piece. [pause short] A value you create in one step isn't easily available in the next. [pause short] A loop that needs to wait for something on every pass becomes awkward to write. [pause short] And most importantly, wrapping the whole thing in an error handler does nothing useful. [pause short] By the time an error happens inside one of those later pieces, the error handler has long since finished running. [pause short]
+
+What's needed is a way to write waiting code that reads like ordinary, step by step code, [pause short] with normal variables, normal loops and normal error handling, [pause short] while the compiler handles the pausing and resuming behind the scenes. [pause short]
+
+That's exactly what async and await give you. [pause short] Here's the same job written the new way. [pause short] Inside one error handler, the method awaits the download, [pause short] turns the result into an order, [pause short] awaits the save, [pause short] and prints Order saved. [pause short] If the download fails, the error handler catches it and prints a friendly message. [pause short]
+
+It does exactly the same work, without blocking any thread. [pause short] But now it reads from top to bottom, values flow naturally from one line to the next, [pause short] and the error handling works just the way you'd expect. [pause short] Behind the scenes, the compiler splits your method into the same chain of steps you'd otherwise write by hand. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the old way of waiting with the new way. [pause short]
+
+If you block, by asking a task for its result straight away, the thread stops completely until the task finishes. [pause short] In an app with a screen, the screen freezes. [pause short] On a server, a worker that could be serving someone else just sits there. [pause short] In some kinds of app, it can even freeze forever, which you'll hear more about soon. [pause short] And when something goes wrong, the error arrives wrapped inside another error, which makes it harder to handle. [pause short]
+
+With async and await, the thread is released at every await, and picked back up when the result is ready. [pause short] Screens stay responsive, and servers reuse their workers. [pause short] There's no risk of that freeze from the awaiting method itself, [pause short] and errors arrive exactly as they happened. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's slow down and watch what happens at a single await. [pause short]
+
+First, your method reaches the await, in our example, a line that downloads some text from a web address. [pause short]
+
+Second, dot net checks whether the download has already finished. [pause short] That's rare, but if it has, the method just keeps going. [pause short]
+
+Third, if the download is still in progress, the method pauses here and hands control back to its caller. [pause short] The thread is now free. [pause short] It can handle another request, respond to a click, or do whatever else is waiting. [pause short] Behind the scenes, the rest of your method has been lined up to run when the download finishes. [pause short]
+
+Fourth, at some point, the download completes. [pause short]
+
+And fifth, a worker thread picks your method up again, right after the await. [pause short] The downloaded text is now stored in your variable, and the method carries on to the next line, as if nothing unusual happened. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Here's a small method that downloads a web page and tells you how long it is. [pause short] It's marked async, because it contains an await. [pause short] It awaits the download, then returns the length of the text. [pause short] The calling code awaits the method too, and prints the length on the screen. [pause short]
+
+Let's walk through it. [pause short] The method doesn't return a plain number. [pause short] It returns a Task of int, because the number isn't ready yet at the moment you call it. [pause short] At the await, the method pauses, and the thread is free during the whole network wait. [pause short] When the page arrives, the method picks up again and measures the text, exactly as if the download had been instant. [pause short] And because the caller awaits too, nothing anywhere blocks. [pause short] That idea has a name, which you'll meet in a moment: async all the way. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Here's a web service built with A S P dot net Core, answering a request for a customer summary. [pause short] It does three things, in order. [pause short] First, it awaits a database lookup for the customer. [pause short] If no customer is found, it answers with Not Found. [pause short] Second, it awaits a call to another service for that customer's recent orders. [pause short] And third, it returns a summary with the customer's name and how many orders they have. [pause short]
+
+Every await here frees the thread that's handling this web request while it waits, first for the database, then for the other service. [pause short] That thread goes back to the server's pool and can serve a completely different visitor in the meantime. [pause short] When each result comes back, this request carries on exactly where it left off, often on a different thread, [pause short] and your code never needs to know or care. [pause short]
+
+Notice something else. [pause short] The summary method is itself async, and the web framework that calls it awaits it too. [pause short] This is what async all the way means. [pause short] Once something in a chain of method calls awaits, the safest approach is for every method above it to be async and await it too, [pause short] all the way up to the starting point of your program or request. [pause short] Breaking that chain by blocking partway up is exactly the danger we'll look at next. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Picture yourself following a recipe. [pause short] Step three says, put the bread in the oven for twenty minutes. [pause short] A poor cook stands in front of the oven for twenty minutes, staring at it and doing nothing else. [pause short] That's blocking. [pause short] A good cook sets a timer, puts a bookmark in the recipe at step three, and goes off to chop vegetables or tidy up. [pause short] When the timer rings, they open the recipe at the bookmark and carry on with step four. [pause short]
+
+Await is that bookmark. [pause short] It marks exactly where to carry on, [pause short] it lets the cook, which is your thread, be useful somewhere else in the meantime, [pause short] and your method picks up precisely where it left off when the timer, which is your task, goes off. [pause short] The recipe still reads from top to bottom. [pause short] The cook is just smarter about the waiting. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+There's no magic here. [pause short] The compiler rewrites your async method into a small object that remembers which step it's on, and all of its local values, [pause short] so it can be paused and picked up again correctly. [pause short] That kind of object is called a state machine. [pause short]
+
+It works in four parts. [pause short] First, your method is split at each await into numbered stages. [pause short] Stage zero is everything before the first await, stage one is everything between the first and second, and so on. [pause short] Second, your local variables are stored inside that object, which is how the method remembers them while it's paused. [pause short] Third, at each await, the object tells the task, when you're done, call me back at the next stage, [pause short] and then returns to its caller. [pause short] And fourth, when the task finishes, a worker thread makes that call, and your code carries on from the next stage. [pause short]
+
+That's why a thread that reaches an await isn't stuck. [pause short] The method has, in effect, returned, and dot net's pool of worker threads runs the rest later, when there's real work to do. [pause short] You never write any of this yourself. [pause short] That's exactly why async code feels like ordinary code. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+The first misunderstanding is that async makes a method run in the background automatically. [pause short] It doesn't. [pause short] Marking a method async doesn't move it to another thread, and it doesn't make anything run at the same time. [pause short] It only allows you to use await inside it. [pause short] If an async method contains no await at all, it runs from start to finish like any ordinary method, [pause short] and the compiler even warns you about it. [pause short]
+
+The second point is why blocking on async code is dangerous. [pause short] In a method that isn't async, it's tempting to grab a task's value straight away, by reading its Result property, or by calling its Wait method. [pause short] Both block the thread until the task finishes, which brings back the exact wasted-thread problem async was built to solve. [pause short]
+
+Worse, in some kinds of app, it can freeze your program forever. [pause short] Some apps, especially older web apps and desktop apps, insist that the rest of an async method continues on one particular thread. [pause short] If that very thread is the one blocking and waiting, it's stuck waiting for work that can only run on itself. [pause short] Neither side can move. [pause short] This is called a deadlock, and the program just hangs. [pause short]
+
+Modern A S P dot net Core apps don't usually have that one-particular-thread rule, [pause short] which is one reason you'll sometimes see a method called Configure Await, with the value false, in older code and in libraries. [pause short] It tells await that it doesn't need to come back to any particular thread, which avoids this kind of deadlock. [pause short] You'll learn the full story in a later lesson. [pause short] For now, the rule is simple and always holds. [pause short] Don't block on async code. [pause short] Await it, all the way up. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is blocking instead of awaiting. [pause short] Reading a task's Result right away wastes a thread and risks a deadlock. [pause short] The fix is to put await in front of the call instead. [pause short]
+
+The second mistake is marking a method async when it never awaits anything. [pause short] It still runs all at once, so you pay the cost of the extra machinery and get none of the benefit. [pause short] The compiler warns you when this happens. [pause short] Only mark a method async when it really waits on something. [pause short] If it has nothing to wait on but still has to return a task, it can return a task that's already finished instead. [pause short]
+
+The third mistake is breaking the chain partway up. [pause short] That means writing an async method deep inside your program, [pause short] and then having a method higher up block on it, just to avoid changing that higher method. [pause short] Let async spread upwards through the whole chain instead. [pause short] Occasionally, some older code forces you to stay synchronous, [pause short] but that should be a careful, deliberate exception, never a habit. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Whenever you call a method that returns a task, await it, rather than blocking on it. [pause short] Let async spread all the way up your chain of method calls. [pause short] Don't bother with async for plain logic that has nothing to wait on. [pause short] And never reach for Result or Wait in code that could be async, because it brings back blocking and a real risk of deadlock. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Async means, this method may pause partway through. [pause short] Await means, pause here, free the thread, and carry on from this spot when the result is ready. [pause short] Await pauses the method, not the thread. [pause short] Keep it async all the way. [pause short] And always prefer await over blocking. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Async and await let you write code that waits without blocking, and still reads like ordinary step by step code. [pause short] Await pauses the method and frees the thread. [pause short] It never blocks. [pause short] Behind the scenes, the compiler turns your method into a state machine that remembers where it paused, and carries on from there later. [pause short] Follow async all the way, and await tasks rather than blocking on them partway up. [pause short] Blocking with Result or Wait wastes threads, and in some apps it can freeze your program completely. [pause short]
+
+That's the end of this lesson. [pause short] There's a short quiz on the page to check your understanding. [pause short] In the next lesson, you'll learn how to cancel a slow operation cleanly, when the user changes their mind.

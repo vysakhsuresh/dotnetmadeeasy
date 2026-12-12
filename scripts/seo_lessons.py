@@ -47,6 +47,27 @@ CONSENT_HEAD = open(os.path.join(ROOT, 'src', 'partials', 'consent-head.html'), 
 FONT_CSS = 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap'
 TIER_ANCHOR = {'foundations': 'foundations', 'intermediate': 'intermediate', 'advanced': 'advanced'}
 
+# "Listen to this lesson" player (assets/lesson-audio.js), shown only on lessons that
+# have narration in audio-index.json (written by scripts/lesson_audio.py).
+LISTEN_CSS = ('/* listen */.ss-listen{margin:16px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;max-width:560px}'
+              '.ss-listen-start{display:inline-flex;align-items:center;gap:9px;padding:7px 16px 7px 8px;border-radius:999px;border:1px solid rgba(139,92,246,.5);'
+              'background:rgba(139,92,246,.14);color:#EDE9FE;font-weight:600;font-size:14.5px;line-height:1.2;text-decoration:none}'
+              '.ss-listen-start:hover{background:rgba(139,92,246,.24);color:#fff}'
+              '.ss-listen-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#7C3AED;color:#fff;flex-shrink:0}'
+              '.ss-listen-dur{color:#C4B5FD;font-weight:500;font-variant-numeric:tabular-nums}'
+              '.ss-listen.is-open{padding:8px 12px;border:1px solid #232838;border-radius:14px;background:#12151C}'
+              '.ss-listen-toggle{width:36px;height:36px;border-radius:50%;border:0;background:#7C3AED;color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}'
+              '.ss-listen-seek{flex:1 1 160px;min-width:120px;margin:0;height:6px;border-radius:999px;cursor:pointer;-webkit-appearance:none;appearance:none;'
+              'background:linear-gradient(#8B5CF6,#8B5CF6) 0/var(--ss-listen-pct,0%) 100% no-repeat,#2A3042}'
+              '.ss-listen-seek::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#C4B5FD;border:0}'
+              '.ss-listen-seek::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#C4B5FD;border:0}'
+              '.ss-listen-time{font-size:13px;color:#94A3B8;font-variant-numeric:tabular-nums;white-space:nowrap}'
+              '.ss-listen-rate{font-size:12.5px;font-weight:600;color:#E2E8F0;background:transparent;border:1px solid #2A3042;border-radius:999px;padding:6px 10px;cursor:pointer;min-width:50px;font-family:inherit}'
+              '.ss-listen-rate:hover{border-color:#8B5CF6}'
+              '.ss-listen a:focus-visible,.ss-listen button:focus-visible,.ss-listen-seek:focus-visible{outline:2px solid #C4B5FD;outline-offset:2px}'
+              '@media (max-width:520px){.ss-listen-seek{order:5;flex-basis:100%}}')
+LISTEN_PLAY = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>'
+
 RELATED_CSS = ('/* related */.standalone-related{margin:48px 0 0;padding:20px 22px 12px;border:1px solid #232838;'
                'border-radius:14px;background:#12151C}body .standalone-related h2{font-size:1.05rem!important;'
                'margin:0 0 6px!important;padding:0!important;border:0!important;letter-spacing:0}'
@@ -105,6 +126,7 @@ def main():
     seo = load('src/lesson-seo.json')
     meta = load('lesson-meta.json')
     related = load('related-lessons.json')
+    audio = load('audio-index.json') if os.path.exists(path('audio-index.json')) else {'base': '/audio/', 'lessons': {}}
     dates_path = path('src', 'lesson-dates.json')
     dates = json.load(open(dates_path, encoding='utf-8')) if os.path.exists(dates_path) else {}
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
@@ -121,6 +143,7 @@ def main():
     changed = 0
     for i, (book, part, l) in enumerate(flat):
         lid, href = l['id'], l['href']
+        slug = os.path.basename(href)[:-5]
         fpath = path(href.lstrip('/'))
         src = open(fpath, encoding='utf-8').read()
         out = src
@@ -180,7 +203,7 @@ def main():
             f'  <link rel="stylesheet" href="{FONT_CSS}" media="print" onload="this.media=\'all\'" /><noscript><link rel="stylesheet" href="{FONT_CSS}" /></noscript>',
             '\n'.join('  ' + line for line in CONSENT_HEAD.splitlines()),
             '  ' + ADSENSE,
-        ])
+        ] + (['  <script src="/assets/lesson-audio.js" defer></script>'] if slug in audio['lessons'] else []))
         out, n = re.subn(r'  <title>.*?(?=\n\s*<style id="standalone-page-reset">)', lambda m: head, out, count=1, flags=re.S)
         assert n == 1, f'{href}: head block not found'
 
@@ -189,6 +212,19 @@ def main():
         out = re.sub(r"@import url\('https://fonts\.googleapis\.com/[^']*'\);\n?", '', out)
         if '/* related */' not in out:
             out = out.replace('\n</style>', '\n' + RELATED_CSS + '\n</style>', 1)
+        out = re.sub(r'\n/\* listen \*/[^\n]*', '', out)
+        if slug in audio['lessons']:
+            out = out.replace('\n</style>', '\n' + LISTEN_CSS + '\n</style>', 1)
+
+        # ---- "Listen to this lesson" -------------------------------------------
+        out = re.sub(r'  <div class="ss-listen"[^\n]*\n', '', out)
+        if slug in audio['lessons']:
+            secs = audio['lessons'][slug]
+            listen = (f'  <div class="ss-listen" data-seconds="{secs}"><a class="ss-listen-start" href="{audio["base"]}{slug}.mp3" type="audio/mpeg" aria-label="Listen to this lesson, {max(1, round(secs / 60))} minutes">'
+                      f'<span class="ss-listen-icon">{LISTEN_PLAY}</span><span>Listen to this lesson</span>'
+                      f'<span class="ss-listen-dur">&middot; {max(1, round(secs / 60))} min</span></a></div>\n')
+            out, n = re.subn(r'(<p class="ss-meta">.*?</p>\n)', lambda m: m.group(1) + listen, out, count=1, flags=re.S)
+            assert n == 1, f'{href}: lesson meta line not found'
 
         # ---- JSON-LD ------------------------------------------------------
         m = re.search(r'<script type="application/ld\+json">(.*?)</script>', out, re.S)
