@@ -1,0 +1,97 @@
+I enumerable of T first look. [pause short] By the end of this lesson, you'll understand the one promise every collection makes and how for each actually works behind the scenes. [pause short]
+
+You've written for each dozens of times by now. [pause short] You've used it with arrays, lists, dictionaries, sets, and even stacks and queues. [pause short] It always just works, no matter which collection you point it at. [pause short] In the last lesson, you learned why. [pause short] Every one of those types implements a special interface called I enumerable of T. [pause short] This lesson is a gentle first look at what that actually means. [pause short] We won't dive into advanced topics like the yield keyword or link yet. [pause short] Instead, we'll build a solid mental model of what it means to be enumerable. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Something is enumerable if you can visit each of its items, one after another, in order. [pause short] I enumerable of T is the way C sharp says, I promise you can do that to me. [pause short] It doesn't promise a count. [pause short] It doesn't promise you can jump to a specific spot using an index. [pause short] It promises exactly one thing: you can walk through my items. [pause short]
+
+Technically, I enumerable of T is a generic interface with just one member. [pause short] It's a method called Get Enumerator. [pause short] That's the entire contract. [pause short] A type becomes enumerable just by promising it can produce an enumerator. [pause short] Think of an enumerator as a separate, small helper object. [pause short] Its whole job is to remember where you are in the walk-through and what the current item is. [pause short]
+
+The enumerator itself follows its own small contract called I enumerator of T. [pause short] It has a property called Current that holds the item at the current position. [pause short] It has a method called Move Next that moves you forward one step and returns false if there's nothing left. [pause short] And it has a method called Reset to jump back to the start, though that's rarely used. [pause short]
+
+So you have two different jobs and two different interfaces. [pause short] I enumerable of T is the collection's job, which is to hand out an enumerator whenever you ask. [pause short] I enumerator of T is the enumerator's job, which is to remember exactly where you are and move forward one step at a time. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Without a shared promise like this, every kind of collection would need its own special way of being looped over. [pause short] An array would need one kind of loop, a dictionary would need another, and a custom collection you write would need a third. [pause short] Any code that just wants to visit every item would have to be rewritten for every single collection type. [pause short]
+
+I enumerable of T solves this. [pause short] It gives every collection a standard way to say, walk through my items. [pause short] Once a type uses it, it automatically works with for each and the entire link query system. [pause short] The loop doesn't need to know anything about how the data is stored inside. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at what for each really does. [pause short] When you write a for each loop to print names from a collection, the compiler translates your code into something else. [pause short] First, it calls Get Enumerator to get a fresh enumerator. [pause short] Then it uses a while loop. [pause short] Inside that loop, it calls Move Next. [pause short] While Move Next is true, it reads the Current property and runs your code. [pause short] It also puts everything inside a try and finally block to make sure the enumerator is cleaned up properly at the end. [pause short] So for each is entirely built on those three things: Get Enumerator, Move Next, and Current. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's follow the path from a for each loop to an individual item, step by step. [pause short]
+
+Step one. [pause short] Ask the collection for an enumerator. [pause short] The for each loop calls Get Enumerator exactly once at the very start. [pause short] This gives you a fresh enumerator positioned just before the first item. [pause short]
+
+Step two. [pause short] Try to move to the next item. [pause short] The loop calls Move Next. [pause short] If there's another item, the enumerator moves forward and returns true. [pause short] If there's nothing left, it returns false and the loop ends. [pause short]
+
+Step three. [pause short] Read the current item. [pause short] If Move Next was true, the loop reads the Current property to get the item and assigns it to your loop variable. [pause short]
+
+Step four. [pause short] Repeat. [pause short] These steps repeat for every item. [pause short] Once Move Next finally returns false, the loop exits automatically. [pause short] You never have to write this bookkeeping yourself. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's imagine building a tiny custom collection from scratch called Name List. [pause short] It holds an array of names internally. [pause short] To make it work with for each, we implement I enumerable of string. [pause short] We write a Get Enumerator method that returns a new helper class called Name Enumerator. [pause short]
+
+Inside that helper class, we keep track of a position variable. [pause short] It starts at minus one, which is before the first item. [pause short] When Move Next is called, we add one to the position. [pause short] We return true if that position is still inside the array, and false if we've gone past the end. [pause short] The Current property just returns the name at that position. [pause short]
+
+The moment our Name List implements I enumerable, we can use it in a for each loop exactly like an array or a list. [pause short] The language doesn't need any special rules to handle it. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real app, you might have a class called Weekly Schedule that stores a list of shifts. [pause short] You want people to be able to loop over the shifts without knowing that you're using a list inside. [pause short]
+
+Because the built-in list class is already enumerable, you don't have to write your own enumerator class. [pause short] Instead, your Weekly Schedule can just implement I enumerable of Shift. [pause short] When someone calls Get Enumerator on your schedule, you just hand back the enumerator from your internal list. [pause short] This is the most common way to do it in real code. [pause short] You wrap a collection and forward the request. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a music playlist and a physical bookmark. [pause short] The playlist is the collection. [pause short] It doesn't remember where you are, it just holds the songs. [pause short] The bookmark is the enumerator. [pause short] Its only job is to track your position. [pause short] You can say, move to the next song, which is Move Next. [pause short] And you can ask, which song are we on right now, which is Current. [pause short]
+
+You could hand two different friends two separate bookmarks for the same playlist. [pause short] Each friend could be at a completely different song at the same time. [pause short] This is why Get Enumerator hands out a fresh object every time. [pause short] Every walk-through gets its own independent bookmark so they never interfere with each other. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here are a few more details that are worth knowing. [pause short]
+
+First, for each is what we call compiler sugar. [pause short] It isn't a special case built into the runtime. [pause short] The compiler just rewrites it into the calls we've discussed. [pause short] Any type that offers those calls will work. [pause short]
+
+Second, keeping the enumerator separate from the collection is important. [pause short] If the collection tracked the position itself, you could never have two loops running at the same time. [pause short] They'd fight over the one shared position. [pause short]
+
+Third, this is the foundation for link. [pause short] Every link method like Where or Select works by taking in an I enumerable and producing a new one. [pause short] That's why link works the same way on arrays, lists, and your own custom types. [pause short]
+
+Finally, we're skipping a few things for now. [pause short] You'll rarely need to hand-write an enumerator class because C sharp has a keyword called yield return. [pause short] It lets you write the logic as ordinary code and handles the rest for you. [pause short] We'll cover that and link later in the course. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+It's easy to mix up the names I enumerable and I enumerator. [pause short] I enumerable asks, can I be walked through? [pause short] The collection implements that. [pause short] I enumerator asks, where are we right now? [pause short] The helper object implements that. [pause short] You'll usually consume I enumerable but you'll rarely write your own I enumerator. [pause short]
+
+Also, remember that enumerable doesn't mean it has a count or an index. [pause short] It's the most basic promise in the collection family. [pause short] It only promises you can walk through items one by one. [pause short] If you need to know the size or jump to a spot, you should ask for a more specific interface like I collection or I list. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is assuming every I enumerable has a count or a length. [pause short] If you try to use a count property on an I enumerable, the code won't compile. [pause short] If you really need a count, your method should ask for an I collection instead. [pause short]
+
+The second mistake is building a custom enumerator that stores the position on the collection class itself. [pause short] As we discussed, this breaks things if you try to run two loops at once. [pause short] Always give each walk-through its own independent enumerator object. [pause short]
+
+The third mistake is changing a collection while you're looping through it with for each. [pause short] This throws an Invalid Operation Exception. [pause short] Most built-in enumerators can tell if the collection was changed and they'll fail loudly to avoid giving you wrong results. [pause short] If you need to remove items, collect them in a separate list first or use a different kind of loop. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should implement I enumerable of T yourself when you're building a custom type that is logically a collection and you want it to work with for each and link. [pause short] It's also great for hiding how you store data internally while still letting people loop over it. [pause short]
+
+You usually don't need to implement it if you're just using existing collections like lists or dictionaries. [pause short] They already do the work for you. [pause short] Most of the time, you'll be writing methods that accept an I enumerable rather than creating one from scratch. [pause short] Understanding the promise it makes is what matters most right now. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+I enumerable of T means, I can hand you a way to walk through my items. [pause short] Get Enumerator means, here's a fresh bookmark starting at the beginning. [pause short] And I enumerator of T is the bookmark itself. [pause short] You Move Next to advance and read Current to see the item. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+I enumerable of T promises one thing: the ability to hand out an enumerator. [pause short] For each is just a shortcut for calling Get Enumerator and then repeating Move Next and Current until there's nothing left. [pause short] The enumerator is a separate object so that multiple loops can run at the same time without hitting each other. [pause short] Most of the time, implementing this interface just means handing off the work to a collection you're already using inside your class. [pause short] And remember, this is the first look. [pause short] We'll see much more of this when we get to link and the yield keyword later on. [pause short]
+
+That's the end of this lesson on I enumerable of T. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

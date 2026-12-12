@@ -16,6 +16,7 @@ to texttospeech.googleapis.com and never written to disk or printed.
 """
 import base64
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -36,7 +37,7 @@ MANIFEST = os.path.join(ROOT, 'src', 'audio-manifest.json')
 # What the site reads: where the MP3s are served from, and each lesson's length.
 # Change AUDIO_BASE (e.g. to a CDN) if the files are hosted somewhere else.
 AUDIO_INDEX = os.path.join(ROOT, 'audio-index.json')
-AUDIO_BASE = '/audio/'
+AUDIO_BASE = 'https://github.com/vysakhsuresh/dotnetmadeeasy/releases/download/lesson-audio/'
 
 ENDPOINT = 'https://texttospeech.googleapis.com/v1/text:synthesize'
 VOICE = {'languageCode': 'en-US', 'name': 'en-US-Chirp3-HD-Sadaltager'}
@@ -356,7 +357,7 @@ def build(selection, out_dir, force):
                 files.append(f)
             assemble(files, dest, ids.get(slug, (None, slug))[1], chunks)
         secs, size = duration_of(dest), os.path.getsize(dest)
-        manifest[slug] = {
+        entry = {
             'id': ids.get(slug, (None, None))[0],
             'file': os.path.relpath(dest, ROOT).replace(os.sep, '/') if dest.startswith(ROOT) else os.path.basename(dest),
             'seconds': round(secs, 1), 'bytes': size, 'chars': chars,
@@ -364,7 +365,13 @@ def build(selection, out_dir, force):
             'voice': VOICE['name'], 'rate': AUDIO_CONFIG['speakingRate'],
             'generated': datetime.date.today().isoformat(),
         }
-        json.dump(dict(sorted(manifest.items())), open(MANIFEST, 'w', encoding='utf-8'), indent=1)
+        # Re-read under a lock so several builds can run side by side safely.
+        with open(MANIFEST + '.lock', 'w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            manifest = json.load(open(MANIFEST, encoding='utf-8')) if os.path.exists(MANIFEST) else {}
+            manifest[slug] = entry
+            json.dump(dict(sorted(manifest.items())), open(MANIFEST, 'w', encoding='utf-8'), indent=1)
+            write_index(manifest)
         totals['lessons'] += 1
         totals['chars'] += chars
         totals['bytes'] += size

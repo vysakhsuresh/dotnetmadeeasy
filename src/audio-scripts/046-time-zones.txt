@@ -1,0 +1,81 @@
+Time Zones. [pause short] In this lesson, you'll learn why we store one single truth called U T C, [pause short] and how to convert that into a human's local time only at the very last moment, [pause short] right when you're about to show it on a screen. [pause short]
+
+In the last lesson, you saw how Date Time Offset fixes the confusion of a plain Date Time by including a U T C offset. [pause short] But there's a second layer to this problem. [pause short] A named time zone, like Eastern Time, doesn't have one fixed offset all year round. [pause short] It's minus five hours in the winter and minus four hours in the summer because of daylight saving time. [pause short] A booking system needs to know the actual rules of that zone to display the time correctly months later. [pause short] We'll look at how the Time Zone Info class handles these rules, [pause short] how to convert between U T C and local zones, [pause short] and the traps that daylight saving time sets for developers. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Time Zone Info represents a real-world, named time zone. [pause short] It's not just a fixed number. [pause short] It's the full set of rules for how that zone's offset from U T C changes throughout the year, [pause short] including daylight saving transitions. [pause short] It's what lets you answer what time it is right now in Tokyo, [pause short] or convert a U T C timestamp for someone in Los Angeles correctly, [pause short] even across a daylight saving boundary. [pause short]
+
+Technically, Time Zone Info contains a zone's identifier, its base offset, and its full history of daylight saving rules. [pause short] You look one up by its I A N A identifier, such as America slash New York. [pause short] Modern dot net understands these identifiers on Windows, Linux, and Mac. [pause short] You use it to convert a Date Time Offset or a U T C Date Time to and from a local wall-clock time, [pause short] and it correctly accounts for whichever rule applies on that specific date. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that a fixed offset isn't enough. [pause short] Imagine you store New York time as a fixed minus five hour offset. [pause short] That's correct in January, [pause short] but in July, New York is actually at minus four hours because of daylight saving. [pause short] If you bake in an offset when you create the data, it silently becomes wrong twice a year. [pause short] On the page, there's a code example showing a meeting time in July created with a fixed minus five offset. [pause short] That's wrong because New York is at minus four in July, [pause short] so your data would be off by an hour. [pause short]
+
+Applications need to know the actual rules a named zone follows, [pause short] like the exact dates when daylight saving starts and ends. [pause short] This ensures the conversion is right no matter what time of year the date falls on. [pause short]
+
+The solution is a standard practice: always store timestamps in U T C, [pause short] which never has daylight saving and is always clear. [pause short] Then, only convert to a specific named zone's local time at the moment you actually display it to a human. [pause short] You use Time Zone Info to apply the correct rule for that specific date. [pause short]
+
+Let's compare the two approaches. [pause short] If you store local time or a fixed offset, the offset is baked in and won't adjust for daylight saving later. [pause short] It's also confusing during the fall back hour when a local time can happen twice, [pause short] and comparing timestamps from different zones is very difficult. [pause short] But if you store U T C and convert for display, U T C is one consistent, ever-correct value. [pause short] Comparisons and sorting are always right. [pause short] Conversion to local time happens once, right at the edge of your app, [pause short] and it works correctly regardless of when the value was created. [pause short]
+
+[pause long] Big Picture [pause short]
+
+Here's the path your data should take. [pause short] First, an event happens. [pause short] It's captured and stored as U T C in your database or logs. [pause short] Next, all your business logic, comparisons, and sorting are done using that U T C value. [pause short] Then, only right before showing it to a user, it's converted to the viewer's local zone. [pause short] Finally, it's displayed on the screen. [pause short] Everything inside your system stays in U T C and stays free of daylight saving confusion. [pause short]
+
+[pause long] How It Works [pause short]
+
+Let's walk through converting a U T C timestamp for display. [pause short]
+
+Step one. Store the moment as U T C. [pause short] You can use Date Time Offset dot U T C Now. [pause short] This value never changes its meaning, no matter when or where it's read back. [pause short]
+
+Step two. Look up the target time zone by its I A N A identifier. [pause short] You use Time Zone Info dot Find System Time Zone By Id and pass in a name like America slash New York. [pause short] Modern dot net handles these names the same way on any operating system. [pause short]
+
+Step three. Convert the time, applying the right rule for that date. [pause short] You use Time Zone Info dot Convert Time, passing in your U T C moment and the zone you found. [pause short] The conversion automatically picks the right offset for that exact date, [pause short] whether it's standard time or daylight saving time. [pause short]
+
+[pause long] Simple Example [pause short]
+
+In the simple code example, we create a U T C event for six P M in July. [pause short] We look up the zones for New York and Tokyo. [pause short] When we convert the U T C time to New York, it shows as two P M with a minus four hour offset, [pause short] because July is daylight saving time. [pause short] When we convert it to Tokyo, it's actually three A M the next day with a plus nine hour offset. [pause short] If we take a different event in January at the same U T C time, the New York conversion results in a minus five hour offset instead. [pause short] The code handles this change automatically because the Time Zone Info object knows the rules for both months. [pause short]
+
+[pause long] Real-World Example [pause short]
+
+Let's look at a booking system. [pause short] We have a Booking class with an I D, a scheduled time in U T C, and a string for the customer's time zone I D. [pause short] The scheduled time is our single source of truth. [pause short]
+
+We also have a Booking Display Service. [pause short] Its job is to take a booking and format it for the customer. [pause short] It looks up the time zone I D from the booking. [pause short] Then it converts the U T C time to that specific zone. [pause short] It returns a friendly string, like Thursday, December tenth at two P M. [pause short] If the time zone I D isn't recognized, it catches an error called Time Zone Not Found Exception and just shows the U T C time. [pause short]
+
+Because we store U T C, the data in the database never has to change. [pause short] If a customer moves to a different city and changes their profile's time zone, all their bookings will automatically show up at the correct local time for their new home. [pause short]
+
+[pause long] Under the Hood [pause short]
+
+There are two daylight saving moments that often cause bugs, and it helps to understand them. [pause short]
+
+First is spring forward. [pause short] This is an hour that never happened. [pause short] When clocks jump forward, two A M instantly becomes three A M. [pause short] Local times in between those two don't exist. [pause short] Time Zone Info has a method called Is Invalid Time to help you detect this if you're taking a local time as input. [pause short]
+
+Second is fall back. [pause short] This is an hour that happens twice. [pause short] When clocks fall back, two A M becomes one A M again. [pause short] Local times in that window occur twice on that date. [pause short] Time Zone Info dot Is Ambiguous Time flags this case. [pause short] A plain local time in that window could mean two different U T C moments. [pause short] This is why storing local time is risky. [pause short] These edge cases only happen twice a year, so they're easy to miss in testing. [pause short]
+
+[pause long] Common Confusion [pause short]
+
+First, don't think of U T C as just another time zone. [pause short] It's the reference point that every other zone is built on. [pause short] It never shifts, which is why it's the perfect choice for storage. [pause short]
+
+Second, be careful with Time Zone Info dot Local. [pause short] This reflects the zone of the machine the code is running on. [pause short] If you're running a server that helps customers all over the world, the server's own zone is almost never what you should use for display. [pause short] Always use the specific zone that belongs to the person reading the result. [pause short]
+
+[pause long] Common Mistakes [pause short]
+
+Mistake one is storing local time instead of U T C. [pause short] Don't store a value that's already been converted. [pause short] Store the U T C value and convert it only when it's on the way out to a user. [pause short]
+
+Mistake two is hard-coding a fixed offset for a named zone. [pause short] If you assume Eastern Time is always minus five hours, you'll be wrong for half the year. [pause short] Always let the system look up the rules and apply them. [pause short]
+
+Mistake three is using the server's local time zone for every user. [pause short] This works for a simple app on your own computer, but it breaks for any web service with users in different places. [pause short]
+
+[pause long] When Should I Use It? [pause short]
+
+The rule of thumb is to store and reason about time in U T C everywhere internally. [pause short] This includes your database, your business logic, and your sorting. [pause short] Only reach for Time Zone Info and the convert method at the final boundary where a value is shown to a human being. [pause short]
+
+[pause long] Mental Model [pause short]
+
+Think of U T C as the one fixed reference point that never shifts. [pause short] Time Zone Info is a named zone's full rulebook, including how its offset changes. [pause short] And Convert Time is the translator that turns a U T C instant into a local time using the right rule for that exact date. [pause short] Remember to store U T C and convert only for display at the very last step. [pause short] A named zone's offset isn't fixed. [pause short] And remember that spring forward skips an hour while fall back repeats one. [pause short]
+
+[pause long] Key Takeaway [pause short]
+
+The most reliable practice is to store U T C and convert only for display. [pause short] Time Zone Info represents a named zone's full rules, which is what makes daylight saving conversions possible. [pause short] Never hard-code an offset for a named zone because it changes throughout the year. [pause short] You can detect missing or repeated hours using the Is Invalid Time and Is Ambiguous Time methods. [pause short] Finally, always convert using the viewer's time zone, not the server's. [pause short]
+
+That's the end of this lesson on time zones. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

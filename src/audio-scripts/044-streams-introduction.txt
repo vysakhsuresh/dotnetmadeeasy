@@ -1,0 +1,127 @@
+An introduction to streams. [pause short] In this lesson, you'll learn what a stream is, [pause short] how File Stream, Stream Reader, and Stream Writer work together, [pause short] and why the using keyword matters so much when you work with streams directly. [pause short]
+
+A stream is a moving flow of data, not a fixed pile of it, [pause short] and that single idea changes how you read, write, and clean up after yourself. [pause short]
+
+Back in the lesson on files and directories, File dot Read All Text looked like magic. [pause short] You hand it a path, and you get back a string. [pause short] But underneath, something still has to move the raw data, one chunk at a time, from a disk into your program's memory. [pause short] Those small pieces of data are called bytes, and that moving flow is a stream. [pause short]
+
+Streams are the core way dot net moves data around. [pause short] That isn't just for files, either. [pause short] You'll see streams used for network connections, temporary memory buffers, compressed data, and more. [pause short] In fact, File dot Read All Text is really just a convenient shortcut that opens a stream, reads everything out of it, and closes it again in one call. [pause short]
+
+Just so you know, this is a first, practical look at streams. [pause short] The deeper details, like spans and I O pipelines, come later in the course. [pause short]
+
+[pause long] What is a stream? [pause short]
+
+Let's start with a simple picture. [pause short] Think of a stream like a pipe. [pause short] Data flows through it a chunk at a time, rather than arriving all at once as one complete block. [pause short] You can read from a stream, where data flows toward you, [pause short] or you can write to a stream, where data flows away from you. [pause short] In general, though, you don't send data freely in both directions at the same time. [pause short]
+
+Now let's look at the technical side in dot net. [pause short] System dot I O dot Stream is an abstract base class. [pause short] That means it's a shared blueprint for a sequence of bytes flowing to or from something, [pause short] like a file, a network socket, or a block of memory. [pause short] It gives you standard actions like Read, Write, and Flush, without caring what's actually on the other end. [pause short]
+
+File Stream is a concrete stream backed by a real file on disk. [pause short] Because raw streams only deal in bytes, dot net gives you two helpers that sit on top of a stream and translate between raw bytes and readable text. [pause short]
+
+So you have three classes with three clear jobs. [pause short] File Stream is the raw connection to bytes on disk. [pause short] Stream Reader wraps a stream and decodes bytes into text as you read them. [pause short] And Stream Writer wraps a stream and encodes text into bytes as you write them. [pause short]
+
+[pause long] Why do streams exist? [pause short]
+
+To see why we need streams, look at the problem with loading everything at once. [pause short] File dot Read All Text works great until a file is ten gigabytes. [pause short] Trying to load the whole thing into memory as one giant string would use up all the machine's memory before your program could do anything useful. [pause short] Or maybe the data isn't sitting in a finished file at all. [pause short] It might be arriving bit by bit over time, like a live chat log or a response from a network, where there is no finished whole to read all at once. [pause short]
+
+Because of that, apps need a way to work with data incrementally, one chunk at a time, without needing all of it in memory together. [pause short] They also need one steady way to do this, whether the data comes from a file, a network connection, or somewhere else entirely. [pause short]
+
+Streams solve both problems. [pause short] A stream lets you handle data as it flows, chunk by chunk. [pause short] Your memory use stays tied to the small piece you're working on right now, not the size of the entire file or connection. [pause short] And because Stream is a shared blueprint, code written against it can often work the same way whether the source underneath is a file, a network socket, or memory. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare how File dot Read All Text and a stream handle a large file. [pause short]
+
+File dot Read All Text does everything all at once. [pause short] It opens the file, reads every single byte, and closes it. [pause short] It gives you back one complete string, [pause short] so peak memory use is about the size of the whole file. [pause short] That's easy to use, but it doesn't scale up to huge files. [pause short]
+
+Stream Reader works incrementally. [pause short] It opens a connection to the file, and you pull data one line or one chunk at a time. [pause short] Peak memory use is only about the size of one chunk, not the whole file. [pause short] It takes a bit more code, but it scales well to very large files or ongoing data. [pause short]
+
+Picture how the pieces stack together, from top to bottom. [pause short] At the top is your code, working with text like strings and lines. [pause short] Below that sits Stream Reader or Stream Writer, translating back and forth between text and bytes. [pause short] Below that is File Stream, which is a Stream handling raw bytes. [pause short] And at the bottom sits the actual file on disk. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace reading a file line by line, step by step. [pause short]
+
+Step one, you open a Stream Reader over the file. [pause short] On the page, the code writes using var reader equals new Stream Reader, passing in the filename large dash log dot T X T. [pause short] Behind the scenes, that opens a File Stream and wraps it for reading text. [pause short] Nothing has been read yet. [pause short]
+
+Step two, you pull data incrementally. [pause short] The code declares a nullable string called line, and starts a while loop. [pause short] Each time around the loop, it awaits reader dot Read Line Async, stores the result in line, and keeps going as long as line isn't null. [pause short] Inside the loop, it passes line into a Process Line method. [pause short] Each call reads only the next line from disk, so the rest of the file hasn't been loaded into memory. [pause short]
+
+Step three, cleanup happens automatically. [pause short] Because reader was declared with using var, its file handle is released the moment execution leaves the surrounding scope. [pause short] That happens whether the loop finishes normally or an exception gets thrown partway through. [pause short]
+
+Now let's talk about why using matters so much here. [pause short] A Stream Reader or File Stream holds onto a real, limited operating system resource called a file handle. [pause short] If your program forgets to release it, that handle can stay open even after your code stops using it. [pause short] That can block other programs, or even your own program later, from accessing the same file. [pause short] If you leave enough of them open, you can eventually run out of the limited number of file handles the operating system allows a program to hold. [pause short]
+
+This is exactly why I Disposable and using exist. [pause short] They guarantee predictable cleanup right when you're done, instead of waiting around for whenever the garbage collector happens to run. [pause short]
+
+The page shows two valid ways to write using. [pause short] The modern style is a using declaration: using var writer equals new Stream Writer for output dot T X T, followed by writer dot Write Line with Hello, file. [pause short] Here, writer dot Dispose runs automatically at the end of the surrounding scope. [pause short] The older block style is still completely valid too: using, with var writer two equals new Stream Writer for output two dot T X T in parentheses, and curly braces around writer two dot Write Line with Hello again. [pause short] In that version, writer two dot Dispose runs right at the closing brace. [pause short]
+
+Both styles guarantee disposal even if an exception is thrown inside the block. [pause short] Under the hood, using compiles down to a try and finally block, so Dispose runs in the finally part, just like the guaranteed cleanup you saw in the exceptions lessons. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's walk through an example that writes several lines to a file, and then reads them back one at a time. [pause short]
+
+First, it stores the filename diary dot T X T in a string variable called path. [pause short]
+
+To write line by line, it opens a using block with a Stream Writer for that path. [pause short] Inside the block, it calls writer dot Write Line three times, writing entries for Day one, Day two, and Day three. [pause short] At the closing brace, the file handle is released. [pause short]
+
+Next, to read line by line, it writes using var reader equals new Stream Reader for the same path. [pause short] It creates a nullable string called line, and a counter called line number starting at one. [pause short] Then a while loop calls reader dot Read Line until it returns null. [pause short] For each line, Console dot Write Line prints the line number and the text, adding one to line number with plus plus each time. [pause short] So you see lines one, two, and three printed out one by one. [pause short]
+
+Notice this achieves roughly the same result as calling File dot Write All Text and File dot Read All Lines. [pause short] The difference is that here you can see and control every single read and write, which matters once your data no longer fits comfortably in memory as one string or array. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real application, you might build a chat or activity log service that keeps a Stream Writer open for an entire session, adding one line per event as things happen. [pause short] That's a natural fit for streams over calling File dot Append All Text again and again, because it avoids reopening and reclosing the file on every single message. [pause short]
+
+On the page, there's a class called Chat Log Writer that implements I Disposable. [pause short] It holds a private readonly Stream Writer field called underscore writer. [pause short] Its constructor takes a log path and creates the Stream Writer with append set to true, so new entries add onto the same file instead of overwriting it. [pause short] It also sets Auto Flush to true. [pause short]
+
+The class has a Log Message method that takes a user name and a message. [pause short] It calls Write Line on the writer, formatting the current time from Date Time Offset dot U T C Now, followed by the user name and the message. [pause short] And its Dispose method forwards cleanup straight to the internal writer's Dispose method. [pause short]
+
+To use it, you write using var chat Log equals new Chat Log Writer for session dash chat dot log. [pause short] Then you call chat Log dot Log Message for Alice and for Bob. [pause short] When chat Log goes out of scope, Dispose flushes and closes the underlying file. [pause short]
+
+Because Chat Log Writer implements I Disposable and cleans up its internal Stream Writer, wrapping a stream inside your own class like this is a very common dot net pattern. [pause short] Anyone using Chat Log Writer can just use a clean using statement, without ever needing to know a Stream Writer is involved underneath. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+There are two behind-the-scenes details worth knowing at this stage, without diving into the deeper internals. [pause short]
+
+First, using is just a friendly shorthand for try and finally. [pause short] On the page, writing using var reader equals new Stream Reader for path, followed by Do Work with reader, compiles down to creating the reader, calling Do Work inside a try block, and calling reader dot Dispose inside a finally block. [pause short] That's why disposal is guaranteed even if an error happens halfway through, because finally always runs. [pause short]
+
+Second, writes aren't always sent to disk immediately. [pause short] A Stream Writer usually buffers what you write, holding it in memory and only sending it to disk from time to time or when that buffer fills up, to stay fast. [pause short] Calling Dispose, or calling Flush yourself, forces any buffered data out to disk right away. [pause short] If a program crashes without disposing its writer properly, those last few buffered lines can be lost, which is another big reason disposal matters. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two misunderstandings that often trip people up. [pause short]
+
+First, people sometimes think File Stream and Stream Reader do the same thing. [pause short] In reality, they layer on top of each other rather than repeating each other. [pause short] File Stream works in raw bytes and knows nothing about text encoding. [pause short] Stream Reader wraps a stream, often a File Stream though it can wrap other streams too, and adds the job of decoding those bytes into readable strings and characters, handling text encodings like U T F eight along the way. [pause short]
+
+Second, people sometimes think they don't need using if their program is about to exit anyway. [pause short] It's tempting to think cleanup doesn't matter right before the program shuts down. [pause short] But an undisposed Stream Writer can still be holding buffered data that never made it to disk. [pause short] So skipping disposal can genuinely lose data, not just leave a handle open a little longer. [pause short] Always dispose streams explicitly with using. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let's look at three common mistakes to avoid. [pause short]
+
+Mistake one is forgetting using completely. [pause short] On the page, the wrong code creates a Stream Reader without using, calls reader dot Read To End, and never calls Dispose, so the file handle leaks. [pause short] The fix is adding using var in front of the Stream Reader. [pause short]
+
+Mistake two is reaching for a manual Stream Reader when File dot Read All Text would be enough. [pause short] Using Stream Reader to read one tiny configuration file adds extra code and cleanup to manage for no real benefit. [pause short] Use streams when you truly need incremental access, and stick to the simpler File methods otherwise. [pause short]
+
+Mistake three is opening the same file with two writers at once. [pause short] If you create a second Stream Writer for the same file path while an earlier one is still open and not yet disposed, dot net usually throws an I O Exception, because the file is locked by the first writer. [pause short] Make sure one stream is fully disposed before opening another on the same file. [pause short]
+
+[pause long] When should you use streams? [pause short]
+
+For small, whole files, stick with File dot Read All Text or File dot Write All Text. [pause short] They're simpler, and streams add nothing there. [pause short]
+
+For large or ongoing data, like huge files, live logs, or data that keeps arriving, use streams so you can process things incrementally. [pause short]
+
+For repeated writes over time, keeping one long-lived Stream Writer open across a session beats repeatedly opening and closing the file. [pause short]
+
+And any time you create a stream directly, always pair it with using, with no exceptions. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A Stream is a flowing pipe of bytes, not a fixed pile of data. [pause short] File Stream is the raw pipe connected to a file. [pause short] Stream Reader and Stream Writer are translators sitting on the pipe, converting between bytes and text. [pause short] And using means, guarantee this pipe gets closed, no matter what happens. [pause short]
+
+Keep three quick things in mind. [pause short] File dot Read All Text is a convenient shortcut built on this exact machinery. [pause short] Streams hold real operating system file handles, so always dispose them with using. [pause short] And writers often buffer, so disposing is also what makes sure buffered data actually reaches the disk. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A Stream is a flowing sequence of bytes to or from a source like a file, network, or memory, read or written incrementally rather than all at once. [pause short] File Stream is the raw byte connection to a file, while Stream Reader and Stream Writer layer text decoding and encoding on top. [pause short] Streams hold real, limited operating system resources, so always wrap them in using for guaranteed disposal. [pause short] Under the hood, using compiles to a try and finally block, ensuring Dispose runs even if an exception happens mid-operation. [pause short] Reach for streams when data is too big to load at once, arrives piece by piece, or gets written repeatedly across a session, and use the simpler File methods for everything else. [pause short]
+
+That's the end of this lesson on streams. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

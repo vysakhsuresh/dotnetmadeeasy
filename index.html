@@ -4671,6 +4671,24 @@ JAVASCRIPT — Course Player with Full FILE_MAP
                     a.currentTime = 0;
                     updateNarrationProgress();
                 });
+                // The MP3s are served from GitHub release storage, whose download
+                // links expire after about an hour. If playback fails (for example
+                // after a long pause), reload the file and carry on from the same spot.
+                let retries = 0;
+                a.addEventListener('playing', () => { retries = 0; });
+                a.addEventListener('error', () => {
+                    if (!a.currentSrc || retries >= 2) return;
+                    retries++;
+                    const pos = a.currentTime, wasPlaying = ttsState.playing;
+                    const src = a.src;
+                    a.removeAttribute('src'); a.load();
+                    a.src = src;
+                    a.addEventListener('loadedmetadata', () => {
+                        try { a.currentTime = pos; } catch (e) {}
+                        if (wasPlaying) a.play().catch(() => {});
+                    }, { once: true });
+                    a.load();
+                });
                 narration.audio = a;
             }
             return narration.audio;

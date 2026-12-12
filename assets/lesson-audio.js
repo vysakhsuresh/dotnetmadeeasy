@@ -63,6 +63,23 @@
         ['play', 'pause', 'ended'].forEach(function (ev) { audio.addEventListener(ev, paint); });
         ['timeupdate', 'loadedmetadata', 'seeked'].forEach(function (ev) { audio.addEventListener(ev, tick); });
         audio.addEventListener('ended', function () { audio.currentTime = 0; tick(); });
+        // The MP3s live in GitHub release storage, whose download links expire after
+        // about an hour. If playback fails (say, after a long pause), reload the file
+        // and resume from the same spot.
+        var retries = 0;
+        audio.addEventListener('playing', function () { retries = 0; });
+        audio.addEventListener('error', function () {
+            if (retries >= 2) return;
+            retries++;
+            var pos = audio.currentTime, wasPlaying = !audio.paused;
+            audio.src = src;
+            audio.addEventListener('loadedmetadata', function once() {
+                audio.removeEventListener('loadedmetadata', once);
+                try { audio.currentTime = pos; } catch (e) {}
+                if (wasPlaying) audio.play().catch(paint);
+            });
+            audio.load();
+        });
 
         if ('mediaSession' in navigator && window.MediaMetadata) {
             try { navigator.mediaSession.metadata = new MediaMetadata({ title: title.trim(), artist: '.NET Made Easy' }); } catch (e) {}

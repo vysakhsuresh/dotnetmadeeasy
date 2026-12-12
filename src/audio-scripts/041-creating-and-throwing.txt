@@ -1,0 +1,95 @@
+Creating and throwing exceptions. [pause short] By the end of this lesson, you'll know how to design your own custom exception types, [pause short] why the way you re-throw an error matters for debugging, [pause short] and how to use filters to catch only the errors you want. [pause short]
+
+Imagine a generic error. [pause short] It says something broke. [pause short] A custom exception is different. [pause short] It tells you exactly what happened and gives the person calling your code a fighting chance to react properly. [pause short]
+
+Think back to a payment method that fails because an account doesn't have enough money. [pause short] You could report that with a plain, built-in Invalid Operation Exception and a message saying Not enough funds. [pause short] It would work, [pause short] but imagine the caller wants to handle this specific failure differently from every other possible failure. [pause short] Maybe they want to prompt the user to add funds, [pause short] rather than just showing a generic something went wrong message. [pause short]
+
+With a generic exception type, [pause short] the caller has no reliable way to distinguish an insufficient funds error from an account frozen error or a network timeout [pause short] without doing some fragile string-matching on the message text. [pause short] What's really needed is a type that says exactly what happened, [pause short] an Insufficient Funds Exception, [pause short] which the computer can distinguish at compile time from anything else. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the basic idea. [pause short] A custom exception is just a class you write yourself that's based on the built-in Exception class. [pause short] Once it exists, you can throw it exactly like any other error, [pause short] and callers can catch it by its specific name. [pause short]
+
+Now for a more detailed look. [pause short] Creating a custom exception means declaring a class that usually ends in the word Exception. [pause short] It follows a standard pattern, [pause short] often including a message and a way to store extra data. [pause short] You might wonder why we use a whole new type instead of just a text message. [pause short] It's because messages are for humans to read, [pause short] but types are for the computer to act on. [pause short] Catching a specific type is something the computer can do reliably, [pause short] but looking for specific words in a sentence is fragile and easy to break. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The main problem is that built-in errors are very broad. [pause short] They're meant to cover countless unrelated scenarios across all of dot net. [pause short] If every failure in your program used the same generic type, [pause short] callers trying to handle one specific case would have no clean way to tell it apart from every other case. [pause short]
+
+Your application's domain has its own failure modes, [pause short] like insufficient funds or an out-of-stock product, [pause short] that deserve their own identity. [pause short] Callers need to be able to say, catch this exact kind of failure, [pause short] without resorting to inspecting the message text. [pause short]
+
+By defining Insufficient Funds Exception as its own class, [pause short] you give it a permanent, compiler-checked identity. [pause short] Callers write a catch block for that specific type and know precisely what they're handling. [pause short] You can also attach structured data, [pause short] like the shortfall amount, [pause short] as real typed properties instead of parsing it back out of a sentence. [pause short]
+
+Think of the difference this way. [pause short] With a generic exception, you just throw a new error with a message about insufficient funds. [pause short] The caller has to parse the message to know what happened, [pause short] and there's no structured data. [pause short] With a custom exception, you throw your own class. [pause short] The caller catches by type, [pause short] and they can access the shortfall amount as a real property. [pause short] Unrelated failures just pass right through untouched. [pause short]
+
+[pause long] The big picture [pause short]
+
+Custom exceptions fit right into the family tree of errors you've already seen. [pause short] At the top is the main Exception class. [pause short] Below that are the built-in framework failures. [pause short] Your custom types usually sit right under the main Exception class. [pause short] You could even have very specific versions of your own errors. [pause short] Because they're all part of the same tree, [pause short] a general catch block for Exception will still catch your custom one, [pause short] but a specific catch block will only grab the exact type you asked for. [pause short]
+
+[pause long] How it works [pause short]
+
+Let's look at how to define and use one in three steps. [pause short]
+
+First, you create the class. [pause short] On the page, we have a class called Insufficient Funds Exception that inherits from Exception. [pause short] It has two properties to hold numbers: [pause short] Available Balance and Requested Amount. [pause short] The constructor takes these two numbers and passes a clear message to the base Exception class. [pause short] It also stores the numbers in the properties so they can be used later. [pause short]
+
+Second, you throw it when a failure happens. [pause short] In a Withdraw method, if the amount requested is more than the balance, [pause short] we use the throw keyword to start a new Insufficient Funds Exception, [pause short] passing in the current balance and the amount. [pause short]
+
+Third, you catch it and use that extra data. [pause short] In a try block, we try to withdraw money. [pause short] In the catch block, we specifically ask for the Insufficient Funds Exception. [pause short] We can then calculate the shortfall by subtracting the available balance from the requested amount and show it to the user. [pause short]
+
+Now, let's talk about a very important choice: [pause short] writing throw versus throw E X. [pause short] Inside a catch block, you might want to log an error and then let it keep going. [pause short]
+
+If you write throw E X, you're falling into a trap. [pause short] This resets the stack trace, [pause short] which is the list of method calls that led to the error. [pause short] The computer will think the error started right there in the catch block, [pause short] and you'll lose the information about where the bug actually happened. [pause short]
+
+If you use a bare throw statement, [pause short] just the word throw, [pause short] you preserve that trace. [pause short] The bare throw re-throws the exact same error object with the stack trace untouched. [pause short] Anyone debugging later can see the real origin of the failure. [pause short] This is one of the most common real-world mistakes. [pause short] throw E X looks harmless, [pause short] but it throws away the very information that would've told you where the bug actually is. [pause short] Always prefer a bare throw when you're passing an error along. [pause short]
+
+There's also a feature called exception filters. [pause short] This lets you catch an error only if a certain condition is true. [pause short] You use a when clause on a catch block to add that condition. [pause short] For example, you might only want to catch an Insufficient Funds Exception if the amount is over ten thousand dollars. [pause short] Unlike an if statement inside the catch block, [pause short] a filter that doesn't match means the catch block is skipped entirely. [pause short] The runtime moves on to check the next catch block, [pause short] exactly as if the type hadn't matched at all. [pause short] This also matters for debugging, [pause short] because filters run before the stack unwinds, [pause short] so a debugger can still see the original call stack. [pause short]
+
+[pause long] A simple example [pause short]
+
+Here's a basic version you can use as a template. [pause short] It's a Product Out Of Stock Exception. [pause short] It takes a product code, [pause short] passes a message to the base class, [pause short] and stores that code in a property. [pause short] When we use it in a method to reserve stock, [pause short] we check if enough items are available. [pause short] If not, we throw the error. [pause short] When we catch it, [pause short] we can tell the user exactly which product is unavailable using that code property. [pause short]
+
+[pause long] A real-world example [pause short]
+
+In a real app, [pause short] you might deal with payments. [pause short] We can have a Payment Declined Exception that includes a decline code. [pause short]
+
+Sometimes, one error is caused by another. [pause short] For example, a payment might fail because a network connection timed out. [pause short] We can catch the network timeout and wrap it inside our own Payment Declined Exception. [pause short] We pass the original error as an inner exception. [pause short] This keeps the whole history of the failure together. [pause short] Later, we can use a filter to check the decline code and give the user a specific message, [pause short] like telling them to try again soon if it was just a timeout. [pause short]
+
+[pause long] Under the hood [pause short]
+
+Let's see why the bare throw preserves the trace while throw E X resets it. [pause short] Every exception object carries a Stack Trace property that the runtime fills in. [pause short] Specifically, it records the trace starting from where the error was thrown. [pause short]
+
+With a bare throw, [pause short] the runtime re-raises the existing error object without changing it. [pause short] It appends to the existing stack trace rather than starting a new one, [pause short] so the original throw location is kept. [pause short]
+
+But with throw E X, [pause short] the runtime treats it as a brand-new throw statement. [pause short] It overwrites the stack trace to start here, [pause short] and everything about how the error got to this catch block in the first place is gone. [pause short] This is why your logs become much less useful if you use throw E X. [pause short]
+
+[pause long] Common confusion [pause short]
+
+First, you might see old advice telling you to base your custom errors on a class called Application Exception. [pause short] Microsoft has since reversed that advice. [pause short] There's no real value in the distinction, [pause short] so modern advice is to just derive directly from the main Exception class. [pause short]
+
+Second, remember that filters are better than if statements. [pause short] A filter skips the catch block entirely if it doesn't match, [pause short] which is cleaner and better for debugging. [pause short]
+
+Third, throw E X isn't just a style preference. [pause short] It's a functional difference that changes what information you have for debugging. [pause short] Treat it as a hard rule: [pause short] always use a bare throw when you're re-throwing the same error. [pause short]
+
+[pause long] Common mistakes [pause short]
+
+The first mistake is creating a custom exception for every tiny variation. [pause short] You don't need a separate class for every single error message. [pause short] If several errors are similar, [pause short] use one class with a property to explain the difference. [pause short]
+
+The second mistake is losing the inner exception when wrapping. [pause short] If you're catching one error and throwing your own custom one, [pause short] always pass the original error along so you don't lose the root cause. [pause short]
+
+The third mistake is using throw E X out of habit. [pause short] It might feel more natural to name the variable you caught, [pause short] but you have to train yourself to use the bare throw instead. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should make a custom exception when you need to handle a specific failure differently from others, [pause short] or when you need to carry extra data like an I D number or a dollar amount. [pause short] It's also great when the failure is a clear part of your business, [pause short] like an expired session. [pause short]
+
+A built-in error is fine if it already describes the problem well [pause short] and you don't need to do anything special when it happens. [pause short] Don't make a custom one just in case. [pause short] Wait until you have a reason to catch it specifically. [pause short]
+
+[pause long] A mental model [pause short]
+
+Think of a custom exception as a labeled box for a failure, [pause short] with extra compartments for data. [pause short] A bare throw means keep going as you are, [pause short] while throw E X means start over from here. [pause short] And a filter is like a bouncer at the door who only lets the error in if it meets certain rules. [pause short]
+
+[pause long] Key takeaways [pause short]
+
+Custom exceptions give your failures a clear identity that your code can recognize and act on. [pause short] They should derive from the Exception class and their names should end with the word Exception. [pause short] Always use a bare throw to keep your debugging information intact. [pause short] Use filters to catch errors only when specific conditions are met. [pause short] And only create new types when you have a real need to handle them in a special way. [pause short]
+
+That's the end of this lesson on creating and throwing exceptions. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on. [pause short]
