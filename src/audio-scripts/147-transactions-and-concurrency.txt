@@ -1,0 +1,131 @@
+Transactions and concurrency in E F Core. [pause short] By the end of this lesson, you'll know how E F Core protects a single save automatically, [pause short] how to group multiple saves into one transaction, [pause short] and how to stop two users from silently overwriting each other's changes. [pause short]
+
+Save Changes is already safer than you might think, [pause short] but two separate saves, [pause short] or two people editing the same row, [pause short] need you to reach for a bit more. [pause short] Remember the bank transfer example from the A D O dot net transactions lesson, [pause short] where five hundred dollars could vanish forever if a crash happens between two separate update statements? [pause short] E F Core actually protects you from a version of that automatically, every time you call Save Changes Async, [pause short] but only within that one call. [pause short]
+
+The moment your business logic needs two separate Save Changes Async calls to succeed or fail together, [pause short] or two different users can edit the same row at nearly the same moment, [pause short] you need to reach for the tools in this lesson. [pause short] Let's walk through both of them step by step. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short version. [pause short] This lesson covers two related but different problems. [pause short] A transaction makes sure a group of database changes happen together, all or nothing. [pause short] That's the same problem from the A D O dot net transactions lesson, now inside E F Core. [pause short] Concurrency control makes sure that when two separate operations try to change the same row around the same time, [pause short] one of them doesn't silently overwrite the other's work without anyone noticing. [pause short]
+
+Now for a little more detail. [pause short] E F Core wraps every call to Save Changes in an implicit transaction automatically. [pause short] Every insert, update, or delete generated from that one call either all commits together or all rolls back together. [pause short] When you have multiple Save Changes calls that need to succeed or fail as one unit, [pause short] you create an explicit transaction by calling context dot Database dot Begin Transaction Async. [pause short]
+
+For the problem of two users editing the same row, E F Core supports optimistic concurrency. [pause short] You add a concurrency token property to your class, [pause short] commonly a byte array called Row Version marked with the Timestamp attribute. [pause short] The database automatically changes that value every time the row is updated, [pause short] which lets E F Core detect and refuse a save based on out-of-date data. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+There are two distinct ways things can go wrong in real applications. [pause short] First, a business operation sometimes genuinely needs more than one Save Changes call, [pause short] perhaps because different parts of a larger workflow save independently. [pause short] If the program crashes between them, you're left with a half-completed operation, [pause short] exactly like the five hundred dollars vanishing in the bank transfer problem. [pause short]
+
+Second, and this one has nothing to do with crashes, [pause short] imagine two support agents both open the same customer's account. [pause short] Both see a balance of one thousand dollars. [pause short] Agent A changes it to nine hundred dollars and saves. [pause short] Then Agent B, still looking at their now out-of-date screen showing one thousand dollars, changes it to one thousand two hundred dollars and saves. [pause short] Agent B's save silently wipes out Agent A's change completely. [pause short] Not because anything crashed, [pause short] just because two people edited the same row without either knowing about the other. [pause short]
+
+Here's how E F Core solves both problems. [pause short] Explicit transactions solve the first problem the same way A D O dot net transactions always have. [pause short] You group the operations together, and commit or roll back all of them as one. [pause short]
+
+Optimistic concurrency solves the second problem. [pause short] Every row carries a hidden version value that changes every time the row is updated. [pause short] Every update statement E F Core generates includes a check saying, [pause short] only update this row if its version still matches what I originally read. [pause short] If that check fails, E F Core throws an error instead of silently overwriting, [pause short] giving your app a chance to tell the user that someone else changed the data, please reload and try again. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Picture three levels of protection, layered one on top of another. [pause short]
+
+Level one is the implicit transaction, which is automatic on every single Save Changes call. [pause short] All statements from one Save Changes call commit or roll back together. [pause short] You don't write any code for this, because E F Core always does it. [pause short]
+
+Level two is an explicit transaction, which you opt into when you need multiple Save Changes calls to happen as one atomic unit. [pause short] You start it with context dot Database dot Begin Transaction Async, [pause short] run several Save Changes Async calls, [pause short] and finish with transaction dot Commit Async. [pause short]
+
+Level three is optimistic concurrency, which you opt into for specific entities whose rows can be edited by more than one actor at once. [pause short] You put a Row Version concurrency token on the entity, [pause short] and E F Core checks it automatically on every update. [pause short]
+
+[pause long] How transactions work. [pause short]
+
+First, let's look at the implicit transaction you already have. [pause short] If a single Save Changes Async call needs to update three different entities, [pause short] all three update statements E F Core generates are wrapped in one database transaction automatically. [pause short] If the third one fails, the first two are rolled back. [pause short] You never have to write Begin Transaction for that case at all. [pause short]
+
+In the code on the page, you change three things in memory before saving. [pause short] You set an order's status to Shipped, [pause short] add fifty loyalty points to the customer, [pause short] and subtract the order quantity from inventory stock. [pause short] Then you call await context dot Save Changes Async once. [pause short] All three updates commit together, or none of them do, automatically. [pause short]
+
+Now let's look at explicit transactions across multiple Save Changes calls. [pause short] Sometimes a workflow genuinely needs to call Save Changes Async more than once. [pause short] For example, you might save a new order first so you can get its database-generated I D back, [pause short] before creating a related audit log record that needs that I D. [pause short] Without an explicit transaction, a failure after the first save leaves the order saved while the audit entry is missing, [pause short] leaving the job half-done. [pause short] Wrapping both saves in an explicit transaction makes them atomic together. [pause short]
+
+Let's walk through the code on the page. [pause short] First, it opens a transaction with await using on an I D B Context Transaction variable, [pause short] calling await context dot Database dot Begin Transaction Async. [pause short] Inside a try block, it adds the order to context dot Orders and calls await context dot Save Changes Async. [pause short] After that first save, order dot I D is filled in by the database. [pause short]
+
+Next, it adds a new Audit Log to context dot Audit Logs, [pause short] setting its Order I D to order dot I D and giving it a message saying that the order was created. [pause short] Then it calls await context dot Save Changes Async a second time, which runs in the same transaction as the first save. [pause short] Finally, it calls await transaction dot Commit Async, so both saves become permanent together. [pause short] If anything goes wrong, the catch block runs await transaction dot Rollback Async to undo both saves as if neither ever ran, [pause short] and then rethrows the error. [pause short]
+
+That's the exact same begin transaction, commit, and rollback pattern from the A D O dot net transactions lesson. [pause short] E F Core's Database dot Begin Transaction Async gives you an I D B Context Transaction that every Save Changes Async call made through this context automatically joins, [pause short] instead of each call getting its own separate implicit transaction. [pause short]
+
+[pause long] How optimistic concurrency works. [pause short]
+
+To protect a row from simultaneous edits, add a Row Version property to the entity and mark it as a concurrency token. [pause short] On the page, an Account class has an integer I D, a decimal Balance, [pause short] and a byte array property called Row Version marked with the Timestamp attribute. [pause short] In Sequel Server, Timestamp creates an auto-updating row version column. [pause short]
+
+The database automatically changes this value every time the row is updated, [pause short] so you never set it yourself. [pause short] E F Core includes it in the where clause of every update statement it generates. [pause short] On the page, you'll see the generated sequel. [pause short] It updates Accounts, sets Balance to the new balance, [pause short] where I D equals the account's I D and Row Version equals the original row version you read earlier. [pause short]
+
+If another update already changed the row since you read it, [pause short] its Row Version changed too. [pause short] That means your update statement matches zero rows. [pause short] E F Core spots that mismatch and throws a D B Update Concurrency Exception, [pause short] instead of quietly reporting that everything succeeded. [pause short]
+
+[pause long] A simple example of handling a conflict. [pause short]
+
+Let's trace how to catch and handle that conflict in code. [pause short] First, it loads an account from context dot Accounts using First Async, [pause short] and subtracts one hundred from its Balance. [pause short] Next, inside a try block, it calls await context dot Save Changes Async. [pause short]
+
+If someone else changed this row after we read it, E F Core throws a D B Update Concurrency Exception. [pause short] The catch block catches it, [pause short] calls await context dot Entry of account dot Reload Async to refresh the object with the latest database values, [pause short] and throws an Invalid Operation Exception with a message saying the account was modified by someone else, please review the current balance and try again. [pause short]
+
+Catching D B Update Concurrency Exception isn't optional plumbing. [pause short] Without it, an unhandled exception bubbles straight up, [pause short] and the user sees a raw error instead of a helpful message explaining that someone else changed the data. [pause short] Calling Reload Async refreshes the entity with the current database values, [pause short] so your application or your user can see what actually changed before deciding what to do next. [pause short]
+
+[pause long] A real-world example with two support agents. [pause short]
+
+Now let's revisit the two support agents from earlier, [pause short] this time with optimistic concurrency protecting the account. [pause short] Two agents load the same Account at nearly the same time, [pause short] and both try to save a change. [pause short]
+
+On the page is an A S P dot net Core controller action marked with H T T P Put for updating a balance. [pause short] It takes the account I D and an Update Balance Request from the request body. [pause short] First, it loads the account with Find Async, and returns Not Found if the account is null. [pause short] Then it sets the account's Balance to the new balance from the request. [pause short]
+
+Here's the key step. [pause short] It sets the original value of the Row Version property on the tracked account to the Row Version that the agent received when they originally loaded the account. [pause short] Next, inside a try block, it calls Save Changes Async and returns No Content if it succeeds. [pause short] If it catches a D B Update Concurrency Exception, [pause short] it returns an H T T P four oh nine Conflict response with a message explaining that the account was updated by someone else since you loaded it, reload and try again. [pause short]
+
+Watch what happens when both agents save. [pause short] Agent A's request runs first and succeeds, [pause short] so the Row Version in the database updates. [pause short] Agent B's request arrives next, carrying the original Row Version from before Agent A's change. [pause short] The where clause checking that Row Version equals the original value matches nothing. [pause short] E F Core throws D B Update Concurrency Exception, [pause short] and the A P I returns four oh nine Conflict instead of silently letting Agent B erase Agent A's update. [pause short] That's optimistic concurrency working just as intended. [pause short] It doesn't prevent conflicts from happening, [pause short] but it guarantees the conflict is caught and surfaced, rather than silently lost. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of editing an old-fashioned shared document that has no live collaborative editing. [pause short] You open it, and it says last saved at two P M. [pause short] You make your changes, and when you try to save, the system checks whether it's still the two P M version. [pause short] If someone else saved a change at two fifteen P M while you were editing, [pause short] your save is rejected. [pause short] It isn't silently overwritten, and it isn't silently merged. [pause short] It's flatly refused with a message saying the document changed since you opened it, please reload. [pause short]
+
+That's optimistic concurrency. [pause short] It assumes conflicts are rare enough that we don't need to lock the document while you edit, [pause short] which would be pessimistic concurrency. [pause short] Instead, it always checks the timestamp before committing, [pause short] and refuses rather than guessing when the version is out of date. [pause short]
+
+An explicit transaction, by contrast, is like stapling two separate save operations together. [pause short] You're telling the system that these two saves are really one save, [pause short] so either file both pages, or file neither. [pause short] It's about keeping multiple steps all-or-nothing, not about detecting who else touched the document. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why this is called optimistic concurrency. [pause short]
+
+First, it's optimistic because no lock is held while you're editing. [pause short] Between reading a row and saving your change, [pause short] nothing stops another process from reading and updating the same row too. [pause short] E F Core optimistically assumes that'll be fine, [pause short] and only checks for a conflict at the moment of the actual update. [pause short]
+
+Second, compare that with the alternative, called pessimistic concurrency, which locks the row up front. [pause short] A pessimistic approach locks the row the instant it's read, [pause short] forcing every other reader or writer to wait. [pause short] That avoids conflicts completely, [pause short] but at a real cost. [pause short] Locks held across an entire user interaction, while someone reads a form, thinks, and finally submits, can devastate throughput on a busy system. [pause short] E F Core doesn't provide that kind of row locking out of the box, [pause short] because optimistic concurrency, where actual conflicts are rare and cheaply detected, fits the vast majority of real apps far better. [pause short]
+
+Third, the Row Version column is maintained completely by the database, not your code. [pause short] Sequel Server's row version type automatically increments on every update to that row. [pause short] Your app never sets it, [pause short] and only reads it and passes it back. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two mix-ups that often trip people up. [pause short]
+
+The first is thinking transactions and optimistic concurrency solve the same problem. [pause short] They solve two genuinely different problems that happen to live in the same lesson because both are about safe data changes. [pause short] A transaction is about keeping multiple statements all-or-nothing within one logical operation, [pause short] and has nothing to do with other users. [pause short] Optimistic concurrency is about detecting when two different operations touched the same row, [pause short] and has nothing to do with whether each individual update was all-or-nothing. [pause short] A bank transfer needs a transaction even if only one person on Earth ever uses the system. [pause short] A shared, frequently edited row needs a concurrency token even if every single update is completely atomic on its own. [pause short]
+
+The second is thinking Save Changes has no transaction unless you write Begin Transaction yourself. [pause short] That's backwards. [pause short] Every single Save Changes call already runs inside an implicit transaction automatically, with zero code from you. [pause short] You only need Begin Transaction explicitly when multiple Save Changes calls need to be atomic together, [pause short] which is a narrower, less common need than people often assume. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one is wrapping a single Save Changes call in an explicit transaction just to be safe. [pause short] Calling Begin Transaction, then one Save Changes Async, then Commit adds complexity and a small amount of overhead for no benefit, [pause short] because that single call was already completely atomic through the implicit transaction. [pause short] Reach for an explicit transaction only when more than one Save Changes call genuinely needs to succeed or fail together. [pause short]
+
+Mistake two is adding a Row Version token everywhere just in case. [pause short] Putting a concurrency token on every single entity in your system, [pause short] including reference data that's essentially never edited concurrently, [pause short] adds an extra column, a bit of overhead per update, and error-handling complexity for rows where conflicts practically never happen. [pause short] Reserve concurrency tokens for rows genuinely likely to be edited by more than one actor around the same time, [pause short] like shared records, collaborative data, or financial balances. [pause short]
+
+Mistake three is not catching D B Update Concurrency Exception at all. [pause short] Adding a Row Version token and assuming the job is done leaves a big gap. [pause short] An uncaught D B Update Concurrency Exception becomes an unhandled five hundred error, [pause short] giving the user no useful information and no path to resolve the conflict. [pause short] Always catch it explicitly and decide what to do, [pause short] whether that's reloading and showing the current data, asking the user to try again, or applying a conflict-resolution rule. [pause short] The token only detects the conflict, [pause short] and your code decides how to respond. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's match each situation to what you should reach for. [pause short]
+
+For a single Save Changes call with any number of entity changes, use nothing extra, [pause short] because the implicit transaction already covers it. [pause short]
+
+For a workflow that must call Save Changes more than once, where all calls must succeed or fail together, [pause short] use an explicit transaction with Database dot Begin Transaction Async. [pause short]
+
+For a row that multiple users or processes could plausibly edit around the same time, such as shared accounts, collaborative records, or inventory counts, [pause short] add a Row Version concurrency token and handle D B Update Concurrency Exception explicitly. [pause short]
+
+And for reference or lookup data that's essentially never edited concurrently, use neither, [pause short] because the overhead isn't worth it. [pause short]
+
+Here's the rule of thumb. [pause short] Trust the implicit transaction for single Save Changes calls. [pause short] Add an explicit transaction only when a workflow spans multiple calls that must succeed or fail as one unit. [pause short] Add a concurrency token only to rows genuinely at risk of simultaneous edits, [pause short] and always handle D B Update Concurrency Exception once you do. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+An implicit transaction means one Save Changes call is always all-or-nothing, automatically. [pause short] An explicit transaction is like stapling several Save Changes calls together into one all-or-nothing unit. [pause short] Optimistic concurrency means checking the version before you commit, [pause short] so you refuse an out-of-date save instead of silently overwriting someone else's work. [pause short] Remember, transactions are about keeping steps all-or-nothing within one operation, [pause short] while concurrency tokens are about noticing when two operations collided. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Every Save Changes call already runs inside an implicit transaction, with no code required. [pause short] Use an explicit transaction with Database dot Begin Transaction Async only when multiple Save Changes calls must succeed or fail together. [pause short] A concurrency token, typically a byte array called Row Version marked with Timestamp, lets E F Core detect when a row changed since it was read, instead of silently overwriting it. [pause short] E F Core uses optimistic concurrency, meaning no locking while editing and only a version check at save time, [pause short] which fits most real applications far better than locking rows up front. [pause short] Always catch D B Update Concurrency Exception explicitly and decide how to respond, [pause short] because the token detects the conflict and your code resolves it. [pause short] And apply both tools selectively, [pause short] because neither belongs on every operation or every entity by default. [pause short]
+
+That's the end of this lesson on transactions and concurrency. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

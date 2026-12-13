@@ -1,0 +1,151 @@
+Composition. [pause short] In this lesson, you'll learn how composition becomes the real backbone of every flexible, testable service you'll build in C sharp. [pause short]
+
+You might already know composition as the idea that a car has an engine, [pause short] often presented as the polite alternative to inheritance. [pause short] That's true, [pause short] but it doesn't give you the full picture of what composition actually does in real production code. [pause short]
+
+To see what makes it special, [pause short] imagine a business rule changes: [pause short] orders over ten thousand dollars now need a fraud review before any discount is applied. [pause short]
+
+With composition, [pause short] that change takes about five minutes. [pause short] You write a tiny fraud review strategy, [pause short] wrap it around your existing percentage discount strategy, [pause short] and hand it to your order pricer whenever an order total is above ten thousand dollars. [pause short]
+
+With inheritance, [pause short] that exact same request usually forces you to create new subclasses for every single combination, [pause short] or jam an if-check right into a shared base class that every other subclass is now stuck carrying around. [pause short]
+
+Here's the real payoff. [pause short] Composition turns the question of what behavior an object has from a rigid, compile-time decision into a flexible, plug-in decision that can happen while your program is running. [pause short] That single shift lets you extend your software without touching existing, tested code. [pause short]
+
+In this lesson, [pause short] you'll see how composition works in production by injecting interfaces, [pause short] how it naturally forms the Strategy pattern, [pause short] how to build flexible services out of small parts, [pause short] and how all of this prepares you for the Dependency Inversion Principle later in the course. [pause short]
+
+[pause long] Composition in practice. [pause short]
+
+At its heart, [pause short] composition means holding a reference to another object and handing off work to it. [pause short] But in real applications, [pause short] the object you hold onto is almost always an interface, [pause short] not a concrete class. [pause short] That single detail unlocks everything. [pause short]
+
+Let's look at what happens when you compose with a concrete type. [pause short] Suppose a class holds a private field of type Smtp Email Sender. [pause short] You're still locked to one specific implementation. [pause short] You can't swap how emails are sent without changing the class itself, [pause short] and writing an automated unit test is tough because you need a real email server running just to test your code. [pause short]
+
+Now compare that to composing with an abstraction. [pause short] If your class holds a private field of type I Email Sender, [pause short] any class implementing that interface can be plugged right in. [pause short] You can swap behaviors when creating the object, [pause short] or even while the app is running. [pause short] And testing becomes trivial, [pause short] because you can pass in a fake email sender that doesn't send any real network traffic. [pause short]
+
+This is composition wired to an interface instead of a class, [pause short] and it's the exact shape of the classic Strategy pattern. [pause short] A class holds onto an interchangeable strategy object and delegates a specific job to it, [pause short] without knowing or caring which concrete class is doing the heavy lifting. [pause short]
+
+[pause long] Why composition is the backbone of flexible design. [pause short]
+
+Every real application eventually needs behavior that can change in ways nobody predicted upfront. [pause short] You might need different pricing rules for different markets, [pause short] different notification channels based on user preferences, [pause short] or different export formats for different customers. [pause short]
+
+If you model those variations with inheritance, [pause short] you have to write a new subclass for every combination, [pause short] and the number of classes quickly explodes out of control. [pause short] But if you model them with composition, [pause short] you write one small class that implements an existing interface, [pause short] and plug it into a container that never has to change. [pause short]
+
+That's why the classic advice to favor composition over inheritance works so well. [pause short] Composition lets you add new behavior by adding a brand new, isolated class, [pause short] instead of editing an existing, shared class. [pause short] That's the Open Closed Principle in action: [pause short] open for extension by plugging in a new strategy, [pause short] and closed for modification because the container class never changes. [pause short]
+
+[pause long] The big picture: composing a service from small parts. [pause short]
+
+Let's picture a reporting engine built entirely out of composed parts. [pause short]
+
+At the center is the Report Engine class, which acts as the container. [pause short] It doesn't own any formatting logic, [pause short] delivery logic, [pause short] or data-fetching logic itself. [pause short]
+
+Instead, [pause short] it's composed of three separate interfaces. [pause short]
+
+First, [pause short] it holds an I Report Data Source. [pause short] In production, [pause short] that might be a Sequel Report Data Source that talks to a database. [pause short] In tests, [pause short] you can swap it for an In-Memory Report Data Source. [pause short]
+
+Second, [pause short] it holds an I Report Exporter. [pause short] That might be a C S V exporter, [pause short] a P D F exporter, [pause short] or an Excel exporter. [pause short]
+
+Third, [pause short] it holds an I Notifier. [pause short] That could be an Email Notifier, [pause short] a Slack Notifier, [pause short] or a Null Notifier that does nothing at all during tests. [pause short]
+
+Notice how every single point of variation, [pause short] where the data comes from, [pause short] how it's formatted, [pause short] and how the team is notified, [pause short] is an independent, swappable interface. [pause short] Adding P D F exports never touches the Report Engine, [pause short] never touches the data source, [pause short] and never touches the notifier. [pause short]
+
+[pause long] A simple example: the strategy shape. [pause short]
+
+Let's look at a pricing calculator to see how clean this looks in code. [pause short]
+
+First, [pause short] we define an interface called I Discount Strategy. [pause short] It declares a single method called Apply, [pause short] which takes an original price as a decimal and returns a decimal. [pause short]
+
+Then, [pause short] we create three small classes that implement it. [pause short]
+
+The first is No Discount. [pause short] Its Apply method returns the original price unchanged. [pause short]
+
+The second is Percentage Discount. [pause short] It uses a primary constructor to take a percentage decimal. [pause short] Its Apply method multiplies the original price by one minus that percentage. [pause short]
+
+The third is Fixed Amount Discount. [pause short] It takes a discount amount, [pause short] and its Apply method subtracts that amount from the original price, [pause short] using Math dot Max to ensure the result never drops below zero. [pause short]
+
+Now we create the container class, [pause short] called Order Pricer. [pause short] Its primary constructor takes an I Discount Strategy and captures it. [pause short] It has a method called Get Final Price, [pause short] which calls the discount strategy's Apply method and returns the result. [pause short] Notice that Order Pricer doesn't have any if-statements, [pause short] and doesn't care which discount rule it's using. [pause short]
+
+When you use it, [pause short] the exact same Order Pricer class handles every scenario. [pause short] You can create a regular pricer with No Discount, [pause short] a sale pricer with a twenty percent discount, [pause short] or a clearance pricer with a fifteen dollar discount. [pause short] Asking the sale pricer for the final price of an item that costs one hundred dollars prints eighty dollars. [pause short]
+
+If your store adds a holiday discount or a loyalty discount tomorrow, [pause short] you don't edit Order Pricer at all. [pause short] You just write one new class that implements I Discount Strategy. [pause short]
+
+[pause long] A real-world example: a notification service with interchangeable channels. [pause short]
+
+In a real system, [pause short] you often need to send notifications through different channels, [pause short] sometimes several at once, [pause short] and you want to add new channels later without touching the core service. [pause short]
+
+On the page, [pause short] we define an interface called I Notification Channel. [pause short] It has a string property for the Channel Name, [pause short] and an asynchronous method called Send Async, [pause short] which takes a recipient, a message, and an optional cancellation token. [pause short]
+
+Then we have two channel implementations. [pause short]
+
+Email Channel takes an S M T P client through its constructor, [pause short] sets its channel name to Email, [pause short] and sends the message asynchronously through the mail client. [pause short]
+
+Sms Channel takes an S M S gateway, [pause short] sets its channel name to S M S, [pause short] and calls Send Text Async on the gateway. [pause short]
+
+Now look at the container class, [pause short] called Notification Service. [pause short] Its constructor doesn't take one hard-coded channel. [pause short] It takes an I Enumerable of I Notification Channel, [pause short] meaning a whole collection of channels. [pause short]
+
+Its Notify Async method loops over every channel, [pause short] starts sending each message safely in parallel, [pause short] and awaits Task dot When All so they run together. [pause short] Inside its private Send Safely Async method, [pause short] it wraps the channel call in a try-catch block. [pause short] If one channel throws an error, [pause short] it catches the exception and logs that the channel failed, [pause short] without interrupting the other channels. [pause short]
+
+To use it, [pause short] you create the Notification Service and pass in an array containing an Email Channel and an Sms Channel. [pause short] Then you call Notify Async with the user's address and a message saying their order has shipped. [pause short]
+
+Think about why this design holds up so well when requirements change. [pause short]
+
+Adding a push notification channel or a Slack channel next quarter means writing one new class, [pause short] the Notification Service itself never changes. [pause short] If the S M S gateway goes down, [pause short] that failure is isolated and won't stop the email from going through. [pause short] Testing Notification Service only requires a fake channel, [pause short] without needing a real mail server or text gateway. [pause short] And choosing which channels are active for a specific user can be decided at runtime based on their profile settings, [pause short] which inheritance could never do cleanly. [pause short]
+
+[pause long] An analogy: a modular synthesizer, not a fixed instrument. [pause short]
+
+An inherited hierarchy is like a fixed musical instrument. [pause short] A piano is always a piano. [pause short] If you want a completely different sound, [pause short] you have to build an entirely different instrument, [pause short] which is like making a new subclass. [pause short]
+
+A composed system is like a modular synthesizer. [pause short] You have separate modules for the oscillator, [pause short] the filter, [pause short] and the envelope, [pause short] and each one does just one job. [pause short] You run patch cables between them to create whatever sound you need. [pause short] If you want a fresh sound, [pause short] you unplug one filter module and patch in a different one. [pause short] You don't rebuild the whole synthesizer. [pause short]
+
+In our notification example, [pause short] Notification Service is the synthesizer's chassis. [pause short] Each notification channel is a module you patch into it. [pause short] The chassis never changes, [pause short] only the patch cables change depending on which modules you plug in. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what composition actually costs and buys you inside the runtime. [pause short]
+
+First, [pause short] there's a tiny bit of indirection. [pause short] Calling a method through an interface requires an interface dispatch lookup instead of a direct method call. [pause short] But in nearly all application code, [pause short] that microscopic lookup cost is completely invisible compared to database queries, [pause short] network requests, [pause short] or converting data to and from jason. [pause short]
+
+Second, [pause short] you have more objects and more wiring. [pause short] A composed design uses more classes and more constructor parameters than an inheritance hierarchy. [pause short] In practice, [pause short] that wiring is handled once when the application starts up, [pause short] usually by a dependency injection container. [pause short] Your day-to-day code doesn't have to connect these pieces by hand. [pause short]
+
+Third, [pause short] there's no shared memory layout and no shared fragility. [pause short] Composed objects are completely separate instances in memory. [pause short] There's no shared base-class hidden inside, [pause short] which means you never run into the fragile base class problem. [pause short] Every piece can be modified, [pause short] tested, [pause short] and understood in complete isolation. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two points where people often get confused. [pause short]
+
+First, [pause short] is composition the same thing as the Strategy pattern? [pause short]
+
+Composition is the broad mechanism: [pause short] one class holds onto another object and delegates work to it. [pause short] Strategy is one specific, named pattern that uses composition. [pause short] It composes with an interface deliberately to make an algorithm or behavior swappable on demand. [pause short] Every Strategy pattern uses composition, [pause short] but not all composition is a Strategy pattern. [pause short] For example, [pause short] a car holding an engine is composition, [pause short] but because you don't swap engines during the drive, [pause short] nobody calls that the Strategy pattern. [pause short]
+
+Second, [pause short] how does composing with interfaces differ from Dependency Inversion? [pause short]
+
+Composing a class with an interface field is the hands-on mechanism. [pause short] Dependency Inversion is the architectural principle behind it. [pause short] It states that high-level modules, like our Notification Service, [pause short] shouldn't depend directly on low-level details, like an Email Channel. [pause short] Both should depend on an abstraction, like I Notification Channel. [pause short] Composing with interfaces is how you put that principle into practice. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is composing with a concrete type instead of an abstraction. [pause short] On the page, [pause short] an Order Pricer holds a private field directly of type Percentage Discount. [pause short] That locks the pricer to one concrete strategy, [pause short] throwing away all the swappable benefits of composition. [pause short] Always declare the field using the interface type, [pause short] and receive the concrete implementation through the constructor. [pause short]
+
+The second mistake is over-fragmenting your code with single-use interfaces. [pause short] Beginners sometimes wrap every single private helper method in its own interface just in case. [pause short] If there's only ever going to be one implementation and no realistic reason to swap it, [pause short] that extra layer just adds clutter. [pause short] Introduce an interface when there's a genuine need to swap behaviors, [pause short] like separating production code from test fakes, [pause short] supporting multiple variants, [pause short] or crossing a team boundary. [pause short]
+
+The third mistake is letting the container class know too much about its parts. [pause short] On the page, [pause short] you'll see a bad Notification Service that loops over channels and uses an if-check to see if a channel is an Sms Channel, [pause short] checking for a valid phone number right there. [pause short] That ruins the whole point of using an interface. [pause short] Push channel-specific rules, like phone number validation, [pause short] inside the Sms Channel itself. [pause short] The container should treat every channel uniformly. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for composition when you expect a behavior to vary along an axis your container shouldn't have to manage, [pause short] like payment methods, [pause short] export formats, [pause short] notification channels, [pause short] or pricing rules. [pause short]
+
+Use it when you need your class to be easily testable in isolation, [pause short] without starting up real databases, [pause short] mail servers, [pause short] or web services. [pause short]
+
+And use it when you have multiple independent directions of change in the same system, [pause short] like channel types, retry policies, and message formatting. [pause short] Composition lets each axis be its own swappable interface, [pause short] instead of forcing you to build dozens of subclass combinations. [pause short]
+
+Here's a good rule of thumb. [pause short] If you find yourself asking what if this needs to work differently depending on some condition, [pause short] and that condition depends on user settings, [pause short] configuration, [pause short] or the current environment, [pause short] that's a job for composition, not inheritance. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Inheritance chooses a class's identity at compile time. [pause short] Composition to an interface chooses a class's behavior when it's built, [pause short] or even while it runs. [pause short]
+
+Remember: [pause short] a container composed of interfaces never needs to change just to support a new implementation. [pause short] The Strategy pattern is composition focused on one swappable job. [pause short] And when a new business rule arrives, [pause short] write a new class that implements an existing interface, [pause short] rather than hacking away at an existing, shared class. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Composing a class with an interface field, [pause short] rather than a concrete type, [pause short] is what turns composition into a powerful design tool. [pause short]
+
+This setup is the Strategy pattern: [pause short] a class hands off a specific task to an interchangeable, injected helper. [pause short] Flexible services, like reporting engines and notification systems, [pause short] are built from small, independently swappable parts behind clear interfaces. [pause short] When requirements expand, [pause short] you add a new class, [pause short] leaving your existing container completely untouched. [pause short] And this approach forms the practical foundation for the Dependency Inversion Principle you'll see later in the course. [pause short]
+
+That's the end of this lesson on composition. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

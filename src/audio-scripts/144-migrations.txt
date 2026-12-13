@@ -1,0 +1,113 @@
+Migrations. [pause short] In this lesson, you'll learn what a migration is, [pause short] how to create and apply one using E F Core's command line tools, [pause short] and why this workflow replaces editing database schemas by hand. [pause short]
+
+Imagine you've written a Product class in C sharp, and set up all its rules and relationships. [pause short] Right now, nothing in a real database matches it yet. [pause short] Now picture yourself three months from now, adding a new Category column to Product. [pause short] Your local database needs that column. [pause short] So does the tester's copy, the staging server, and the live production database holding real customer data. [pause short] Would you remember to run the exact same database command on every single one of those, [pause short] in the exact right order alongside changes your teammates made? [pause short] That's the problem migrations solve. [pause short]
+
+A migration is the recorded, reviewable, repeatable set of steps that takes a real database from where it is today [pause short] to where your C sharp classes say it should be. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple version. [pause short] A migration is a small, versioned file of C sharp code that describes one step-by-step change to your database structure. [pause short] For example, add this table, add this column, or add this index. [pause short] E F Core generates it automatically by comparing your current entity classes against the last database structure it remembers. [pause short] You run migrations in order, one after another, [pause short] so any database, no matter how far behind, can catch up by running just the ones it's missing. [pause short]
+
+Now let's look at the technical side. [pause short] A migration is a C sharp class that inherits from a built-in class called Migration, [pause short] and lives inside a Migrations folder in your project. [pause short] It has two methods. [pause short] Up applies the change, using steps like Create Table or Add Column. [pause short] Down reverses that change if you ever need to undo it. [pause short] E F Core also keeps a special table right inside your database, called E F Migrations History, with two underscores at the start of its name. [pause short] That table lists every migration already applied to that database, [pause short] which is how E F Core knows what's missing the next time you run an update. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem first. [pause short] When people change database structures by hand, different copies quietly drift apart. [pause short] Suppose you run a manual sequel command on your own computer to add a fifty-character Category column to the Products table. [pause short] You even remember to run it on the shared development database. [pause short] Two weeks later, a teammate pulls your C sharp code, [pause short] and their local database is missing that column. [pause short] Nothing warns them, and the app crashes with confusing sequel errors the moment it tries to read or save a category. [pause short] Multiply that across local machines, development, staging, and production, plus every change anyone on the team makes, [pause short] and you get schema drift. [pause short] Soon, nobody is sure what the database actually looks like anywhere, or how it got that way. [pause short]
+
+Migrations solve this by turning every structure change into code. [pause short] Each migration is a file checked into source control right beside the C sharp class change that caused it. [pause short] Teammates can review it in a pull request just like any other code. [pause short] Every machine runs the same files in the same order, [pause short] and E F Migrations History keeps a permanent log so any database can ask what it still needs and get the right answer. [pause short] Keeping your database up to date stops being a chore you have to remember, [pause short] and becomes something your codebase tracks for you. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's trace the full journey from changing a class to updating a database. [pause short]
+
+First, you change an entity class, such as adding a Category property to Product. [pause short]
+
+Second, you run dot net E F migrations add, followed by a name like AddCategoryToProduct. [pause short] E F Core compares your current classes against a saved snapshot of the last known database structure, [pause short] and generates a new migration file showing the exact difference. [pause short]
+
+Third, you open that generated C sharp file, read it over to make sure it's right, and commit it to source control. [pause short]
+
+Fourth, you run dot net E F database update. [pause short] E F Core checks the E F Migrations History table in your target database, finds which migrations are missing, and runs their Up methods in order. [pause short]
+
+Fifth, every teammate and every server environment repeats that same update step. [pause short] Everyone gets the exact same files, in the same order, producing the exact same database everywhere. [pause short]
+
+[pause long] How the C L I commands work. [pause short]
+
+There are three main command line commands you'll use day to day. [pause short]
+
+The first is dot net E F migrations add, followed by a name. [pause short] For example, running dot net E F migrations add InitialCreate compares your current model against the previous snapshot and creates three things in your Migrations folder. [pause short] It creates a timestamped migration file, such as Initial Create dot C S, containing the Up and Down methods. [pause short] It creates a matching dot Designer dot C S file with metadata. [pause short] And it updates a file called Model Snapshot dot C S, which holds a full picture of your schema after this migration, ready to serve as the baseline for the next comparison. [pause short]
+
+The second command is dot net E F database update. [pause short] When you run it on its own, it checks E F Migrations History and runs the Up method of every pending migration, in order, bringing the database completely up to date. [pause short] You can also pass a specific migration name after the command, such as InitialCreate, [pause short] and E F Core will roll the database forward or backward to right after that point. [pause short]
+
+The third command is dot net E F migrations remove. [pause short] It deletes the most recent migration, [pause short] as long as you haven't applied it to any database yet. [pause short] It's made for those moments when you realise you want to tweak your entity class before locking in the migration, [pause short] not for undoing something that's already been shipped. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's walk through a small example from scratch. [pause short] Imagine a fresh Product class with three properties, an integer Id, a required Name string, and a decimal Price. [pause short] Alongside it, you have a Shop D B Context class that inherits from D B Context, takes D B Context Options of Shop D B Context, and exposes a Products D B Set of Product. [pause short] There's no database yet. [pause short]
+
+Next, you run dot net E F migrations add InitialCreate, [pause short] followed by dot net E F database update. [pause short]
+
+If you open the generated InitialCreate class, it's plain, readable C sharp. [pause short] Inside its Up method, a migration builder calls Create Table for a table named Products. [pause short] It sets up three columns, an integer Id configured as an auto-incrementing identity column, a non-nullable Name string, and a non-nullable Price decimal, [pause short] along with a primary key constraint on Id. [pause short] Inside its Down method, it calls Drop Table on Products to reverse the change. [pause short]
+
+Now suppose you add a Category property to Product, and run dot net E F migrations add AddCategoryToProduct, then dot net E F database update. [pause short] E F Core compares your updated classes against the snapshot left by InitialCreate. [pause short] This second migration's Up method holds just a single Add Column call, not a whole table rebuild. [pause short] Migrations are strictly step by step, each one building on top of the last. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's see how a product catalog team ships a real feature, such as letting products be marked as featured on the homepage. [pause short]
+
+Step one, a developer adds a boolean property called IsFeatured to the Product class. [pause short]
+
+Step two, they run dot net E F migrations add AddIsFeaturedToProduct, [pause short] and read the generated Up method to confirm it's a single Add Column call for IsFeatured, non-null, defaulting to zero. [pause short]
+
+Step three, they commit both the entity change and the migration files together in one pull request. [pause short] Any reviewer can see the exact database change right there, without needing a separate reminder in chat to run a manual script. [pause short]
+
+Step four, during deployment, an automated C I C D pipeline runs dot net E F database update, or its code equivalent, against staging and then production. [pause short] Every environment gets the exact same column automatically. [pause short]
+
+Step five, a teammate pulls the branch and runs dot net E F database update on their own machine. [pause short] Their local database catches up right away, with no manual sequel and no guesswork. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of migrations as Git commits, but for your database structure. [pause short] Each migration is a small, named, ordered change, just like a commit is a small, named, ordered change to your code files. [pause short] The E F Migrations History table inside your database is like a branch's commit log, [pause short] showing exactly which changes that database has already received. [pause short] Running pending migrations is like pulling and checking out the latest commit, [pause short] so everyone ends up in the same known state, no matter where they started. [pause short]
+
+And just as you'd never log into a shared server to edit a teammate's committed file by hand, [pause short] you shouldn't edit a shared database's structure by hand either. [pause short] Every change belongs in a migration. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what dot net E F migrations add actually compares behind the scenes. [pause short]
+
+First, it looks at your current live model, built from your entity classes and your On Model Creating setup, just like we saw in the Entities lesson. [pause short]
+
+Second, it looks at Model Snapshot dot C S, the last saved snapshot checked into source control. [pause short] Notice it compares against that snapshot file, not against a live database. [pause short]
+
+Third, every difference between the two models, such as new tables, new columns, changed types, or new indexes, becomes an operation in the new migration's Up and Down methods, [pause short] and the snapshot file updates to match your current model. [pause short]
+
+Fourth, when you later run dot net E F database update, E F Core reads the E F Migrations History table inside the target database, not the snapshot. [pause short] Because each database tracks its own history, the exact same set of migration files can update a brand-new empty database, a teammate's slightly older copy, and production, [pause short] with each one catching up by just the steps it needs. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Two misunderstandings come up all the time when people first meet migrations. [pause short]
+
+First, people sometimes worry that dot net E F migrations add changes their database. [pause short] It doesn't touch any database at all. [pause short] It only writes C sharp files into your project by comparing your model against the stored snapshot. [pause short] Nothing happens to any real database until you separately run dot net E F database update. [pause short] It's completely normal to generate a few migrations locally before applying any of them. [pause short]
+
+Second, people sometimes assume the migration file is generated by inspecting the live database's current structure. [pause short] It's actually the other way around. [pause short] Migrations are generated from your entity classes compared against the saved snapshot, never from a live database. [pause short] That's why changing a database by hand outside of a migration causes trouble. [pause short] E F Core can't see that manual edit, so its snapshot silently disagrees with reality, and the next migration won't account for it. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is altering a shared database by hand just this once. [pause short] Someone runs an alter table command directly on development or production for a quick fix. [pause short] The moment that happens, the snapshot and the real database no longer match, [pause short] and the next migration you generate either misses that change or crashes trying to apply it again. [pause short] Even for small fixes, always update your entity class and generate a migration. [pause short]
+
+The second mistake is editing a migration file that's already been applied, instead of adding a new one. [pause short] If you go back weeks later and change the Up method of Initial Create dot C S, databases that already ran it won't know anything changed, [pause short] because E F Migrations History only records the migration's name, not its contents. [pause short] Treat migrations like append-only history, just like Git commits, and create a new migration to fix any mistake. [pause short]
+
+The third mistake is never reading a generated migration before committing it. [pause short] Don't blindly assume E F Core guessed your exact intent. [pause short] For instance, if you rename a column, E F Core might treat it as dropping the old column and adding a brand-new one, which would wipe out existing data if you ran it that way. [pause short] Precision changes can also surprise you. [pause short] Always read the Up and Down methods first, because it's ordinary C sharp code that you're responsible for. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's a good rule of thumb. [pause short] Any application whose database structure might ever change after its first release should use migrations from day one, [pause short] and that's almost every real application. [pause short] The only common exception is a throwaway prototype or a quick one-off script against a database you control completely and never plan to evolve. [pause short] In that case, calling Ensure Created creates a matching database once without any migration history, though it can't apply step-by-step updates later. [pause short] The moment you have more than one environment or more than one developer, migrations pay for themselves straight away. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A migration is one committed, step-by-step schema change, like a commit for your database. [pause short] Dot net E F migrations add generates the change file by comparing your model to the snapshot, without touching any database. [pause short] Dot net E F database update applies any pending changes to a specific database. [pause short] And E F Migrations History is the log inside the database recording which changes it's already received. [pause short] Your entity class is the source of truth for what the schema should be, [pause short] and migrations are the recorded path that gets every database there. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A migration is a small, versioned description of one incremental database change, built by comparing your entity model against a saved snapshot. [pause short] Running dot net E F migrations add creates the migration files without touching a database. [pause short] Running dot net E F database update applies any migrations missing from the target database's E F Migrations History table. [pause short] Migrations prevent schema drift by turning database updates into reviewable code that runs the same way everywhere. [pause short] Never edit a shared database by hand, and never edit a migration that's already been applied, always add a new one instead. [pause short] And always review a generated migration before committing it, especially when renaming columns. [pause short]
+
+That's the end of this lesson on migrations. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,101 @@
+E F Core database project. [pause short] By the end of this lesson, you'll know how to model complex relationships, [pause short] handle composite keys, [pause short] and write advanced link queries that do the heavy lifting in the database. [pause short]
+
+This time, there's no A P I. [pause short] It's just you, a schema with real relationships, and link queries that have to earn their keep. [pause short] In our last project, we used E F Core to back an A P I, but the data model was simple, [pause short] with only one relationship and two entities. [pause short] But real world domains are messier. [pause short] Things relate to each other in more than one way. [pause short] A many to many relationship shows up constantly. [pause short] For instance, a book can have many authors, and an author can write many books. [pause short] Or a member can borrow many books over time, and a book can be borrowed by many different members. [pause short]
+
+This project strips away the A P I layer entirely. [pause short] We're putting the spotlight where it belongs: on modeling relationships correctly and querying them well. [pause short] You'll build the data layer for a small library lending system. [pause short] This includes books, authors, members, and loans. [pause short] You'll build it as a console app that seeds a sequel lite database and then runs a series of increasingly interesting link queries against it. [pause short] There's no H T T P, no minimal A P I s, and no request or response shapes to design. [pause short] It's just a schema, migrations, and queries. [pause short] This is the deepest look at E F Core and link working together that this tier has to offer. [pause short]
+
+[pause long] Project Brief. [pause short]
+
+Our goal is to model and query a small library's lending records as a console application. [pause short]
+
+Here are the requirements. [pause short] First, a book can have multiple authors, and an author can write multiple books. [pause short] That's our many to many relationship. [pause short] Second, a member can borrow many books over time, and a book can be borrowed by many different members. [pause short] But each individual borrowing event is its own record, tracked as a loan. [pause short] A loan consists of a book loaned to a member on a given date, [pause short] a due date, [pause short] and an optional return date. [pause short]
+
+Next, we need to seed the database. [pause short] We'll add a handful of books, authors, and members, [pause short] and a mix of loans that are already returned and some that are still outstanding. [pause short]
+
+Then we'll implement five specific queries. [pause short] First, we'll find every book by a given author, listed alphabetically. [pause short] Second, we'll find every currently overdue loan. [pause short] That means the due date has passed, but there's no return date yet. [pause short] For these, we'll show the member's name and how many days overdue the book is. [pause short] Third, we'll get a given member's full loan history, with the most recent loans first. [pause short] Fourth, we'll find the most borrowed book of all time and its total loan count. [pause short] And fifth, we'll find every author who's never had a book loaned out. [pause short] That means an author with zero loans across all their books. [pause short]
+
+[pause long] Designing the Schema. [pause short]
+
+We have four entities and two different kinds of relationships. [pause short] The relationship between book and author is many to many. [pause short] We'll model this with an explicit join entity called BookAuthor, [pause short] rather than letting E F Core generate a hidden join table. [pause short] Members and books each relate to loans as one to many. [pause short] A loan belongs to exactly one member and references exactly one book, [pause short] but each member or book can have many loans over time. [pause short]
+
+Let's visualize the schema. [pause short] Author has an I D and a Name. [pause short] It connects to Book through the BookAuthor join entity. [pause short] Book has an I D and a Title. [pause short] Member has an I D and a Name. [pause short] Both Member and Book connect to the Loan entity. [pause short] The Loan entity has a Book I D, a Member I D, a Loan Date, a Due Date, and an optional Returned Date. [pause short] The loan is the entity that ties a specific book to a specific member for a specific stretch of time. [pause short]
+
+Let's look at the code for these entities. [pause short] The Author class has an integer I D, a required string for the Name, and a list of BookAuthors that starts as an empty list. [pause short] The Book class has an integer I D, a required string for the Title, a list of BookAuthors, and a list of Loans, both starting as empty lists. [pause short]
+
+Then we have the explicit join entity, BookAuthor. [pause short] It has a Book I D and a reference to the Book object, [pause short] and an Author I D and a reference to the Author object. [pause short]
+
+The Member class has an integer I D, a required string for the Name, and a list of Loans. [pause short]
+
+Finally, the Loan class has an integer I D, a Book I D with a reference to the Book, [pause short] a Member I D with a reference to the Member, [pause short] a loan date, a due date, and a nullable return date using Date Only. [pause short]
+
+You might wonder why we use an explicit join entity instead of E F Core's automatic many to many feature. [pause short] E F Core can wire up books and authors as direct lists and hide the join table entirely. [pause short] That's convenient for a pure many to many link. [pause short] But the moment you might want to attach data to the relationship itself, [pause short] like the order in which authors are credited or a role like editor versus writer, [pause short] you'll need an explicit join entity like BookAuthor anyway. [pause short] Modeling it explicitly from the start, even if you don't need the extra data yet, [pause short] keeps the schema honest about the fact that it's really a three entity relationship. [pause short] It also avoids a painful migration later. [pause short]
+
+[pause long] Building It Step by Step. [pause short]
+
+Step one is project setup. [pause short] We'll run the command dot net new console dash n LibraryDb. [pause short] Then we C D into the LibraryDb folder. [pause short] We add the E F Core sequel lite package and the E F Core design package. [pause short] We're using a plain console app this time, with no A S P dot net Core. [pause short] This reminds us that E F Core doesn't need a web host to run. [pause short] It's a data access library first, [pause short] and a web A P I is just one of many things you can build on top of it. [pause short]
+
+Step two is the database context, with the composite key spelled out. [pause short] Our LibraryDbContext class inherits from DbContext. [pause short] It defines four D B sets: one for Books, Authors, Members, and Loans. [pause short]
+
+Inside the On Model Creating method, we use the model builder to configure our entities. [pause short] The first key idea here is Has Key for the BookAuthor entity. [pause short] We tell E F Core that the primary key is a new object containing both the Book I D and the Author I D. [pause short] This is called a composite key. [pause short] E F Core cannot infer this by convention, so we have to be explicit. [pause short] It makes sense for BookAuthor because the same book and author pairing should never appear twice, [pause short] but neither the Book I D nor the Author I D is unique on its own. [pause short]
+
+We also configure the relationships for BookAuthor. [pause short] We say it has one Book, which is part of many BookAuthors, linked by the Book I D. [pause short] Similarly, it has one Author, which is part of many BookAuthors, linked by the Author I D. [pause short]
+
+Finally, we configure the Loan entity. [pause short] A loan has one Book, which is part of many loans, linked by the Book I D. [pause short] A loan also has one Member, who is part of many loans, linked by the Member I D. [pause short] For both of these, we set the delete behavior to Restrict. [pause short] This means you can never delete a book or a member if they still have loan history attached. [pause short] A lending system should never lose the historical record of who borrowed what. [pause short]
+
+Step three is to migrate and seed. [pause short] We run the command dot net e f migrations add InitialCreate, [pause short] and then dot net e f database update. [pause short]
+
+Now let's look at the Seed Async method. [pause short] First, it checks if any books already exist using Any Async. [pause short] If they do, it returns early so we don't seed the database twice. [pause short]
+
+Then we create our authors, Tolkien and Martin. [pause short] We create our books: The Hobbit, The Fellowship of the Ring, and A Game of Thrones. [pause short]
+
+To link them, we add new BookAuthor objects directly into the BookAuthors list of each book. [pause short] For example, we add a BookAuthor that links The Hobbit to Tolkien. [pause short] Doing it this way, rather than creating the join entity separately and setting I D s by hand, [pause short] lets E F Core's change tracker resolve every I D automatically once we save. [pause short]
+
+Next, we create members named Alice Chen and Ben Osei. [pause short] We add all the books, authors, and members to the database using Add Range and call Save Changes Async. [pause short]
+
+Finally, we add the loans. [pause short] We use the current date and add or subtract days to create a history. [pause short] We create a loan for The Hobbit for Alice that was returned five days ago. [pause short] We create a loan for The Hobbit for Ben that is due in four days. [pause short] We create a loan for The Fellowship of the Ring for Alice that was due sixteen days ago and has no return date. [pause short] This one is deliberately overdue. [pause short] And we add a loan for A Game of Thrones for Ben. [pause short] We call Save Changes Async one last time. [pause short]
+
+Step four is the queries, one at a time. [pause short]
+
+First, we want every book by a given author, alphabetically. [pause short] This requires us to traverse from Author to BookAuthor and then to Book. [pause short] We use Include to get the BookAuthors, and Then Include to get the Book for each of those authors. [pause short] We use First Or Default Async to find the author by name. [pause short] Then we select the book titles, order them alphabetically, and turn them into a list. [pause short] If the author isn't found, we return an empty list. [pause short]
+
+Second, we find overdue loans. [pause short] We get today's date. [pause short] Then we filter the loans where the return date is null and the due date is before today. [pause short] We include the member and the book for each loan, and call To List Async. [pause short]
+
+After the data comes back from the database, we use Select to create a tuple. [pause short] This tuple contains the member's name, the book's title, and the days overdue. [pause short] We calculate days overdue by subtracting the due date's day number from today's day number. [pause short]
+
+Notice that the Where clause runs before To List Async. [pause short] This means it's part of the sequel sent to sequel lite, [pause short] so only the actually overdue rows travel over the wire. [pause short] The days overdue calculation happens afterward in memory, [pause short] because date arithmetic like this is easiest to reason about once the rows are loaded. [pause short]
+
+Third, we get a member's loan history, most recent first. [pause short] We filter by the member I D, include the book, and order by the loan date in descending order. [pause short]
+
+Fourth, we find the most borrowed book. [pause short] We group the loans by the Book I D. [pause short] We select a new object containing the key, which is the Book I D, and the count of loans. [pause short] We order by that count in descending order and take the first result. [pause short] If we find a result, we do a second query to the books table to get the title of the book with that I D. [pause short]
+
+Fifth, we find authors who've never had a book loaned out. [pause short] This is where link's All method earns its place. [pause short] We filter authors where all of their BookAuthors have books with a loan count of zero. [pause short] We then select the names of those authors. [pause short]
+
+This single link expression compiles down to a correlated sequel subquery. [pause short] E F Core translates the whole three level traversal, from author to their books to each book's loans, into one round trip to the database. [pause short] That's the real power here: you write a readable, declarative sentence in C sharp, [pause short] and E F Core's query provider turns it into efficient sequel. [pause short]
+
+[pause long] Complete Solution. [pause short]
+
+The whole program is wired together in Program dot C S. [pause short] First, we set up a DbContextOptionsBuilder to use sequel lite with a database file called library dot d b. [pause short] We create the LibraryDbContext and call Migrate Async to ensure the database is up to date. [pause short] Then we call our Seed Async method. [pause short]
+
+We create a CancellationTokenSource to handle our async calls. [pause short] Then we run our queries and print the results to the console. [pause short] We print books by Tolkien, then the overdue loans, then the most borrowed book, and finally the authors who've never been borrowed. [pause short]
+
+The full code on the page includes all the entities, the DbContext, and the data access methods we've discussed. [pause short] To run this, you'd use the dot net e f database update command and then dot net run. [pause short] You should see Tolkien's books listed alphabetically, [pause short] Alice's overdue copy of The Fellowship of the Ring, [pause short] The Hobbit as the most borrowed book with two loans, [pause short] and an empty list for authors never borrowed, since every author in our seed data has at least one loan. [pause short]
+
+[pause long] Try It Yourself. [pause short]
+
+There are some extension challenges on the page for you to try out. [pause short]
+
+[pause long] Key Takeaways. [pause short]
+
+First, many to many relationships are best modeled with an explicit join entity the moment there's any chance you'll need data on the relationship itself. [pause short] These require a composite key that E F Core can't infer on its own. [pause short]
+
+Second, Include and Then Include are used to traverse multi level navigation chains. [pause short] Whether to filter before or after materializing a query is a real design decision. [pause short] Filter in the database whenever you can, [pause short] but finish in memory when the logic gets awkward to translate. [pause short]
+
+Third, remember that E F Core is a data access library, not a web framework. [pause short] It works exactly the same in a console app as it does behind a REST A P I. [pause short]
+
+Fourth, migrations are incremental and diffed. [pause short] Adding one column produces a small, focused migration, not a full schema rewrite. [pause short]
+
+And fifth, complex link queries, using grouping, aggregation, and nested All or Any, [pause short] read like a sentence in C sharp and compile down to real, and often surprisingly efficient, sequel. [pause short]
+
+You've modeled a genuinely relational schema and queried it with real depth. [pause short] You've handled many to many relationships, composite keys, multi level includes, and grouped aggregation, all through link. [pause short] Next, we'll put delegates and events to work in a real system. [pause short]
+
+That's the end of this lesson on the E F Core database project. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

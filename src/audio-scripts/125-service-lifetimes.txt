@@ -1,0 +1,141 @@
+Service lifetimes. [pause short] Registering a service is only half the story, [pause short] how long it lives is the other half. [pause short] In this lesson, you'll learn what the three main service lifetimes mean, [pause short] when to use each one, [pause short] and how to avoid a common mistake that trips up almost every developer. [pause short]
+
+In the previous lesson, you learned how to register services using words like Add Singleton. [pause short] But there are actually three choices: Add Singleton, Add Scoped, and Add Transient. [pause short] They aren't interchangeable. [pause short] If you pick the wrong one, you might end up sharing a database connection between every user, [pause short] or your app might hold onto old data forever. [pause short] Let's look at how to choose the right one. [pause short]
+
+[pause long] What is it? [pause short]
+
+A service lifetime is a instruction for the dependency injection container. [pause short] It tells the container what to do when someone asks for a service. [pause short] Should it hand over a brand new object every time? [pause short] Should it reuse the same object for a little while? [pause short] Or should it reuse the exact same object forever? [pause short] It's a rule about how objects are reused, and you decide it when you register the service. [pause short]
+
+Technically, there are exactly three lifetimes in dot net. [pause short]
+
+First is Transient. [pause short] This gives you a new instance every single time you ask for it. [pause short] You register it with Add Transient. [pause short] It's the simplest to think about because there's no sharing and no state to worry about. [pause short]
+
+Second is Scoped. [pause short] This gives you one instance per scope. [pause short] In a web app, a scope usually means one single H T T P request. [pause short] You register it with Add Scoped. [pause short] The same instance is reused while handling that one request, but the next request gets a fresh one. [pause short]
+
+Third is Singleton. [pause short] This gives you one instance for the entire time the application is running. [pause short] You register it with Add Singleton. [pause short] It's created once and reused forever. [pause short]
+
+So, remember it like this. [pause short] Transient means every ask gets a new one. [pause short] Scoped means every unit of work gets one shared instance. [pause short] Singleton means the whole app shares just one. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+You might wonder why we don't just create a new object every time. [pause short] Well, always using new isn't always right. [pause short]
+
+Imagine a database connection. [pause short] If every single class that needed the database created its own fresh connection, it would be very wasteful. [pause short] It would also be hard to make sure they all work together in one transaction. [pause short]
+
+On the other hand, imagine a cache that stores data in memory. [pause short] If that cache was recreated every time you asked for it, it would be useless because it would always start empty. [pause short]
+
+But sharing can be dangerous too. [pause short] If you had an object that held the current user's name, and you shared that one object across the whole app, one user's data could leak into another person's request. [pause short] That's a major security bug. [pause short]
+
+Lifetimes solve this by giving you precise control. [pause short] Expensive, safe-to-share services become Singletons. [pause short] Data that belongs to one request becomes Scoped. [pause short] And simple, lightweight helpers become Transient. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's imagine you ask for a service three times within one single scope. [pause short]
+
+If it's Transient, you get Instance A, then Instance B, then Instance C. [pause short] It's always a new one. [pause short]
+
+If it's Scoped, you get Instance A every time. [pause short] It's shared for that scope. [pause short]
+
+If it's Singleton, you also get Instance A every time. [pause short]
+
+Now, imagine a new scope begins, like a second person visiting your website. [pause short]
+
+For Transient, you get Instance D and then Instance E. [pause short] Still always new. [pause short]
+
+For Scoped, you get Instance B. [pause short] This is a new instance because it's a new scope. [pause short]
+
+But for Singleton, you still get Instance A. [pause short] It's still the very first one created when the app started. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's talk about what a scope actually is. [pause short]
+
+In A S P dot net Core, the framework creates a new service scope automatically for every incoming H T T P request. [pause short] All scoped services used during that request share one instance. [pause short] When the next request comes in, a new scope starts with new instances. [pause short]
+
+In a console app or a background worker, there's no H T T P request to create a scope for you. [pause short] In those cases, you create one yourself using a line of code that says host dot Services dot Create Scope. [pause short] You usually do this once for every unit of work, like every time you process a message from a queue. [pause short]
+
+A Singleton is different because it doesn't have a scope at all. [pause short] It's built once, either the first time it's requested or right when the app starts, and it lives in the root of the container forever. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Imagine a tiny service called Instance Id Reporter. [pause short] Every time a new one is created, it generates a unique I D called a G U I D. [pause short] This makes the lifetime differences easy to see. [pause short]
+
+If you register it as Transient and resolve it twice, the I Ds will be different. [pause short] Comparing the first I D to the second I D results in False. [pause short]
+
+If you change the registration to Scoped, those two I Ds will be the same within the same scope. [pause short] But if you create a second, separate scope, you'll get a different I D again. [pause short]
+
+If you change it to Singleton, every single time you ask for it, anywhere in the app, you get the exact same I D. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Think about a background worker that processes orders from a queue. [pause short] It needs three things. [pause short] First, a database context to save the orders. [pause short] This should be Scoped so that different messages don't trip over each other. [pause short] Second, a pricing client to check costs. [pause short] This is expensive to build but safe to share, so it's a Singleton. [pause short] Third, a small mapper to move data around. [pause short] This is cheap and simple, so it's Transient. [pause short]
+
+The worker itself is a Singleton because it runs forever. [pause short] Inside its main loop, it uses something called an I Service Scope Factory to create a new scope for every message it processes. [pause short] Inside that scope, it asks for the database context and the mapper. [pause short]
+
+This is a very common pattern. [pause short] You have a long-running Singleton worker that creates a fresh scope for every unit of work. [pause short] This ensures that scoped dependencies, like a database context, get a fresh start for every message. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a hotel. [pause short]
+
+Transient is like a disposable paper cup at the hotel bar. [pause short] You get a brand new one every single time you order a drink. [pause short]
+
+Scoped is like your hotel room key. [pause short] It's given to you when you check in, which is the start of your stay or your scope. [pause short] You reuse that same key for everything during your stay, but it's useless for the next guest who checks in after you. [pause short]
+
+Singleton is like the hotel's front desk. [pause short] There's exactly one. [pause short] It opened when the hotel opened, and every single guest uses that same front desk for the entire time the hotel exists. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Now we need to talk about the number one mistake with lifetimes: captive dependencies. [pause short]
+
+Imagine you have a Singleton service called Report Cache Service. [pause short] You also have a Scoped service called Order Db Context. [pause short] If you try to inject the Scoped database context directly into the constructor of the Singleton cache service, you have a problem. [pause short]
+
+Here's what happens. [pause short] The Singleton is built exactly once. [pause short] When it's built, the container finds a database context to give it. [pause short] That one database context is now captured inside the Singleton forever. [pause short]
+
+But a database context is only meant to live for a short time and it isn't safe to use by multiple people at once. [pause short] Now, every request in your app is sharing that one captured instance. [pause short] This leads to crashes, corrupted data, and strange errors. [pause short]
+
+The fix is to never inject a Scoped service directly into a Singleton. [pause short] Instead, inject the I Service Scope Factory into the Singleton. [pause short] Then, whenever the Singleton actually needs to use the database, it should create a new scope and get the database context from that scope. [pause short]
+
+The dot net container actually helps you with this. [pause short] By default, it checks for these mistakes when the app starts and throws an exception if it finds a Scoped service being injected into a Singleton. [pause short] This turns a hidden bug into a loud failure you can fix immediately. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+There are two things that often confuse people. [pause short]
+
+First, the Singleton lifetime in D I isn't quite the same as the classic Singleton design pattern. [pause short] In the classic pattern, the class itself makes it impossible to create more than one instance. [pause short] With D I, the container just promises to hand out the same instance. [pause short] Nothing stops you from manually writing new in another part of your code and getting a second instance that the container doesn't know about. [pause short]
+
+Second, Scoped doesn't only mean an H T T P request. [pause short] People say that because A S P dot net Core creates a scope for every request automatically. [pause short] But the real definition is just one instance per I Service Scope. [pause short] In a console app, you decide what a scope represents, like one batch job or one file processed. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is the captive dependency we just talked about. [pause short] Don't put a Scoped service into a Singleton's constructor. [pause short]
+
+The second mistake is making everything a Singleton because you think it's faster. [pause short] You might think fewer objects means better performance, but this often introduces bugs where data is accidentally shared or multiple parts of the app try to use the same object at the same time. [pause short] Only use Singleton for things that are truly stateless or designed to be shared. [pause short]
+
+The third mistake is assuming Transient services are always cheap. [pause short] If a service does a lot of work when it's created, like opening a file, making it Transient means that heavy work happens every single time it's used. [pause short] Make sure the lifetime matches the cost of building the service. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use Transient for lightweight, simple services that don't hold any data, like mappers or validators. [pause short] This is a safe default choice. [pause short]
+
+Use Scoped for anything that represents one unit of work, like a database context or information about the current user. [pause short]
+
+Use Singleton for expensive services that are safe to share, like configuration settings, caches, or connection pools. [pause short]
+
+As a rule of thumb, a service is only safe as a Singleton if it's stateless or explicitly built to be shared by many people at once. [pause short] If you aren't sure, start with Scoped or Transient. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Transient is a fresh cup every time. [pause short] Scoped is one room key per stay. [pause short] Singleton is one front desk for the whole hotel. [pause short] And remember, never let a Singleton capture a reference to a Scoped service. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Transient gives a new instance every time. [pause short] Scoped gives one instance per scope. [pause short] Singleton gives one instance for the app's whole life. [pause short]
+
+A scope is created automatically for every web request, but you can also create them manually. [pause short]
+
+Be careful of the captive dependency mistake. [pause short] If a Singleton needs a Scoped service, it should use a factory to create a scope on demand. [pause short]
+
+Finally, choose your lifetimes based on whether the service holds state and whether it's safe to share, not just what feels efficient. [pause short]
+
+That's the end of this lesson on service lifetimes. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

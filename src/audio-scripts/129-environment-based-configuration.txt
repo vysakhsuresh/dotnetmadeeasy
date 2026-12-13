@@ -1,0 +1,97 @@
+Environment based configuration. [pause short] By the end of this lesson, you'll know how the exact same compiled program can behave differently on your laptop than it does in production, [pause short] and why that's a very good thing. [pause short]
+
+You've already learned that configuration can be built in layers, [pause short] with later sources overriding earlier ones. [pause short] But that raises a big question. [pause short] How does the app know it's running on your machine versus a live server in the first place? [pause short] You don't want your local testing to accidentally wipe the production database, [pause short] and you don't want to change your code every time you move it to a new server. [pause short]
+
+Dot net solves this with one simple idea. [pause short] The app reads its current environment name from a single setting on the machine, [pause short] and then automatically layers in an extra settings file on top of the base one. [pause short] Same code, same file, [pause short] but different values chosen automatically based on where it's running. [pause short]
+
+[pause long] What is it? [pause short]
+
+At its simplest, an environment is just a name, [pause short] usually Development, Staging, or Production. [pause short] It tells your app what kind of place it's currently living in. [pause short] Environment based configuration is just the practice of loading different settings automatically depending on that name, [pause short] without you having to change a single line of code. [pause short]
+
+Technically, the dot net host looks for an environment variable called D O T N E T dash E N V I R O N M E N T when it starts up. [pause short] A S P dot net Core apps also look for A S P N E T C O R E dash E N V I R O N M E N T, [pause short] which takes priority if both are there. [pause short] Once it has this name, it exposes it through a tool called I Host Environment, [pause short] and it automatically adds an extra jason file to the stack, [pause short] named app settings dot environment name dot jason. [pause short]
+
+In Development, which is your own machine, you'll usually have noisy logs and detailed error pages to help you work. [pause short] You'll point at local databases that are safe to play with. [pause short] In Production, where real users are, you'll have minimal logging and generic error messages for security, [pause short] and you'll point at the real, live databases and services. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that one app can have many different homes. [pause short] A developer needs a database they can wipe and reset, [pause short] but a production user must never see the internal technical details of a crash. [pause short] Things like connection strings and A P I keys are completely different between your laptop and the live server. [pause short] Without this system, developers would have to manually edit files or comment out code before every update, [pause short] which is a recipe for a disaster. [pause short]
+
+The solution is to build environment awareness right into the dot net host. [pause short] You set one variable on each machine once, [pause short] and the exact same compiled file automatically loads the right settings. [pause short] The program you tested is bit-for-bit the same one you deploy. [pause short] Only the environment name, and the settings it brings with it, change. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the provider stack again, with the environment file slotted in. [pause short] At the bottom is app settings dot jason, [pause short] which has the base defaults for all environments. [pause short] On top of that, dot net layers the environment specific file, [pause short] like app settings dot Development dot jason. [pause short] Then come the environment variables for the whole system, [pause short] and finally, at the very top, any command line arguments. [pause short]
+
+The rule is still the same as before. [pause short] The later provider wins. [pause short] The only new piece is that dot net automatically decides which middle file to load the moment your app starts. [pause short]
+
+[pause long] How it works. [pause short]
+
+Here is how it happens from start to finish. [pause short]
+
+Step one. [pause short] Dot net reads the environment name before anything else. [pause short] If you run a command to set the environment to Staging and then run your app, [pause short] dot net sees that name. [pause short] If it finds no name at all, it defaults to Production. [pause short] This is a safe choice, [pause short] because it means the app will start in its most locked-down mode by default. [pause short]
+
+Step two. [pause short] The application builder loads the matching file. [pause short] If the environment is Staging, it looks for app settings dot Staging dot jason. [pause short] If that file isn't there, it doesn't complain, [pause short] it just moves on with the base settings. [pause short]
+
+Step three. [pause short] Your code can ask which environment it's in. [pause short] You can use a check like, if builder dot Environment dot Is Development, [pause short] then do something special, like turning on extra-detailed logging. [pause short] The I Host Environment tool gives you the name and several helpful checks like Is Development, Is Staging, and Is Production. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Imagine your base app settings dot jason file has an A P I section with a base U R L pointing to a sandbox, [pause short] and a logging section set to Information. [pause short]
+
+Now, you have an app settings dot Development dot jason file. [pause short] It only contains a logging section set to Debug. [pause short]
+
+Finally, you have an app settings dot Production dot jason file. [pause short] It overrides the A P I base U R L to the real live address, [pause short] and sets the logging to Warning. [pause short]
+
+When you run this on a developer machine, the app keeps the sandbox U R L from the base file, [pause short] but the log level becomes Debug because the Development file overrides it. [pause short] When you run the exact same app on the production server, [pause short] it gets the real live U R L and the log level becomes Warning. [pause short] No code was changed between the two. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Think of a background worker that syncs inventory from a supplier. [pause short] It should hit a test site locally, but the real one in production. [pause short] In the code, we can tell the app to check its environment. [pause short]
+
+The code starts the builder and prints which mode it's in. [pause short] It creates a settings object for the supplier A P I and binds it to the configuration. [pause short] Then, it performs a safety check. [pause short] If the environment is Production and the A P I key is missing, it throws an error and stops. [pause short] This is called failing fast. [pause short] It's much better to crash on startup than to silently fail to sync in production. [pause short]
+
+Locally, a developer's file might point to a sandbox and leave the key blank because the sandbox doesn't need one. [pause short] The app won't crash because it's not in production mode. [pause short] On the real server, the team sets the A P I key as a system variable, and the check passes. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of your compiled app as a single actor who performs the exact same script every night. [pause short] The theater doesn't rewrite the script for every city. [pause short] Instead, before stepping on stage, the actor looks at a small card backstage that says which city they're in tonight. [pause short] Then, they put on the costume that matches that city. [pause short] The lines never change. [pause short] Only the costume, chosen by a quick lookup, is different. [pause short] The environment variable is that backstage card, [pause short] and the environment specific jason file is the costume. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here's how the host wires this up. [pause short]
+
+First, the environment name is resolved before the configuration pipeline even starts. [pause short] This has to happen early because the name of the second jason file depends on it. [pause short]
+
+Second, dot net doesn't just add one jason provider, it adds two in a fixed order. [pause short] First is the base app settings dot jason, which must exist. [pause short] Second is the environment specific one, which is optional. [pause short] Because the second one is added later, its keys win over the base file's keys. [pause short]
+
+Third, the environment information is registered in the dependency injection container. [pause short] This means any class in your app can ask for I Host Environment and find out where it's running. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One thing to remember is that the environment name is just a string. [pause short] Dot net doesn't actually know what Staging means. [pause short] Development, Staging, and Production are just common names we use. [pause short] You can invent any name you like, such as Q A or Demo, [pause short] and dot net will happily look for a file with that name. [pause short]
+
+Another important point is that this system is not a secrets manager. [pause short] An app settings dot Production dot jason file is still just a text file on a disk. [pause short] It's fine for values that are different but not secret, like a U R L. [pause short] But real secrets, like passwords, should never be in any jason file that gets checked into your source control. [pause short] Those belong in environment variables on the server or a dedicated secret vault. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is putting real secrets in an app settings dot Production dot jason file. [pause short] Just because it has the word Production in the name doesn't make it safe. [pause short] If it's in your code repository, every developer can see it. [pause short]
+
+The second mistake is forgetting to set the environment variable at all. [pause short] If you deploy to a staging server but forget to tell it that it's the Staging environment, the app will default to Production. [pause short] This might mean it tries to talk to production services by mistake. [pause short] Always set the variable explicitly. [pause short]
+
+The third mistake is putting too many checks for the environment name deep inside your business logic. [pause short] If you have if-statements for environments everywhere, your local version and production version will start to act very differently, [pause short] which makes testing hard. [pause short] It's better to let the configuration values drive the differences rather than branching your code. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use this for any app that runs in more than one place. [pause short] It costs almost nothing to set up and prevents the classic problem of code that works on your machine but fails on the server. [pause short] Use it for anything that changes based on where it's deployed, like how much it logs or which A P I it talks to. [pause short]
+
+A tiny script that only ever runs on your laptop doesn't need this, [pause short] but the moment a second environment enters the picture, it's worth it. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The environment name is one string, read once at startup from a variable. [pause short] The environment jason file is an extra, optional layer that comes after the base file. [pause short] And I Host Environment is how your code asks where it's running. [pause short] Remember, no variable means it defaults to Production. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Dot net reads the environment name at startup and defaults to Production if it's missing. [pause short] It automatically layers an optional environment specific jason file on top of your base settings. [pause short] You can use I Host Environment to check the mode in your code. [pause short] Environment names can be anything you want, [pause short] and these files are for values that change per deployment, [pause short] not for keeping secrets. [pause short]
+
+That's the end of this lesson on environment based configuration. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

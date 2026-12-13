@@ -1,0 +1,121 @@
+D B Context in E F Core. [pause short] By the end of this lesson, you'll know what a D B Context actually represents, [pause short] what a D B Set is, [pause short] why a context should be short-lived, [pause short] and how to register one for dependency injection. [pause short]
+
+Everything E F Core does, from querying to tracking and saving, happens through one object. [pause short] Understanding how long that object should live is the single most important E F Core skill. [pause short]
+
+In every E F Core example you've seen so far, there's been a mysterious context variable, like context dot Products dot Where. [pause short] It's time to meet it properly, because it's not a minor supporting character. [pause short] It's the object everything else in E F Core revolves around. [pause short] It opens the database connection, tracks the objects you've loaded, remembers what changed, and turns those changes into sequel when you ask it to save. [pause short] Get its lifetime wrong, by holding onto it too long or sharing it in the wrong place, [pause short] and you'll hit some of the most common and confusing E F Core bugs there are. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A D B Context represents one working session with the database, a single unit of work with a clear start and end. [pause short] You use it to query for data, make changes to the objects you got back, and save those changes, all within that one session. [pause short] When the session ends, the context is disposed of, and a fresh one is created for the next unit of work. [pause short]
+
+Now let's look at the technical definition. [pause short] D B Context is the base class you inherit from to describe your app's data model and talk to the database. [pause short] It combines three jobs. [pause short] First, it's a connection factory, grabbing a pooled A D O dot net connection when needed. [pause short] Second, it's a unit of work, keeping track of every entity it has loaded or been given, and what's changed on each one. [pause short] And third, it's a query gateway, exposing your entity types as queryable D B Set properties. [pause short]
+
+On the page, you'll see a five-line class called Shop D B Context. [pause short] It uses the primary constructor syntax, taking a D B Context Options of Shop D B Context parameter and passing those options straight up to the base D B Context class. [pause short] Inside, it defines two properties, Products as a D B Set of Product, and Orders as a D B Set of Order. [pause short] Passing configuration like the connection string and database provider through a primary constructor like this is the modern way to write a context in C sharp. [pause short]
+
+Next, let's look closer at D B Set of T, which is a queryable, trackable collection. [pause short] Each D B Set property represents the database table for one entity type. [pause short] Because it implements I Queryable of T, you can run link queries straight against it, like context dot Products dot Where. [pause short] It's also your entry point for adding new rows with context dot Products dot Add, or removing existing rows with context dot Products dot Remove. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why we need D B Context, think about a surprisingly hard question to answer by hand. [pause short] What changed? [pause short] Suppose you load a Product from the database, change its Price property in memory, and want to save that update back. [pause short] With raw A D O dot net, you'd have to remember the original price, compare it to the new price, and build an Update sequel statement by hand for every property that might have changed, on every entity you're saving. [pause short] Across dozens of entity types, that turns into a mountain of repetitive, error-prone bookkeeping. [pause short]
+
+D B Context solves this by acting as a session that remembers what it gave you. [pause short] For every entity it has loaded or been given, it remembers what that entity looked like when it first arrived. [pause short] When you call Save Changes, it compares the current values against those remembered originals, [pause short] and generates the exact insert, update, or delete sequel statements needed. [pause short] You never have to write that comparison logic yourself. [pause short]
+
+[pause long] The big picture. [pause short]
+
+A D B Context has three main jobs. [pause short]
+
+Job one is the connection factory. [pause short] It gets a pooled A D O dot net connection from the database provider only when a query or Save Changes actually needs to talk to the database. [pause short]
+
+Job two is the unit of work and change tracker. [pause short] It remembers every entity it has loaded or been given, along with its original values. [pause short] That change-tracking job has its own dedicated lesson on tracking versus no-tracking. [pause short]
+
+Job three is the query gateway. [pause short] It exposes each entity type as a D B Set of T, which is your starting point for any link query. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace a typical D B Context lifetime through one unit of work, step by step. [pause short]
+
+Step one. [pause short] A context instance is created, usually by dependency injection, or D I for short, for a single web request. [pause short]
+
+Step two. [pause short] You query for the data you need. [pause short] In the example, the code awaits context dot Products dot First Async to find the product whose I D matches a given I D. [pause short] Straight away, the context starts tracking that product and remembers its original values. [pause short]
+
+Step three. [pause short] You make changes in memory, setting product dot Price to twenty-nine ninety-nine. [pause short]
+
+Step four. [pause short] You save by calling await context dot Save Changes Async. [pause short] The context compares all its tracked entities against their original values, and sends only the sequel statements needed. [pause short]
+
+Step five. [pause short] The context is disposed of, and that unit of work is over. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Outside of D I, in standalone code, you'd create and dispose of a context yourself. [pause short] On the page, the example builds a D B Context Options of Shop D B Context using a D B Context Options Builder, telling it to call Use Sequel Server with a connection string. [pause short] Next, it creates a new Shop D B Context using await using, so it gets cleaned up automatically when the block finishes. [pause short] Then it fetches a product with First Async, changes product dot Price to twenty-nine ninety-nine, and calls Save Changes Async. [pause short] At the end of that scope, context dot Dispose Async runs, and the unit of work ends. [pause short]
+
+In an A S P dot net Core app, though, you almost never write this setup code yourself. [pause short] You register the context once at startup, and D I hands you a ready-to-use instance for each request. [pause short] That's what we'll cover next. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In an A S P dot net Core Web A P I, a controller endpoint that updates a product's price gets its D B Context through constructor injection, [pause short] just like the services you saw in the dependency injection lessons. [pause short]
+
+On the page, Products Controller is marked with the A P I Controller attribute and routed to A P I slash products. [pause short] Its primary constructor accepts a Shop D B Context. [pause short] Inside, an Update Price method handles a put request for a given I D, taking the new price from the request body. [pause short] First, it awaits context dot Products dot Find Async with the I D. [pause short] If the product is null, it returns Not Found. [pause short] Otherwise, it sets product dot Price to the new price, awaits context dot Save Changes Async, and returns No Content. [pause short]
+
+A S P dot net Core's D I container creates a brand-new Shop D B Context for that request, passes it to the controller, and disposes of it automatically when the request finishes. [pause short] One context, one request, one unit of work. [pause short] The next request gets its own fresh context, with no leftover tracked entities from this one. [pause short]
+
+[pause long] Registering D B Context with dependency injection. [pause short]
+
+In Program dot C S, you register your context using Add D B Context, pointing it at a provider and a connection string. [pause short] In the example, after creating the web application builder, the code calls builder dot Services dot Add D B Context of Shop D B Context. [pause short] Inside, it configures those options to call Use Sequel Server, passing the Shop D B connection string from builder dot Configuration dot Get Connection String. [pause short]
+
+Add D B Context registers your context type, and behind the scenes its D B Context Options too, with the D I container using the Scoped lifetime. [pause short] If Scoped doesn't ring a bell right away, it's the exact lifetime from the Service Lifetimes lesson. [pause short] One instance per web request, shared by everything inside that request, and disposed of when the request ends. [pause short]
+
+Now let's look at why Scoped is the right default lifetime for a D B Context. [pause short]
+
+First, it shouldn't be Singleton. [pause short] A single shared context living for the entire app would keep piling up tracked entities from every request forever. [pause short] It also isn't thread-safe for concurrent requests, and it would hold one connection-related state across completely unrelated units of work. [pause short] Those are the very same problems you'd get from sharing a single Sequel Connection, which we covered back in the connections lesson. [pause short]
+
+Second, it shouldn't be Transient either. [pause short] Getting a brand-new context every time it's injected, maybe several times inside a single request, would mean different parts of handling that request couldn't see each other's tracked changes. [pause short] That defeats the whole unit of work idea. [pause short]
+
+Scoped is just right. [pause short] One context per request means every service helping with that request shares the same tracked entities and the same Save Changes call, [pause short] while the next request still starts completely fresh with no leftover state. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a D B Context as a single shopping trip with a cart, not a permanent key to the warehouse. [pause short] You walk in, pick items off the shelf, which is querying. [pause short] You put a few back and swap others, which is changing them in memory. [pause short] At checkout, the register tallies up exactly what's different from when you walked in, which is Save Changes. [pause short] When you leave the store, you return the cart. [pause short] It doesn't follow you home, and it doesn't remember your next trip. [pause short]
+
+Keeping one context alive for the whole app would be like never returning the cart. [pause short] You'd be dragging an ever-growing pile of items from every trip you've ever made, while trying to share that same cart with every other shopper in the store at the exact same time. [pause short] That's the mess a Singleton context creates, and it's why Scoped, one cart per trip, is the right model. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what a D B Context actually holds onto behind the scenes. [pause short]
+
+First, it doesn't open a connection until it needs one. [pause short] Creating a D B Context causes zero network activity, just like constructing a Sequel Connection. [pause short] The first query or Save Changes call is what actually opens a pooled connection. [pause short]
+
+Second, the change tracker is an in-memory dictionary of entities and snapshots. [pause short] For every tracked entity, E F Core stores its current property values side by side with its original values as loaded from the database, [pause short] so it can spot the differences at Save Changes time. [pause short]
+
+Third, a context isn't thread-safe. [pause short] A single D B Context instance must never be used by two threads, or two concurrent requests, at the same time. [pause short] Doing so is one of the most common causes of confusing E F Core errors, and another big reason the Scoped, per-request lifetime matters. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two misunderstandings people often have. [pause short]
+
+The first is thinking, D B Context is just a wrapper around a connection, so keeping one around ought to be efficient. [pause short] That matches the instinct from the connections lesson, and the answer is the same, only more so. [pause short] A D B Context isn't just a connection. [pause short] It's a connection plus an ever-growing collection of tracked entities and their snapshots. [pause short] A long-lived context collects tracked state endlessly, causing memory trouble and stale-data bugs, not better performance. [pause short]
+
+The second is thinking that D B Set of T holds the table's data already loaded in memory. [pause short] Context dot Products isn't a pre-loaded list of every product. [pause short] It's an I Queryable of Product representing the Products table as something you can query. [pause short] Nothing runs against the database until you materialize it with something like To List Async, First Async, or a for each loop. [pause short] That's the exact same deferred execution behavior from the link lessons, except now it generates sequel instead of running in memory. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three mistakes to watch out for. [pause short]
+
+Mistake one is registering your D B Context as a Singleton for performance, using builder dot Services dot Add Singleton of Shop D B Context. [pause short] That triggers thread-safety errors the moment two requests use it at once, and lets tracked entities pile up forever. [pause short] Use Add D B Context instead, which registers it as Scoped, the supported lifetime. [pause short]
+
+Mistake two is injecting a Scoped D B Context straight into a Singleton service, such as a background service taking a Shop D B Context in its constructor. [pause short] That either throws an error at startup or quietly traps the very first request's context forever, the captive dependency bug from the Service Lifetimes lesson. [pause short] Inject I Service Scope Factory or I D B Context Factory of T instead, and create a fresh scoped context each time the background service needs to do work. [pause short]
+
+Mistake three is manually creating and holding a static D B Context field on a class, like a private static readonly context field reused across every call. [pause short] That causes all the same problems as a Singleton registration, just without D I helping manage it. [pause short] Let D I create and dispose of one context per request or scope, and don't manage a shared instance yourself. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's a reliable rule of thumb. [pause short] Let one D B Context instance correspond to one unit of work, which is typically one web request. [pause short] Register it with Add D B Context and let D I hand it out as Scoped. [pause short] Don't try to reuse a single instance across requests, and don't create a fresh one for every tiny operation inside the same unit of work either, [pause short] because your related queries and changes inside one request should share the same tracked entities. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+D B Context is one shopping trip, where you query, change, check out, and finish. [pause short] D B Set of T is the aisle for one kind of product, ready to query, not already loaded. [pause short] Scoped means one context per web request, shared inside it, and gone at the end of it. [pause short] Remember, a D B Context is a unit of work, not a long-lived connection manager, so treat it like one. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+D B Context represents one unit of work, combining a connection factory, a change tracker, and a query gateway. [pause short] D B Set of T is a queryable, trackable entry point for each entity type, not a pre-loaded collection. [pause short] Register your context with Add D B Context of T, which uses the Scoped lifetime, giving you one instance per request to match the unit of work model. [pause short] Never register or manually hold a context as a Singleton, and never inject it straight into a Singleton service. [pause short] And remember, a context isn't thread-safe, so one instance must never be used concurrently by two operations at once. [pause short]
+
+That's the end of this lesson on D B Context. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

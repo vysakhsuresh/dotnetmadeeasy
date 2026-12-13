@@ -1,0 +1,131 @@
+Joining sequences. [pause short] By the end of this lesson, you'll know how to stitch two separate collections together using shared keys with Join and Group Join in link. [pause short]
+
+Real data rarely lives in one flat list. [pause short] Orders live in one collection, [pause short] and the customers who placed them live in another. [pause short] If you need a report showing a customer's name next to their order total, [pause short] you've got to connect those two separate sequences using a key they both share. [pause short] That's exactly the same problem a relational database's join clause solves, [pause short] except here both sequences are already sitting in memory as plain C sharp collections. [pause short]
+
+In this lesson, we'll cover two main methods, [pause short] Join and Group Join. [pause short] Join gives you an inner join, where only matched pairs survive. [pause short] Group Join groups each outer item with all of its matches, [pause short] including zero matches, [pause short] which gives you the structure you need for a left outer join. [pause short] We'll look at how to match two in-memory sequences by key, [pause short] using a real-world example with orders and customers. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] Join takes two sequences and a key from each one, [pause short] and produces one output item for every pair where the keys match. [pause short] That works just like a database inner join. [pause short] If an item on either side has no match, it doesn't appear in the result at all. [pause short] Group Join works differently. [pause short] It keeps every item from the first sequence, which we call the outer sequence, [pause short] and attaches all of its matches from the second, or inner sequence. [pause short] If an outer item has zero matches, it still appears in the output with an empty group. [pause short]
+
+Now for the technical definition. [pause short] In C sharp, both Join and Group Join are extension methods on I Enumerable. [pause short] They both take four parameters. [pause short] First, the second or inner sequence to join against. [pause short] Second, a function called the outer key selector, which pulls the key out of each outer item. [pause short] Third, an inner key selector function, which pulls the matching key out of each inner item. [pause short] And fourth, a result selector function that describes what to build for each match. [pause short]
+
+The main difference between them is the shape of that result selector. [pause short] For Join, the result selector receives one outer item and one matched inner item at a time, [pause short] passed as T Outer and T Inner. [pause short] For Group Join, the result selector receives the outer item alongside a sequence of all its matching inner items, [pause short] passed as T Outer and an I Enumerable of T Inner. [pause short] That list of matched inner items looks just like a bucket created by Group By. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Without Join, matching two sequences by hand usually means writing a nested loop to check every inner item against every outer item. [pause short] On the page, you'll see a manual nested loop where a fore each loop goes through every order, [pause short] and an inner fore each loop goes through every customer. [pause short] Inside, an if statement checks if the order's Customer I D equals the customer's I D, [pause short] and adds matching pairs to a list. [pause short]
+
+Join replaces all of that manual looping with a single, clear expression. [pause short] You call orders dot Join, passing in customers, [pause short] a lambda extracting the Customer I D from an order, [pause short] a lambda extracting the I D from a customer, [pause short] and a result selector returning the matched pair tuple. [pause short]
+
+Beyond being much easier to read, the nested loop version is genuinely inefficient. [pause short] If you have n orders and m customers, a nested loop does up to n times m comparisons. [pause short] As we'll see shortly under the hood, Join avoids that quadratic slowdown entirely by building an internal lookup structure, [pause short] so it scales much better as either sequence grows. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare Join and Group Join to see what happens to unmatched items. [pause short]
+
+With Join, which is an inner join, [pause short] picture four customers, Ana, Ben, Cara, and Dev, [pause short] and three orders, two for Ana and one for Ben. [pause short] The result gives you three items, two Ana order pairs and one Ben order pair. [pause short] Cara and Dev completely vanish from the result, because they have zero matching orders. [pause short]
+
+With Group Join, every outer item is kept. [pause short] Starting with the same four customers and three orders, [pause short] the result keeps all four customers. [pause short] Ana gets a group with two orders, [pause short] Ben gets a group with one order, [pause short] and Cara and Dev both appear with empty order groups. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through how Join executes step by step. [pause short]
+
+Step one, index the inner sequence by key. [pause short] Before checking outer items, the method computes the key for every inner item, [pause short] and builds an internal lookup table once, up front. [pause short]
+
+Step two, probe the lookup for each outer item. [pause short] For every item in the outer sequence, the method computes its key, [pause short] and looks that key up directly in the pre-built index, [pause short] instead of scanning the whole inner sequence again. [pause short]
+
+Step three, yield one result per matching pair. [pause short] If an outer item matches three inner items in the index, the result selector is called three separate times, once for each pair. [pause short] If an outer item has zero matches in the index, zero output items are produced for that outer item. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at code with two record types, Customer and Order. [pause short] A Customer has an I D, Name, and City. [pause short] An Order has an I D, Customer I D, OrderDate using Date Only, and Total. [pause short]
+
+We have a list of four customers. [pause short] Customer one is Ana Cole in Seattle, [pause short] customer two is Ben Diaz in Austin, [pause short] customer three is Cara Lopez in Seattle, [pause short] and customer four is Dev Patel in Austin, who has no orders at all. [pause short]
+
+We also have a list of four orders. [pause short] Order one hundred and one is for customer one for one hundred and twenty dollars and fifty cents. [pause short] Order one hundred and two is for customer two for seventy-five dollars. [pause short] Order one hundred and three is for customer one for two hundred dollars. [pause short] And order one hundred and four is for customer three for fifty dollars and twenty-five cents. [pause short]
+
+First, let me show you Join in action. [pause short] We call orders dot Join, passing customers as the inner sequence. [pause short] For the key selectors, we extract order dot CustomerId and customer dot Id. [pause short] The result selector creates an anonymous object with the customer's name, order date, and total. [pause short]
+
+When we loop through the result with fore each and print each row, [pause short] we see Ana Cole on January fifth two thousand and twenty-six for one hundred and twenty dollars and fifty cents, [pause short] Ben Diaz on January eighteenth for seventy-five dollars, [pause short] Ana Cole again on February second for two hundred dollars, [pause short] and Cara Lopez on February fourteenth for fifty dollars and twenty-five cents. [pause short]
+
+Every order found exactly one matching customer, so four orders produced four result rows. [pause short] Dev Patel has zero orders, so he never appears anywhere in the output. [pause short] That's the defining trait of an inner join. [pause short]
+
+Now let's look at Group Join to keep every outer item, even with zero matches. [pause short]
+
+We call customers dot GroupJoin, passing orders as the inner sequence. [pause short] Notice customers is now the outer sequence. [pause short] We match customer dot Id with order dot CustomerId. [pause short] The result selector takes each customer and their list of matched orders, [pause short] creating an object with the customer's name and an Orders property holding that matched list. [pause short]
+
+When we loop through customer order groups, [pause short] printing each name and their order count using matched orders dot Count, [pause short] we see Ana Cole with two orders, [pause short] Ben Diaz with one order, [pause short] Cara Lopez with one order, [pause short] and Dev Patel with zero orders. [pause short]
+
+Dev Patel appears this time with an empty orders group. [pause short] Group Join never drops an outer item, no matter how many or how few matches it has. [pause short] This is the building block for a left outer join in link. [pause short] If you flatten that result using Select Many combined with Default If Empty, [pause short] you get one row per customer even when they have no orders, [pause short] with null or a default standing in for the missing order. [pause short] That pattern is especially useful when you work with E F Core. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real application, you often need different reports from the same data. [pause short] Suppose an order summary report needs each order displayed alongside its customer's name and city. [pause short] That's classic Join territory. [pause short] Meanwhile, a customer activity report needs every customer listed, including those who haven't ordered yet. [pause short] That's exactly what Group Join is for. [pause short]
+
+For the order summary report, we start with orders dot Join, passing customers. [pause short] We match order dot CustomerId to customer dot Id, [pause short] creating objects with customer name, city, order date, and total. [pause short] Then we chain Order By Descending on order date. [pause short] Printing each row shows orders sorted by date, with customer details attached. [pause short] Only orders with a valid matching customer appear. [pause short]
+
+For the customer activity report, we call customers dot GroupJoin, passing orders. [pause short] We match customer dot Id to order dot CustomerId. [pause short] In the result selector, we build an object containing customer name, OrderCount computed with Count, and TotalSpent computed by summing the totals of that customer's orders with Sum. [pause short] Printing the results lists Ana Cole with two orders totaling three hundred and twenty dollars and fifty cents, [pause short] Ben Diaz with one order for seventy-five dollars, [pause short] Cara Lopez with one order for fifty dollars and twenty-five cents, [pause short] and Dev Patel with zero orders and zero dollars total. [pause short]
+
+Both reports join the exact same two lists by the exact same key. [pause short] The only difference is which operator you pick, based on whether customers with no orders should disappear with Join, [pause short] or still be included with Group Join. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a coat check counter. [pause short] Every checked coat has a claim ticket number attached to it, [pause short] and every visitor holds a matching ticket stub. [pause short]
+
+Join is like an attendant walking down the rack, handing back a coat only when a matching stub is presented. [pause short] If a coat on the rack has no matching stub anywhere, it stays on the rack, completely invisible to the output. [pause short]
+
+Group Join is like the end of night inventory list. [pause short] Every visitor is accounted for on the list. [pause short] If they checked in coats, their coats are listed next to their name. [pause short] If they never checked in a coat at all, their name still appears on the list, [pause short] with an empty entry next to it. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why Join and Group Join perform so much better than a nested loop. [pause short]
+
+Step one, the inner sequence is built into a lookup table first. [pause short] Before comparing a single outer item, both methods fully iterate through the inner sequence once. [pause short] They compute each inner item's key, and store the items in an internal hash-based lookup table indexed by the T Key type. [pause short]
+
+Step two, outer items probe the lookup instead of the raw sequence. [pause short] For each outer item, its key is computed once, [pause short] then handed directly to the lookup table for a near-constant-time lookup of matching inner items. [pause short] It doesn't rescan the inner sequence. [pause short]
+
+Step three, the payoff is roughly n plus m time complexity, instead of n times m. [pause short] Building the lookup costs one pass over the inner sequence of length m. [pause short] Probing it costs roughly one fast lookup for each of the n outer items. [pause short] That's a dramatic performance improvement over a manual nested loop as your collections grow large. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, Join versus Group Join, or dropping unmatched items versus keeping everything in groups. [pause short] This is the most important distinction in this lesson. [pause short] Join flattens matched items into individual pairs, and silently drops any outer item with zero matches. [pause short] Group Join keeps every outer item exactly once, attaching a group of matches that might be empty. [pause short] Reach for Join when unmatched items don't matter to your result. [pause short] Reach for Group Join when seeing customers with no orders yet is meaningful information you need to keep. [pause short]
+
+Second, link's Join is an equi-join only. [pause short] In raw sequel, a join clause can express any comparison, like greater than, less than, or matching ranges of values. [pause short] In link, Join and Group Join only support matching on exact key equality. [pause short] For custom matching logic beyond equality, you'd fall back to a nested query using Where instead, keeping in mind the performance trade-offs of nested scanning. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is reaching for a nested loop or a nested Where query instead of Join. [pause short] For example, writing orders dot Select, and inside passing a customer lookup like customers dot First where customer I D equals order CustomerId. [pause short] That rescans the entire customers list for every single order, incurring the slow n times m cost that Join was designed to solve. [pause short] Always use Join when matching two sequences by a shared key so the lookup is built once. [pause short]
+
+The second mistake is using Join when you actually need every outer item represented. [pause short] Using Join for a customer order counts report quietly drops any customer who hasn't placed an order yet. [pause short] They disappear, which is easy to miss until someone asks where Dev Patel went. [pause short] Use Group Join whenever unmatched outer items must still appear in the final report. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use Join when you need one flat row for every matching pair in an inner join, [pause short] when unmatched items on either side are irrelevant to your result, [pause short] and when combining two in-memory sequences by a shared key with better performance than a nested loop. [pause short]
+
+Use Group Join when every outer item must appear in the result whether matched or not, [pause short] when you want each outer item paired with a group of its matches, such as its count, sum, or list of items, [pause short] and when you're building the link equivalent of a left outer join. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Join means give me one row per matching pair, and if there's no match, give me no row. [pause short]
+
+Group Join means give me every outer item, paired with its group of matches, even if that group is empty. [pause short]
+
+Remember, Join is an inner join where unmatched items vanish. [pause short] Group Join keeps every outer item exactly once, matched or not. [pause short] Both methods match strictly on key equality, not custom comparisons. [pause short] And under the hood, both build a lookup once instead of scanning repeatedly, making them far faster than a nested loop. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Join performs an inner join, yielding one output row per matching pair and dropping unmatched items on either side. [pause short]
+
+Group Join keeps every outer item, pairing each with a group of matches that might be empty, serving as the building block for a left outer join. [pause short]
+
+Both methods match strictly on key equality. [pause short]
+
+Under the hood, both build a hash lookup on the inner sequence once up front, avoiding the slow n times m cost of manual nested loops. [pause short]
+
+Choose Join when unmatched items should disappear, and Group Join when unmatched outer items must still be represented. [pause short]
+
+That's the end of this lesson on joining sequences. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

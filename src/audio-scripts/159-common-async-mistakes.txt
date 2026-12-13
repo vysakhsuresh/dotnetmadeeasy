@@ -1,0 +1,119 @@
+Common async mistakes. [pause short] By the end of this lesson, you'll be able to spot the five most dangerous async pitfalls and know exactly how to fix them. [pause short]
+
+Here's the scary part. [pause short] Every single mistake we're going to look at today will compile without any errors. [pause short] That's what makes them so dangerous. [pause short]
+
+So far in this module, you've learned about Task, [pause short] async slash await, [pause short] CancellationToken, [pause short] Task dot When All and When Any, [pause short] how to handle exceptions in async code, [pause short] and async streams. [pause short] Those lessons showed you the right way to use those tools. [pause short] Now, we're going to look at this from the opposite direction. [pause short] We'll cover the five mistakes developers make most often. [pause short] These are the kind of bugs that the compiler lets through, [pause short] but later show up as a frozen user interface, [pause short] a vanished error, [pause short] or a system crash in production that you can't reproduce on your own machine. [pause short]
+
+We'll walk through these five pitfalls. [pause short] They are: async void, [pause short] accidentally unawaited Tasks, [pause short] blocking with dot Result or dot Wait, [pause short] dropping the CancellationToken, [pause short] and misusing Task dot Run. [pause short] We'll see why each one is dangerous and how to fix it. [pause short] Think of this as a final exam, [pause short] but instead of trivia, we're grading against real world bugs. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] An async mistake is code that looks fine and might even work when you test it casually. [pause short] But it's actually breaking the rules we've been learning. [pause short] Usually, it's quietly bringing back blocking, [pause short] hiding an exception, [pause short] or breaking the async all the way chain. [pause short]
+
+Now for the technical side. [pause short] These five mistakes don't break the rules of the language's grammar, [pause short] but they break the rules of how the async model is supposed to work. [pause short] For example, an exception from an async void method can't be caught by the caller. [pause short] A Task that's never awaited can fail without anyone noticing. [pause short] Blocking a thread can cause a deadlock, [pause short] which is when two parts of a program get stuck waiting for each other. [pause short] A CancellationToken that isn't passed down the line can't stop the work deeper in the system. [pause short] And using Task dot Run for I O bound work, [pause short] like reading a file or calling an A P I, [pause short] just wastes a thread for no reason. [pause short] The compiler won't stop you from doing these things, [pause short] so they're only caught by careful code review and knowing what to look for. [pause short]
+
+You might wonder why this lesson is necessary if you already know the syntax. [pause short] The danger isn't that you don't know how to write the code. [pause short] It's that under pressure, [pause short] like a tight deadline or a quick fix, [pause short] it's easy to reach for a pattern that looks correct but isn't. [pause short] Learning to recognize the shape of these mistakes is what actually prevents them. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The big problem is that async bugs don't look like bugs. [pause short] If you forget a null check, the program crashes loudly right where the mistake is. [pause short] But most async mistakes are quiet. [pause short] If you forget to await a Task, the program doesn't crash. [pause short] The method just finishes before the work is done, [pause short] and any code that relied on that work gets old or empty data. [pause short] Blocking with dot Result doesn't always fail. [pause short] It might work perfectly in a simple console app, [pause short] but then freeze your entire application the one time it's called from a web request. [pause short]
+
+Because these mistakes are so quiet, we need a way to recognize their shape on sight. [pause short] We want to spot them in our own code or during a review before they ever ship. [pause short]
+
+The solution is a curated tour of the five big ones. [pause short] We'll look at broken code, [pause short] see the fix, [pause short] and explain the why using the concepts we've already covered. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's look at the map of these mistakes. [pause short] For async void, [pause short] the problem is that exceptions can't be caught by the caller, [pause short] which violates what we learned about exception handling. [pause short] Forgetting to await means the method finishes before the work does, [pause short] and failures just vanish. [pause short] This breaks the basic rules of async slash await and Task. [pause short] Using dot Result or dot Wait blocks a thread and can cause deadlocks, [pause short] breaking the async all the way rule. [pause short] Dropping a CancellationToken means deeper work can't be stopped, [pause short] which defeats the purpose of the token. [pause short] And unnecessary Task dot Run wastes a thread pool thread for nothing, [pause short] ignoring the difference between synchronous and asynchronous work. [pause short]
+
+You'll notice a pattern here. [pause short] Every one of these is just a rule you've already learned, [pause short] but quietly broken. [pause short]
+
+[pause long] Mistake one, async void. [pause short]
+
+Most async methods return a Task or a Task of some type. [pause short] You can use async void, [pause short] but it's really only for one thing: UI event handlers. [pause short] Those are things like button clicks, [pause short] where the framework requires a void return and you can't change it. [pause short]
+
+Let's look at the mistake. [pause short] Imagine a method called Process Order Async that takes an order as a parameter. [pause short] It's marked as async void. [pause short] Inside, it awaits a call to save the order in a repository. [pause short] If that save call throws an exception, [pause short] the caller has no way to catch it with a try catch block. [pause short]
+
+Here's the fix. [pause short] Change the return type from void to Task. [pause short] Now the method is async Task Process Order Async. [pause short] Because it returns a Task, [pause short] callers can await it, [pause short] and their try catch blocks will actually work. [pause short]
+
+Why is this dangerous? [pause short] Remember that in an async Task method, [pause short] exceptions are captured and held onto by the Task. [pause short] They're only thrown when the caller awaits that Task. [pause short] But an async void method has no Task. [pause short] There's nothing to hold the exception, [pause short] and nothing for the caller to await. [pause short] Instead, the exception is thrown directly on whatever started the method. [pause short] This usually crashes the entire application. [pause short] A try catch around the call site does nothing, [pause short] because by the time the exception happens, [pause short] the calling code has already finished running. [pause short]
+
+The only exception is UI event handlers, [pause short] like a private async void Button dot Click method. [pause short] Even then, [pause short] you should wrap the code inside the handler in its own try catch, [pause short] because nothing further up the chain will catch it for you. [pause short]
+
+[pause long] Mistake two, forgetting to await a Task. [pause short]
+
+This is often called fire and forget by accident. [pause short]
+
+Here's the mistake. [pause short] Imagine a method called Checkout Async. [pause short] Inside, it calls a method to send a receipt email. [pause short] But it forgets the await keyword before that call. [pause short] Then, it awaits saving the order. [pause short] Because the email call isn't awaited, [pause short] the program doesn't wait for the email to send before moving on to save the order. [pause short]
+
+Here's the fix. [pause short] Just add the await keyword. [pause short] Now you await the email service, [pause short] and then you await the repository. [pause short]
+
+Why is this dangerous? [pause short] When you call an async method, it starts running immediately. [pause short] Awaiting it does two things. [pause short] First, it makes the program wait until the work is actually finished. [pause short] Second, it gives any exceptions a chance to surface. [pause short] If you skip the await, [pause short] the checkout method might finish, [pause short] and the user might think their order is done, [pause short] before the email has even started sending. [pause short] Even worse, [pause short] if the email service fails, [pause short] that exception is attached to a Task that nobody is watching. [pause short] It just disappears. [pause short]
+
+The compiler tries to help you here. [pause short] You'll often see a warning saying that because this call is not awaited, [pause short] execution continues before the call is completed. [pause short] Never ignore that warning. [pause short]
+
+Now, if you really want a deliberate fire and forget, [pause short] like a background log that shouldn't slow down the user, [pause short] make it explicit. [pause short] Use a discard symbol, [pause short] which is an underscore, [pause short] and wrap the work in Task dot Run with its own try catch block inside. [pause short] That way, you're handling the failures instead of just hoping for the best. [pause short]
+
+[pause long] Mistake three, blocking on async code with dot Result or dot Wait. [pause short]
+
+Here's the mistake. [pause short] Imagine a synchronous method called Get Customer. [pause short] Inside, it calls Get Customer Async, [pause short] but instead of awaiting it, [pause short] it uses dot Result to get the value immediately. [pause short] This blocks the calling thread. [pause short]
+
+Here's the fix. [pause short] Make the method itself async. [pause short] Change it to async Task of Customer Get Customer Async. [pause short] Now you can use await on the repository call. [pause short] This lets the async nature carry all the way up to the callers of this method too. [pause short]
+
+Why is this dangerous? [pause short] This is where deadlocks happen. [pause short] Often, developers do this because the surrounding method is synchronous, [pause short] and changing it feels like too much work. [pause short] But the fix is almost never to block. [pause short] The fix is to let the async propagate outward. [pause short] Using dot Result or dot Wait as a shortcut is one of the most common reasons for apps freezing in production. [pause short]
+
+[pause long] Mistake four, not passing the CancellationToken through. [pause short]
+
+Here's the mistake. [pause short] Imagine a method called Build Report Async that takes an ID and a CancellationToken. [pause short] It awaits getting the customer. [pause short] Then, it awaits getting the orders. [pause short] But it forgets to pass the token into the Get Orders Async call. [pause short]
+
+Here's the fix. [pause short] Pass the token into every async call in the method. [pause short] Now both the customer fetch and the orders fetch receive the token. [pause short]
+
+Why is this dangerous? [pause short] Cancellation is cooperative. [pause short] This means the token has to be passed by hand into every layer of the system. [pause short] If a method accepts a token but doesn't pass it to the things it calls, [pause short] it's only cancellable in appearance. [pause short] The person calling your method thinks they can stop the operation, [pause short] but the actual long running work underneath has no idea it was asked to stop. [pause short]
+
+[pause long] Mistake five, unnecessary Task dot Run around already async I O. [pause short]
+
+Here's the mistake. [pause short] Imagine a method called Get Order Async. [pause short] Inside, it uses Task dot Run to wrap a call to Find Async. [pause short] But Find Async is already an async I O operation. [pause short]
+
+Here's the fix. [pause short] Just await the Find Async call directly. [pause short]
+
+Why is this dangerous? [pause short] As we learned at the start of this module, [pause short] awaiting I O bound work doesn't need a dedicated thread while it waits. [pause short] That's the whole point of async I O. [pause short] Task dot Run, [pause short] however, forces the work onto a thread pool thread. [pause short] When you wrap an async I O call in Task dot Run, [pause short] you're using a thread to wait for another thread. [pause short] You get no benefit, [pause short] but you've occupied a thread that could be used for other requests. [pause short] Under heavy load, [pause short] this can eat up your server's capacity. [pause short]
+
+Task dot Run is for CPU bound work, [pause short] like sorting a huge list or processing an image. [pause short] Use it for that, [pause short] but don't use it as a wrapper for things that already return a Task. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an async call chain as a relay race. [pause short] Each runner hands a baton to the next. [pause short] Async void is like a runner with no one behind them. [pause short] If they trip, nobody is there to catch the baton. [pause short] Forgetting to await is like handing the baton to a runner who's already left the track. [pause short] It just falls on the ground. [pause short] Using dot Result or dot Wait is like a runner who stops and physically grabs the next runner instead of handing off. [pause short] They often just get tangled up. [pause short] Dropping a CancellationToken is like a race official whose stop whistle only some of the runners can hear. [pause short] And wrapping async work in Task dot Run is like sending a second runner to jog alongside the first one for no reason. [pause short] It burns energy without moving the baton any faster. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Every mistake here comes down to two internal mechanisms. [pause short] First, how the state machine reports completion and errors. [pause short] Async void has no Task, so the state machine has nowhere to report. [pause short] An unawaited Task has a completion that's ignored. [pause short] Dot Result forces a thread to sit idle waiting for that state machine. [pause short] A dropped token means the state machine never gets the signal to stop. [pause short] Second, it's about the thread pool. [pause short] Task dot Run around I O asks the pool to hold a thread hostage for work that didn't need one. [pause short] These aren't new mechanisms, [pause short] they're just the same moving parts we've seen before, [pause short] used the wrong way. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think async void event handlers are always wrong. [pause short] That's not quite true. [pause short] They're the one legitimate exception because the UI framework requires it. [pause short] The real rule is: never use async void except for UI event handlers, [pause short] and even then, catch your own exceptions inside. [pause short]
+
+Second, people often confuse Task dot Run and await. [pause short] Await lets a method pause without blocking a thread. [pause short] It doesn't move the work anywhere. [pause short] Task dot Run actually moves work to a different thread. [pause short] One is about non blocking waiting, [pause short] the other is about where the work runs. [pause short]
+
+Third, some treat compiler warnings about unawaited calls as optional. [pause short] Don't. [pause short] That specific warning is one of the most important signals the C sharp compiler gives you. [pause short] It's almost always pointing to a bug. [pause short]
+
+[pause long] Common mistakes quick recap. [pause short]
+
+Instead of async void, [pause short] use async Task, [pause short] unless it's a real UI event handler. [pause short] Instead of calling an async method without await, [pause short] always use await. [pause short] Instead of using dot Result, [pause short] use await and propagate it up the signature. [pause short] Instead of ignoring the token, [pause short] pass the CancellationToken into every downstream call. [pause short] And instead of wrapping I O in Task dot Run, [pause short] just await the I O call directly. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+This lesson isn't a tool you use once. [pause short] It's a checklist for every piece of async code you write or review. [pause short] Before you merge code, [pause short] scan for these five shapes. [pause short] Whenever you see a not awaited warning, [pause short] treat it as a real defect. [pause short] If your server is running out of threads, [pause short] look for dot Result and unnecessary Task dot Run. [pause short] And if your cancel button doesn't seem to work, [pause short] trace the CancellationToken through every layer of the chain. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Almost every async bug comes from breaking one of two promises. [pause short] First, keep the chain unbroken. [pause short] Await all the way up, [pause short] and pass the token all the way down. [pause short] Second, match the tool to the work. [pause short] Use await for I O, [pause short] and Task dot Run only for CPU work you want off the current thread. [pause short]
+
+Remember: [pause short] async void has no Task, so nothing can catch its errors. [pause short] Unawaited Tasks have results and failures that are never seen. [pause short] Dot Result and dot Wait bring back blocking and deadlocks. [pause short] A CancellationToken only works if it's actually passed into the call. [pause short] And Task dot Run around I O just wastes a thread. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Use async Task, [pause short] not async void, [pause short] for everything except UI event handlers. [pause short] Always await a Task returning call, [pause short] or explicitly mark a deliberate fire and forget with its own error handling. [pause short] Never block on async code with dot Result or dot Wait. [pause short] Follow the async all the way rule. [pause short] Thread a CancellationToken through every downstream call in the chain. [pause short] And don't wrap already async I O in Task dot Run. [pause short] Reserve that for CPU bound work. [pause short]
+
+All five of these mistakes compile without error. [pause short] Your only defense is knowing their shape well enough to spot them. [pause short]
+
+That's the end of this lesson on common async mistakes. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

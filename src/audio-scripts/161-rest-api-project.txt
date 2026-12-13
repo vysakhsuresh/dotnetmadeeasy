@@ -1,0 +1,103 @@
+REST API Project. [pause short] By the end of this lesson, you'll have built a real web service that other programs can talk to, [pause short] using everything you've learned about dependency injection, configuration, and logging. [pause short]
+
+Up until now, your apps have had one user, the person typing into the terminal. [pause short] But most real software works differently. [pause short] A mobile app or a website needs to talk to your program over a network. [pause short] To do this, they use a shared set of rules called a protocol. [pause short] That's where a REST API comes in. [pause short] It's a set of web addresses, or URLs, and HTTP verbs that let any client, written in any language, create, read, update, and delete data. [pause short]
+
+In this project, we'll build a Task API, which is a backend for a to-do list. [pause short] We'll use the minimal API style in A S P dot net Core. [pause short] You'll pull together the options pattern for configuration, structured logging, and the standard REST verbs, all wired through the same dependency injection container you've already studied. [pause short] We aren't doing a deep dive into the web framework itself here, [pause short] because the web layer is intentionally thin. [pause short] The goal is to see those intermediate concepts working together in a real, runnable host. [pause short]
+
+Read every step, but type the code yourself. [pause short] Run the app after each stage and test it with a browser or a REST client. [pause short] By the end, you'll have a working API and a template for how most real world dot net backends are structured. [pause short]
+
+[pause long] Project Brief. [pause short]
+
+We're building a REST API for a task tracking app. [pause short] Clients should be able to create tasks, list them, fetch one, update it, mark it as complete, and delete it. [pause short] All of this happens over plain HTTP, using jason as the data format. [pause short]
+
+Here are the requirements. [pause short] A GET request to slash tasks should return every task. [pause short] A GET request to slash tasks slash id should return one task by its ID, or a four zero four error if it doesn't exist. [pause short] A POST request to slash tasks should create a new task from a jason body, or return a four zero zero error if the input is invalid. [pause short] A PUT request to slash tasks slash id should update a task's title and whether it's complete. [pause short] And a DELETE request to slash tasks slash id should remove a task. [pause short]
+
+For this project, we'll keep the storage in memory, so you don't need a database. [pause short] We also need a limit on how many tasks the API can hold, and that limit must be read from the app settings jason file, not hardcoded. [pause short] Finally, every request should produce a structured log entry showing what happened and the outcome. [pause short]
+
+Just a reminder on the scope. [pause short] This is a minimal API. [pause short] You'll use Web Application dot Create Builder, and methods like Map Get and Map Post. [pause short] This is the lightweight way real teams build hosts before they need more complex tools. [pause short] The web framework is just the delivery mechanism for the concepts you already know. [pause short]
+
+[pause long] Designing the API. [pause short]
+
+Before we write the endpoints, we need to decide what a task is and who stores it. [pause short] A task needs an ID, a title, and a flag to show if it's completed. [pause short] Because we'll be changing the task's state, like marking it done, we'll use a plain class with mutable properties instead of an immutable record. [pause short]
+
+In the code, we create a class called Task Item. [pause short] It has an integer Id, a required string Title, and a boolean Is Complete. [pause short]
+
+Next, we don't want the storage logic to live inside the web endpoints. [pause short] That would mix up HTTP concerns with the actual logic of managing tasks. [pause short] So, we'll design a small repository behind an interface. [pause short]
+
+The interface is called I Task Repository. [pause short] It defines five methods. [pause short] Get All returns a read only list of Task Items. [pause short] Get By Id takes an integer and returns a Task Item or null. [pause short] Add takes a string title and returns the new Task Item. [pause short] Update takes an ID, a title, and a completion flag, returning a boolean. [pause short] And Delete takes an ID and returns a boolean. [pause short]
+
+This interface doesn't know anything about HTTP or jason. [pause short] It's pure business logic. [pause short] This means it's easy to test, and our API endpoints will just be thin adapters that translate HTTP calls into calls against this interface. [pause short]
+
+Let's look at the request flow for getting a task by its ID. [pause short] First, an HTTP request like GET slash tasks slash seven hits the A S P dot net Core host. [pause short] Second, the routing system matches the endpoint and extracts the ID as seven. [pause short] Third, dependency injection supplies the repository by handing the endpoint the registered singleton. [pause short] Fourth, the logic runs. [pause short] Get By Id seven returns the task or null, which is then mapped to either a two zero zero OK or a four zero four Not Found response. [pause short] Finally, the result is turned into jason and sent back to the client. [pause short]
+
+[pause long] Building it step by step. [pause short]
+
+Step one is to create the project and the host. [pause short] You'll run the command dot net new web dash n Task Api, and then C D into the Task Api folder. [pause short]
+
+The dot net new web command creates a minimal A S P dot net Core project. [pause short] In the Program dot C S file, you'll see a familiar split. [pause short] First, there's a builder variable created by Web Application dot Create Builder. [pause short] This is where you configure services and logging before the app starts. [pause short] Then, you call builder dot Build to create the app variable. [pause short] The app is the running host where you map your endpoints. [pause short] Finally, you call app dot Run. [pause short] This is the same configure then run shape you saw in the DI and configuration lessons. [pause short]
+
+Step two is configuration. [pause short] We need a configurable task limit. [pause short] In the app settings jason file, we add a section called Task Api with a key called Max Tasks set to one hundred. [pause short]
+
+Then we bind this to a strongly typed options class. [pause short] We create a class called Task Api Options with an integer Max Tasks. [pause short] In Program dot C S, we use builder dot Services dot Configure, passing in the Task Api Options class and the configuration section called Task Api. [pause short] Now, any part of the app that needs the limit can ask for I Options of Task Api Options and read the value. [pause short]
+
+Step three is the in memory repository with logging. [pause short] We create a class called In Memory Task Repository that implements I Task Repository. [pause short]
+
+It uses a primary constructor to take in I Options of Task Api Options and I Logger of In Memory Task Repository. [pause short] Inside, it has a list of Task Items, a Lock object to handle multiple requests at once, a counter for the next ID, and a variable for the max tasks limit. [pause short]
+
+The Get All method locks the list and returns a copy of the tasks. [pause short] Get By Id also locks the list and finds the first task that matches the ID. [pause short]
+
+The Add method is more complex. [pause short] It locks the list and first checks if the count has reached the max limit. [pause short] If it has, it logs a warning and throws an Invalid Operation Exception. [pause short] Otherwise, it creates a new Task Item, adds it to the list, logs an information message with the task ID and title, and returns the task. [pause short]
+
+The Update method finds the task by ID. [pause short] If it's not found, it logs a warning and returns false. [pause short] If it is found, it updates the title and completion state, logs the update, and returns true. [pause short]
+
+The Delete method finds the task, removes it if it exists, logs the deletion, and returns the result. [pause short]
+
+Notice a few things here. [pause short] We use a Lock because a web host can handle many requests at the same time on different threads. [pause short] We also use structured logging with placeholders in the messages, rather than using string interpolation. [pause short]
+
+Step four is registering the services with DI. [pause short] In Program dot C S, we add builder dot Services dot Add Singleton, mapping I Task Repository to In Memory Task Repository. [pause short] We use a singleton because we want every request to share the same list of tasks. [pause short] If we used scoped or transient, every request would get its own empty list. [pause short]
+
+Step five is creating the endpoints. [pause short] We use app dot Map Get for slash tasks to return all tasks. [pause short] We use another Map Get for slash tasks slash id. [pause short] This one uses pattern matching to check if the task is not null. [pause short] If found, it returns Results dot Ok, otherwise it returns Results dot NotFound. [pause short]
+
+For creating tasks, we use app dot Map Post. [pause short] It takes a Create Task Request and the repository. [pause short] It checks if the title is empty, returning Results dot BadRequest if it is. [pause short] It then tries to add the task. [pause short] If successful, it returns Results dot Created with the new task and its URL. [pause short] If the limit is reached, it catches the exception and returns Results dot Conflict. [pause short]
+
+We use app dot Map Put to update tasks, returning Results dot NoContent on success or Results dot NotFound if the ID is missing. [pause short] Similarly, app dot Map Delete removes a task and returns NoContent or NotFound. [pause short]
+
+At the bottom, we define two small records, Create Task Request and Update Task Request. [pause short]
+
+Notice that the endpoints get their dependencies, like the repository, directly in their parameter lists. [pause short] This is how minimal APIs handle dependency injection. [pause short]
+
+We've chosen specific status codes to make the API RESTful. [pause short] Two zero one for created, two zero four for no content, four zero zero for bad requests, four zero four for not found, and four zero nine for conflicts. [pause short]
+
+We also use separate request records instead of the Task Item class. [pause short] This prevents clients from trying to set the ID or the completion status when they're just creating a new task. [pause short]
+
+[pause long] Complete Solution. [pause short]
+
+Now let's look at the whole program combined into one Program dot C S file. [pause short]
+
+At the top, we configure the builder and register our services. [pause short] We set up the Task Api Options and the singleton repository. [pause short] Then we build the app and map all our GET, POST, PUT, and DELETE endpoints. [pause short] Finally, we call app dot Run. [pause short]
+
+Below the main logic, we have our supporting code. [pause short] The Task Api Options class, the Task Item model, the request records, the I Task Repository interface, and the In Memory Task Repository implementation. [pause short]
+
+To run this, use the command dot net run. [pause short] You can test it using a tool like curl. [pause short] For example, a POST request with a jason body creates a task and returns a two zero one Created response. [pause short] A GET request to slash tasks returns a list of all tasks with a two zero zero OK. [pause short] A PUT request can update the title or completion status, returning two zero four No Content. [pause short] And a DELETE request removes the task, also returning two zero four No Content. [pause short]
+
+While you run these, watch your console. [pause short] You'll see a real trail of structured logs showing exactly what happened and when. [pause short]
+
+[pause long] Try it yourself, extension challenges. [pause short]
+
+The API we built satisfies the requirements, but real APIs always grow. [pause short] Try the extension challenges on the page to build on what you've learned. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+First, Web Application dot Create Builder uses the same builder and host pattern as the generic host, just with web features like routing added on top. [pause short]
+
+Second, minimal API endpoints receive their dependencies as ordinary parameters, which the DI container resolves automatically. [pause short]
+
+Third, keeping your business logic in a repository behind an interface prevents your HTTP code from getting tangled with your domain rules. [pause short]
+
+Fourth, using the correct HTTP status codes is a key part of the REST contract. [pause short]
+
+And finally, structured logging with I Logger turns a black box service into something you can actually observe. [pause short]
+
+You've built a working REST API from scratch using DI, configuration, and logging to handle real HTTP traffic. [pause short] Next, we'll give it a real database. [pause short]
+
+That's the end of this lesson on the REST API project. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

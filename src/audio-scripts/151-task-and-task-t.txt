@@ -1,0 +1,129 @@
+Task and Task of T. [pause short] By the end of this lesson, you'll know what a Task and a Task of T actually represent, [pause short] the different states they move through, [pause short] and the important difference between Task dot Run and an ordinary asynchronous method. [pause short]
+
+You've already learned that asynchronous code frees up a thread instead of blocking it. [pause short] But that raises a question. [pause short] If the method returns immediately, before the work's actually done, what does it hand back to you? [pause short] You can't get a string result from a network call that hasn't finished yet, [pause short] because the data hasn't even arrived. [pause short]
+
+The answer is a Task. [pause short] It's not the result itself, but a stand-in for it. [pause short] Think of it as an object that says, there's some work happening, [pause short] it might not be finished yet, [pause short] and eventually it'll either give you a result or it'll fail. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the easy way to think about it. [pause short] A Task is a promise. [pause short] In other languages, like JavaScript, this is actually called a Promise. [pause short] It's an object that represents a unit of work that's started and will finish at some point in the future. [pause short] You can ask it if it's done yet, [pause short] you can wait for it to finish, [pause short] and you can tell it to run some code once it's done. [pause short]
+
+Task of T is the same idea, but for work that will eventually produce a value of type T. [pause short] A plain Task is like an asynchronous version of a void method, [pause short] meaning it'll finish or fail, but it doesn't return a value. [pause short] Task of T is like an asynchronous version of a method that returns a value of type T. [pause short]
+
+Now for the technical side. [pause short] In dot net, the Task class is found in the System dot Threading dot Tasks namespace. [pause short] Task of T Result is a class that comes from Task, [pause short] and it adds a Result property that gives you the value once the operation's finished. [pause short] A Task is like a handle you hold onto. [pause short] It doesn't always mean a thread is actively working at that exact moment. [pause short] It's a tracking object that knows when the work is finished, [pause short] if it succeeded or failed, [pause short] and for Task of T, what value it produced. [pause short]
+
+Let's compare these to synchronous methods. [pause short] A void method does work and finishes before it returns, with no result. [pause short] A method returning T does work and finishes before it returns, producing a result. [pause short] A Task represents work that might still be running when the method returns, with no result. [pause short] And a Task of T represents work that might still be running when the method returns, but will eventually produce a result of type T. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that an asynchronous method returns control to its caller right away. [pause short] That's the whole point. [pause short] But the method still has to return something. [pause short] If it returned the actual result, [pause short] it would have to block and wait until that result was ready, [pause short] which would defeat the purpose of being asynchronous. [pause short] And if it returned nothing at all, [pause short] the caller would have no way to know when the work finished, [pause short] if it worked, [pause short] or what the result was. [pause short]
+
+So, we need a placeholder. [pause short] We need something we can hand back immediately, [pause short] before the work is done, [pause short] that still lets the caller check the progress, [pause short] add follow up logic, [pause short] or suspend until the real result is ready. [pause short]
+
+That's where the Task comes in. [pause short] The method returns a Task or Task of T object right away. [pause short] This return happens instantly, [pause short] while the actual work continues in the background. [pause short] The Task object is your ticket to find out what happened whenever you're ready to check. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the lifecycle of a Task. [pause short]
+
+First, it's created or not started. [pause short] The Task object exists, but the work hasn't begun. [pause short] You won't see this often, [pause short] because most Tasks are already running by the time you get a reference to them. [pause short]
+
+Next is the running state. [pause short] The work is underway. [pause short] It might be actively executing, [pause short] or it might be in flight, waiting on something like a network response. [pause short]
+
+Then, it can move to Ran To Completion. [pause short] This means it finished successfully. [pause short] For a Task of T, the Result property now holds the produced value. [pause short]
+
+Or, it might move to the Faulted state. [pause short] This happens if it finished with an error that wasn't handled. [pause short] The exception is captured on the Task instead of being thrown immediately. [pause short]
+
+Finally, there's the Canceled state. [pause short] This happens if the task was stopped by a CancellationToken before it could finish. [pause short]
+
+You can check these states at any time using properties like Is Completed, [pause short] Is Completed Successfully, [pause short] Is Faulted, [pause short] and Is Canceled. [pause short] But in real code, you'll almost always just await the task rather than checking these manually. [pause short]
+
+[pause long] How it works. [pause short]
+
+There are two very different ways a Task can be created, [pause short] and mixing them up is a common mistake. [pause short]
+
+Path A is a naturally asynchronous, I O bound method. [pause short] For example, you might have a line of code where a Task of string is created by calling httpClient dot GetStringAsync with a URL. [pause short] In this case, the method hands the request to the operating system and returns the Task of string immediately. [pause short] No new thread is created to do this work. [pause short] There's no thread sitting there waiting for the network call. [pause short] The operating system handles the transfer, [pause short] and dot net is just notified when the data arrives. [pause short]
+
+Path B is using Task dot Run for CPU bound work. [pause short] For example, you might create a Task of int by calling Task dot Run and passing in a function that computes an expensive hash from a large byte array. [pause short] Task dot Run explicitly puts that work into a queue to run on a thread pool thread. [pause short] This genuinely sends the work to another thread. [pause short] This is what you want for heavy calculations that don't involve waiting on I O, [pause short] where you want the work off the main thread. [pause short]
+
+The most important thing to remember is that not every Task means a new thread was started. [pause short] A Task from an I O bound method, [pause short] like GetStringAsync, [pause short] ReadAllTextAsync, [pause short] or an E F Core query, [pause short] generally uses no dedicated thread while it's waiting. [pause short] But a Task from Task dot Run genuinely uses a thread pool thread, [pause short] because it's doing actual CPU work. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a method that returns a Task of int. [pause short] The method is called GetOrderCountAsync. [pause short] Inside, it returns Task dot FromResult with the number forty two. [pause short]
+
+Now, if we call this method, we get a Task of int called task. [pause short] If we print task dot IsCompleted, [pause short] it'll be true in this example. [pause short] If we print task dot Result, [pause short] we get forty two. [pause short]
+
+Here's what's happening. [pause short] GetOrderCountAsync returns a handle to a future integer, [pause short] not the integer itself. [pause short] Task dot FromResult creates a Task that's already finished. [pause short] This is useful for testing or when you already know the value. [pause short]
+
+One warning. [pause short] task dot Result blocks the program until the task completes. [pause short] In real code, using dot Result instead of await is usually the wrong move, [pause short] because it stops the thread and defeats the whole point of using a Task. [pause short]
+
+[pause long] A real world example. [pause short]
+
+Imagine an order processing service. [pause short] It needs to look up customer data over the network, [pause short] and then run a heavy fraud risk calculation. [pause short]
+
+The class is called OrderProcessor. [pause short] It has a private HttpClient called underscore http. [pause short]
+
+First, there's a method called FetchCustomerProfileAsync. [pause short] It returns a Task of string. [pause short] It calls underscore http dot GetStringAsync with the customer ID in the URL. [pause short] This is I O bound. [pause short] It's naturally asynchronous and doesn't use a dedicated thread while waiting for the network. [pause short]
+
+Second, there's a method called CalculateFraudRiskAsync. [pause short] It returns a Task of decimal. [pause short] It uses Task dot Run to call a method called RunExpensiveRiskModel. [pause short] This is CPU bound. [pause short] It's pure computation, so it's sent to the thread pool. [pause short]
+
+The RunExpensiveRiskModel method does the heavy lifting. [pause short] It uses a for loop that runs five million times, [pause short] doing numeric operations on the order amount to calculate a score. [pause short]
+
+Both of these methods return a Task of T. [pause short] To the person calling them, they look identical. [pause short] But underneath, one is waiting on the network and the other is crunching numbers on a separate thread. [pause short] That's the key point. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a claim ticket at a dry cleaner's. [pause short] You drop off a shirt and get a little paper ticket with a number on it. [pause short] That ticket isn't the cleaned shirt. [pause short] It's a promise that a cleaned shirt will exist eventually, [pause short] and it's a way to find out when it's ready. [pause short] That ticket is your Task. [pause short]
+
+If the shirt is being cleaned by a machine while you go run other errands, [pause short] that's like an I O bound Task. [pause short] No one is standing there babysitting the machine for you. [pause short] It just runs, and you'll be notified. [pause short]
+
+But if the dry cleaner has to call in a specialist to hand scrub a tough stain, [pause short] someone is specifically pulled off other work to do this one job for you. [pause short] That's like Task dot Run. [pause short] A resource is genuinely dedicated to your task right now. [pause short]
+
+Either way, you walk away with the same kind of ticket. [pause short] The ticket doesn't tell you how the shirt is being cleaned, [pause short] but it tells you when to come back and what you'll get. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Internally, a Task object tracks a few things. [pause short] It tracks its current state, [pause short] the result value if it's a Task of T, [pause short] any exception that happened, [pause short] and a list of continuations. [pause short] Continuations are just callbacks to run once the task finishes. [pause short] This is exactly how await works. [pause short] When you await a task, [pause short] you're basically saying, run the rest of my method as a continuation once this task is done. [pause short]
+
+For Task dot Run, the work you provide is put into the dot net thread pool. [pause short] This is a managed pool of reusable worker threads. [pause short] Dot net uses a pool so it doesn't have to create a brand new operating system thread every single time, [pause short] which would be very expensive. [pause short] A free thread from the pool picks up the work, [pause short] runs it, [pause short] and reports the result back to the Task. [pause short] This is a deliberate move to another thread, [pause short] unlike the I O case where no thread is running the operation while it's in flight. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, the idea that every Task means a new thread. [pause short] That's not true. [pause short] Only Task dot Run, [pause short] or creating your own thread, [pause short] genuinely uses a thread pool thread. [pause short] Tasks from things like GetStringAsync or E F Core use the operating system's asynchronous I O facilities. [pause short] No thread is dedicated to the actual waiting. [pause short]
+
+Second, the difference between Task and Task of T. [pause short] They aren't unrelated concepts. [pause short] Task of T actually comes from Task. [pause short] It's the same idea, just with a result value added. [pause short] If a normal method returns void, [pause short] its async version returns Task. [pause short] If a normal method returns T, [pause short] its async version returns Task of T. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is wrapping an already asynchronous I O call in Task dot Run. [pause short] For example, you might see someone write Task dot Run and then call GetStringAsync inside it, [pause short] and then use dot Result. [pause short] This is pointless. [pause short] GetStringAsync is already non blocking. [pause short] Doing this just adds an unnecessary jump to a thread pool thread for no benefit. [pause short] The correct way is to just call the async method directly. [pause short]
+
+The second mistake is assuming a Task is finished the instant you get it back. [pause short] Some beginners treat a freshly returned Task as if the work's already done, [pause short] and they read the Result property without realizing the task might still be running. [pause short] This will block the thread until it finishes. [pause short] Remember, a Task often represents work still in progress. [pause short] The right way to wait for it without wasting a thread is to use await. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should return Task or Task of T for I O. [pause short] Any method that talks to the network, [pause short] the disk, [pause short] or a database asynchronously should return a Task. [pause short]
+
+Use Task dot Run for CPU bound work. [pause short] This is for when you have heavy calculations and you want them off the calling thread. [pause short]
+
+Don't use Task dot Run for methods that are already async. [pause short] It's already non blocking, [pause short] so wrapping it just adds overhead. [pause short]
+
+A good rule of thumb is to ask, is this waiting, or is it computing? [pause short] If it's waiting, [pause short] use natural async I O. [pause short] If it's computing, [pause short] use Task dot Run if you need it off the current thread. [pause short]
+
+[pause long] A mental model. [pause short]
+
+A Task is a claim ticket for work that isn't finished yet, [pause short] and it has no result. [pause short] A Task of T is a claim ticket for work that isn't finished yet, [pause short] but it will eventually hand you a value of type T. [pause short]
+
+Keep in mind that an I O bound Task usually uses no dedicated thread while it's in flight. [pause short] Task dot Run genuinely uses a thread pool thread for CPU bound work. [pause short] And remember that a Task can be running, [pause short] completed successfully, [pause short] faulted, [pause short] or canceled. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A Task or Task of T is a handle to work that might not be finished yet. [pause short] It's not the result itself. [pause short] Task of T adds a Result property once the work completes, [pause short] while a plain Task is the version with no return value. [pause short]
+
+Tasks move through states: [pause short] running, [pause short] completed successfully, [pause short] faulted, [pause short] or canceled. [pause short]
+
+Not every Task means a new thread. [pause short] I O bound async methods typically use no dedicated thread while they're waiting. [pause short] Task dot Run genuinely sends work to the thread pool for CPU bound work. [pause short]
+
+Finally, only use Task dot Run for real, sustained computation. [pause short] Never use it to wrap something that's already asynchronous. [pause short]
+
+That's the end of this lesson on Tasks. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

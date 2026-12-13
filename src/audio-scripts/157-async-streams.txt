@@ -1,0 +1,111 @@
+Async streams. [pause short] By the end of this lesson, you'll know how to handle a sequence of values that arrive one at a time, [pause short] and why this is so much better than waiting for a whole list to load. [pause short]
+
+So far, you've learned how to asynchronously get a single result. [pause short] Maybe it's a customer record, a price, or a combined set of data. [pause short] In all those cases, you've used a Task to produce one value. [pause short] But what happens when you're producing a whole sequence of values, [pause short] and each one becomes available only after an asynchronous wait? [pause short] Think of a search that fetches results from an A P I one page at a time, [pause short] or a giant log file being read one line at a time. [pause short]
+
+You've already met I enumerable of T earlier in this course. [pause short] That's the contract that lets you use a for each loop to go through a sequence one item at a time using a method called Move Next. [pause short] In this lesson, you'll see why that doesn't work when getting the next item requires a wait, [pause short] and you'll meet its async partner, [pause short] I async enumerable of T. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] An async stream is a sequence of values that arrive one by one, [pause short] where getting the next value might require waiting. [pause short] You might be waiting for a network response, [pause short] for data to be read from a disk, [pause short] or for another page of results to come back. [pause short] I async enumerable of T is the C sharp type for exactly that. [pause short] It's a sequence of T, [pause short] where asking for the next item is itself an asynchronous operation. [pause short]
+
+Now for the technical definition. [pause short] Let's remember the contract for I enumerable of T. [pause short] It's an interface with a method called Get Enumerator. [pause short] That returns an I enumerator of T, [pause short] which has a Current property to get the item, [pause short] and a Move Next method. [pause short] That Move Next method is synchronous, [pause short] meaning it returns true or false immediately. [pause short]
+
+I async enumerable of T looks almost exactly the same, [pause short] but with one crucial change. [pause short] It has a method called Get Async Enumerator, [pause short] which can take a Cancellation Token. [pause short] This returns an I async enumerator of T, [pause short] which still has a Current property, [pause short] but the Move Next method is now called Move Next Async. [pause short] Most importantly, Move Next Async returns a Value Task of bool. [pause short]
+
+The whole idea is in that one line. [pause short] Move Next became Move Next Async. [pause short] Moving to the next item isn't guaranteed to be instant anymore. [pause short] It's an operation you await, [pause short] just like any other async call you've learned. [pause short]
+
+It's the same shape as the regular version. [pause short] I async enumerable of T isn't some weird new addition to the language. [pause short] It's the same walk through items one at a time contract you already know, [pause short] just with an awaitable step. [pause short] Everything you know about enumeration carries over. [pause short]
+
+You might have noticed it returns a Value Task of bool instead of a Task of bool. [pause short] That's a performance version of a Task. [pause short] We'll cover the details of that in a more advanced lesson later, [pause short] so for now, just treat it exactly like an awaitable Task of bool. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Imagine you're building a method that streams pages of search results from an A P I. [pause short] You have two existing tools, [pause short] but neither is the right shape for this job. [pause short]
+
+First, there's I enumerable of T. [pause short] This is synchronous only. [pause short] The Move Next method must return immediately, [pause short] so there's no way to await a network call inside it. [pause short] You'd have to block the thread to fetch the next page, [pause short] which is exactly what we're trying to avoid in this whole module. [pause short]
+
+Then there's Task of List of T. [pause short] This is an all or nothing approach. [pause short] It forces you to wait for every single page to be fetched before you can return anything at all. [pause short] The person calling your method can't start processing the first result the moment it arrives. [pause short] Everything has to be buffered in memory until the very end. [pause short]
+
+What we really need is a sequence type where producing each item can involve a wait, [pause short] but the caller can still process items as they arrive. [pause short] They should be able to start work on the first item without waiting for the last one, [pause short] and without ever blocking a thread. [pause short]
+
+That's where I async enumerable of T and await for each come in. [pause short] I async enumerable of T fills that gap. [pause short] On the consuming side, C sharp gives you the await for each keyword. [pause short] This loops over an async stream just like a regular for each loop, [pause short] except each step to the next item is awaited. [pause short] This frees up the thread while it waits, [pause short] then resumes with the next item once it's ready. [pause short]
+
+For example, you might use await for each to loop through a method called Search Products Stream Async. [pause short] Inside the loop, you could use Console dot Write Line to print the name of each result as soon as it arrives. [pause short]
+
+We'll learn how to actually write the producing side of this in the next lesson, [pause short] using the async keyword and yield return. [pause short] For now, just focus on the concept and the problem it solves. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the right tool for different problems. [pause short] For one value computed synchronously, [pause short] just return T. [pause short] For one value available only after waiting, [pause short] use a Task of T and await it once. [pause short] For many values available synchronously up front, [pause short] use an I enumerable of T with a for each loop. [pause short] And for many values where each one is available only after waiting, [pause short] use an I async enumerable of T with an await for each loop. [pause short]
+
+It's a clean progression. [pause short] Moving from one value to many values is the same jump as going from T to I enumerable of T. [pause short] Moving from synchronous to asynchronous is the same jump as going from a plain value to a Task. [pause short] I async enumerable of T is what you get when you make both jumps at once. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at what await for each actually does. [pause short] You write a loop that says await for each item in stream, [pause short] and then you process that item. [pause short]
+
+The compiler translates that into something like this. [pause short] First, it uses await using to get the async enumerator from the stream. [pause short] Then, it uses a while loop that awaits the Move Next Async method. [pause short] As long as that returns true, [pause short] it grabs the current item from the enumerator and processes it. [pause short]
+
+Each call to Move Next Async is a real suspension point. [pause short] It's just like any other await you've used. [pause short] The thread is freed while the next item is being produced, [pause short] whether that's waiting on a network call or reading from a disk. [pause short] Execution resumes once that item is ready. [pause short]
+
+The await using part ensures that the enumerator's async cleanup, [pause short] called Dispose Async, [pause short] happens properly and asynchronously when the loop ends. [pause short] This is how it releases connections or closes files, [pause short] just like a regular using block does for synchronous cleanup. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's compare fetching three pages of results. [pause short] First, the old way using Task of List of T. [pause short] The caller has to wait for all three pages before they see anything. [pause short] Every page is buffered in memory at once. [pause short] Even if the caller only needed the first result, all three pages were fetched anyway. [pause short]
+
+Now, the new way using I async enumerable of T. [pause short] The caller sees the items from page one the moment they arrive. [pause short] Only the current item needs to be in memory. [pause short] And if the caller wants to stop early, they can just use a break statement, [pause short] and the remaining pages are never even fetched. [pause short]
+
+Here's how that looks in code. [pause short] You might have a method called Print First Matching Result Async. [pause short] Inside, you use await for each to loop through Search Products Stream Async. [pause short] If you find a result that is in stock, [pause short] you print its name and then call break. [pause short] Because you broke out of the loop, [pause short] any pages that hadn't been fetched yet never get fetched. [pause short] You can't do that cleanly if the method just hands back one big, fully loaded list. [pause short]
+
+[pause long] A real world example. [pause short]
+
+Imagine a background worker processing rows from a large database export. [pause short] You want to do this without loading the whole export into memory. [pause short]
+
+You'd have a method called Process Order Export Async. [pause short] It takes an I async enumerable of Order Record and a Cancellation Token. [pause short] Inside, you use await for each to loop through the export stream, [pause short] using the With Cancellation method to pass in your token. [pause short] For each order, you await a method to enqueue it into a shipping queue. [pause short] You keep track of the count, [pause short] and every thousand orders, you log a message saying how many have been processed so far. [pause short] Finally, you log the total count when it's all done. [pause short]
+
+Whether that export has a hundred orders or ten million, [pause short] the memory used by this method stays roughly the same. [pause short] Only the current order record needs to be in memory at any one time. [pause short] This is the same benefit I enumerable of T gives you for synchronous sequences, [pause short] but now it works even when producing each record requires waiting. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of it like a buffet versus a multi course meal. [pause short] Task of List of T is like a buffet. [pause short] The kitchen won't let you in until every single dish is ready and laid out. [pause short] You get everything at once, [pause short] but you have to wait for the slowest dish before you can eat anything, [pause short] even the stuff that was ready twenty minutes ago. [pause short]
+
+I async enumerable of T is like a proper multi course meal. [pause short] The kitchen brings out each course the moment it's ready. [pause short] You start eating the appetizer while the main course is still being prepared. [pause short] If you're full after the second course, [pause short] the kitchen doesn't bother finishing the third. [pause short] Nothing is wasted. [pause short] That's the benefit of processing items as they arrive and stopping early if you want. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+At a high level, I async enumerable of T combines two things you've already seen. [pause short] First, the iterator machinery behind yield return, [pause short] which lets a method pause and resume to produce one item at a time. [pause short] Second, the async state machine behind async and await, [pause short] which lets a method pause and resume around a wait to free up the thread. [pause short]
+
+A method written as async I async enumerable of T gets both. [pause short] It can pause to yield return a value and pause to await something, [pause short] in any combination. [pause short] The compiler generates a single state machine that can handle both kinds of pauses. [pause short] We'll cover how to write these methods in the next lesson. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think I async enumerable of T means everything is loaded in the background while they do other stuff. [pause short] That's not automatically true. [pause short] An async stream doesn't pre fetch everything. [pause short] Each item is typically produced only when Move Next Async is called for it. [pause short] This is what allows you to stop early and skip the rest of the work. [pause short]
+
+Second, this isn't the same thing as Task dot When All or Task dot When Any. [pause short] Those are for coordinating several separate tasks that were all started at once. [pause short] Async streams are about a single ongoing sequence of values produced over time. [pause short] It's a fundamentally different problem, [pause short] even though both are part of asynchronous programming. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is reaching for Task of List of T out of habit when the sequence could be huge. [pause short] If you buffer a giant export or a live feed into one list before returning it, [pause short] you'll use a lot of memory, [pause short] and the caller will be stuck waiting for everything before they see a single result. [pause short] If the caller can process items one by one, [pause short] and producing them involves waiting, [pause short] I async enumerable of T is almost always the better fit. [pause short]
+
+The second mistake is using a plain for each loop on an I async enumerable of T. [pause short] This won't even compile. [pause short] A plain for each expects a synchronous I enumerable of T, [pause short] but an I async enumerable of T only offers Move Next Async. [pause short] You must use await for each, [pause short] and you must make sure the method you're in is marked as async, [pause short] because await for each awaits internally. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use it for paginated A P I results, [pause short] streaming pages as they're fetched instead of loading them all first. [pause short] Use it for large files that you read incrementally, [pause short] processing them line by line without holding the whole file in memory. [pause short] It's also great for consumers that might stop early, [pause short] because it avoids wasted work. [pause short]
+
+However, don't use it for a small, fixed list that's already available. [pause short] If everything's ready synchronously and the list is small, [pause short] a plain List of T is much simpler. [pause short]
+
+[pause long] A mental model. [pause short]
+
+I enumerable of T means many values, each one ready instantly. [pause short] Task of T means one value, not ready yet, so await it. [pause short] I async enumerable of T means many values, and getting each next one might mean waiting. [pause short]
+
+Remember three things. [pause short] It's the same contract as I enumerable of T, [pause short] but Move Next became the awaitable Move Next Async. [pause short] You consume it with await for each, [pause short] never a plain for each. [pause short] And items are produced on demand, [pause short] so stopping early skips the rest of the work. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+An async stream is a sequence of values where producing the next one may require an asynchronous wait. [pause short] I async enumerable of T is the async version of I enumerable of T. [pause short] It uses the same walk through items one at a time contract, [pause short] but Move Next becomes the awaitable Move Next Async. [pause short]
+
+You consume it with await for each, [pause short] which awaits each step to the next item and frees the thread while it waits. [pause short] This solves a real gap. [pause short] Synchronous I enumerable of T can't await inside its loop, [pause short] and a single Task of List of T forces you to wait for everything. [pause short] Because items are produced on demand, [pause short] a consumer that stops early never pays for the work they didn't need. [pause short]
+
+That's the end of this lesson on async streams. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

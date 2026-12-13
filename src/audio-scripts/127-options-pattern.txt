@@ -1,0 +1,107 @@
+The Options Pattern. [pause short] By the end of this lesson, you'll know how to turn messy configuration strings into clean, typed objects that are easy to use and test. [pause short]
+
+In dot net, you'll often use a tool called I Configuration to read settings from files or environment variables. [pause short] It works, but it has some problems. [pause short] You have to use exact text strings for keys, you have to turn text into numbers yourself, and your code ends up depending on every single setting in the app. [pause short]
+
+The Options Pattern is the professional way to fix this. [pause short] Instead of your code reaching into a big bag of settings, it asks for exactly what it needs, like an A P I settings object. [pause short] It's strongly typed, it can check itself for errors, and it's handed to your code through dependency injection. [pause short]
+
+[pause long] What is it? [pause short]
+
+At its heart, the Options Pattern is a way to group related settings into a simple C sharp class. [pause short] You set it up once when the app starts, and then any part of your program can ask for that class in its constructor. [pause short]
+
+Technically, dot net gives you three different ways to wrap your settings, depending on how often they change. [pause short]
+
+The first is I Options of T. [pause short] This reads your settings once when the app starts and keeps them forever. [pause short] It's a singleton, meaning one copy lives for the life of the app. [pause short] You access your data using the dot Value property. [pause short]
+
+The second is I Options Snapshot of T. [pause short] This re-reads the settings once for every new scope, such as a single web request. [pause short] It's useful if you want settings to update while the app is running, but stay the same for the duration of one task. [pause short] You also use dot Value to read it. [pause short]
+
+The third is I Options Monitor of T. [pause short] This is a live feed. [pause short] It always gives you the very latest values, even if the settings file changed a second ago. [pause short] It can even tell you the moment a change happens. [pause short] You access it using dot Current Value. [pause short]
+
+So, how do you pick? [pause short] For a web app where settings might change, use Snapshot. [pause short] For a background service that runs forever, use Monitor. [pause short] And if your settings never change, plain I Options is the simplest choice. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see the benefit, think about the old way. [pause short] Imagine a weather client that needs a base U R L and a retry count. [pause short] Without the Options Pattern, you'd inject I Configuration and look up keys like Weather Api colon Base U R L. [pause short]
+
+This causes four big headaches. [pause short] First, if you make a typo in that text string, the app won't complain until it crashes at runtime. [pause short] Second, you have to manually turn text into numbers over and over. [pause short] Third, it's hard to test because you have to build a whole configuration system just to test one small class. [pause short] And fourth, your class now has access to every setting in the whole app, which is more than it needs to know. [pause short]
+
+The Options Pattern solves all of this. [pause short] You bind your settings to a plain object once. [pause short] Your classes only see the settings they care about, you get real properties to work with, and testing becomes as easy as passing in a simple object. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Here's how it looks from start to finish. [pause short] First, you have your source, like a jason file. [pause short] Second, you bind that data to a simple C sharp class. [pause short] Third, dot net automatically wraps that class in one of the I Options interfaces. [pause short] Finally, you inject that wrapper into your class constructor, and you're ready to go. [pause short]
+
+[pause long] How it works. [pause short]
+
+Setting this up takes three steps. [pause short]
+
+Step one is to define a plain settings class. [pause short] For our weather example, we'd create a class called Weather Api Settings with two properties: a string for the Base U R L and an int for the Retry Count. [pause short] It just needs a basic constructor and properties that can be set. [pause short]
+
+Step two is to connect that class to a section of your configuration. [pause short] In your startup code, you call builder dot Services dot Configure, and tell it which section of your settings file to use. [pause short] This one line handles all the binding and sets up the wrappers for you. [pause short]
+
+Step three is to use it. [pause short] In your weather client, you ask for I Options of Weather Api Settings in the constructor. [pause short] Then you just read the values from the dot Value property. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Imagine a jason file with a Weather Api section. [pause short] It has a U R L and a retry count of three. [pause short] On the page, you'll see a class that matches those names perfectly. [pause short] In the app startup, we tell dot net to connect that class to that section. [pause short]
+
+When the weather client runs, it receives the options wrapper. [pause short] It calls options dot Value to get the settings object. [pause short] Because we used the plain I Options version, those values are cached and won't change as long as that instance of the client exists. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real app, you might have a background worker that monitors prices. [pause short] This worker needs to react instantly if an engineer updates the retry count in a settings file. [pause short] This is a perfect job for I Options Monitor. [pause short]
+
+We can also add validation. [pause short] By adding labels like Required or Range to our settings class, we can make sure the data is sensible. [pause short] In the startup code, we use a slightly different setup. [pause short] We call Add Options, then Bind, then Validate Data Annotations. [pause short]
+
+Crucially, we also call Validate On Start. [pause short] This means if someone puts a bad value in the settings file, the app will refuse to start at all. [pause short] It's much better to fail loudly at startup than to crash hours later in the middle of a job. [pause short]
+
+Inside the worker, we use the On Change method. [pause short] This lets the worker log a message the moment the settings are updated. [pause short] Whenever the worker loops, it checks the Current Value property to make sure it's using the very latest information. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between a photo and a live camera feed. [pause short]
+
+I Options is like a printed photograph taken the moment the app started. [pause short] It's clear and simple, but it's frozen in time. [pause short]
+
+I Options Snapshot is like taking a fresh photo every time a guest walks into a building. [pause short] It's recent, but it stays the same for as long as that guest is there. [pause short]
+
+I Options Monitor is a live camera feed. [pause short] You can look at it any time to see exactly what's happening right now, and you can even set an alarm to ring the moment something moves. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Why do these three have different lifetimes? [pause short]
+
+I Options is a singleton because it never changes, so it's safe to share one copy everywhere for the whole life of the app. [pause short]
+
+I Options Snapshot is scoped. [pause short] It re-reads the config at the start of every request. [pause short] Because of this, you must never inject it into a singleton class. [pause short] If you do, it will get stuck there and never update, which is a common mistake. [pause short]
+
+I Options Monitor is also a singleton, but it's smart. [pause short] It stays alive for the whole app, but it listens for file changes in the background and updates its internal data whenever the file is saved. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One thing that trips people up is thinking that I Options Snapshot is always live. [pause short] It isn't. [pause short] It's only as fresh as the start of the current request. [pause short] If a file changes while a request is halfway through, the snapshot won't see it until the next request starts. [pause short] Only the Monitor version is truly live at every moment. [pause short]
+
+Also, remember that the Options Pattern doesn't replace I Configuration. [pause short] It's built on top of it. [pause short] You might still use I Configuration directly for one-off lookups, but for anything more complex, Options is the way to go. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is injecting I Options Snapshot into a singleton. [pause short] This is called a captive dependency. [pause short] Because the singleton lives forever, the snapshot gets trapped inside it and will never refresh. [pause short] If you're in a singleton or a background service, always use I Options Monitor instead. [pause short]
+
+The second mistake is forgetting to use Validate On Start. [pause short] Without it, your app might start up fine with bad settings and only fail much later when someone actually tries to use them. [pause short] Catching errors at startup is always safer. [pause short]
+
+The third mistake is using I Options Monitor for everything just in case. [pause short] This adds extra work for the computer and makes your code more complex. [pause short] If your settings don't need to change while the app is running, stick with the plain I Options version. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use the Options Pattern for any group of related settings in your app. [pause short] It's the standard way to do things in modern dot net. [pause short] Start with plain I Options, and only move to Snapshot or Monitor if you specifically need the settings to refresh. [pause short] If you only have one single value to read in one place, using I Configuration directly is perfectly fine. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+I Options is a photo taken once. [pause short] I Options Snapshot is a fresh photo for every visit. [pause short] I Options Monitor is a live camera feed with alerts. [pause short] Bind your settings once, use them anywhere as typed objects, and always validate at startup. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The Options Pattern turns raw text settings into safe C sharp objects. [pause short] It gives you three flavors: plain Options for fixed settings, Snapshot for settings that refresh per request, and Monitor for live updates. [pause short]
+
+By using Configure or Add Options in your startup code, you bind your jason files to your classes and set up validation. [pause short] This makes your code cleaner, prevents typos from crashing your app, and makes testing much easier. [pause short] Just be careful with lifetimes: never put a scoped Snapshot into a singleton. [pause short]
+
+That's the end of this lesson on the Options Pattern. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,65 @@
+Background processing service. [pause short] You'll learn how to build a system that handles heavy work in the background, [pause short] so your users aren't left waiting for a response. [pause short]
+
+Not every job belongs inside an H T T P request. [pause short] Usually, a client asks for something, [pause short] the server does the work, [pause short] and the server replies. [pause short] But that model breaks down the moment the work takes longer than a client should reasonably wait. [pause short] Think of things like sending a batch of emails, [pause short] generating a big report, [pause short] resizing an uploaded image, [pause short] or charging a payment and updating inventory. [pause short] Making the caller sit there for ten seconds while all of that happens is a bad experience, [pause short] and it ties up a request thread for no good reason. [pause short]
+
+The fix is to accept the request instantly, [pause short] hand the actual work to something that runs independently, [pause short] and let that something process a queue of work at its own pace. [pause short] That something is a background service. [pause short] It's a piece of code the dot net generic host starts when the application starts, [pause short] runs for the application's entire lifetime, [pause short] and stops cleanly when the application shuts down. [pause short] In this project, [pause short] we'll build an order processing pipeline. [pause short] An A P I endpoint will put orders in a queue instantly, [pause short] and a background worker will process that queue asynchronously, [pause short] with proper cancellation and logging the whole way through. [pause short]
+
+[pause long] Project brief. [pause short]
+
+Our goal is to build a small order processing pipeline. [pause short] An A P I will accept orders instantly, [pause short] and a background worker will process them off the request thread. [pause short]
+
+Here are the requirements. [pause short] First, a post request to slash orders should accept an order and return immediately with a two oh two Accepted status, [pause short] without waiting for the processing to finish. [pause short] Second, we need a thread safe, async friendly queue that both the A P I and the worker share through dependency injection. [pause short] Third, we need a long running background service that continuously takes orders from the queue and processes them one at a time. [pause short] Fourth, if one order fails, [pause short] it must never crash the worker or stop other orders from being processed. [pause short] Fifth, when the app shuts down, [pause short] the worker must stop cleanly by honoring cancellation instead of being killed mid operation. [pause short] And finally, every stage, [pause short] from enqueued to completed or failed, [pause short] must be logged using I Logger, [pause short] not Console dot Write Line. [pause short]
+
+[pause long] Designing the system. [pause short]
+
+Let's talk about I Hosted Service and Background Service. [pause short] Every A S P dot net Core app, [pause short] and every console app started with Host dot Create Application Builder, [pause short] runs on the generic host. [pause short] This is the same infrastructure that handles your dependency injection, [pause short] configuration, and logging. [pause short] The host also knows how to run hosted services. [pause short] These are classes that start when the host starts and shut down when the host stops. [pause short] The raw interface for this is I Hosted Service, [pause short] which has just two methods, [pause short] Start Async and Stop Async. [pause short]
+
+Writing an I Hosted Service directly is a bit unpleasant if you just want to loop forever and do work, [pause short] because you'd have to manage the background task and cancellation yourself. [pause short] That's why we have Background Service. [pause short] This is an abstract base class that does the plumbing for you. [pause short] You just implement one method called Execute Async, [pause short] which takes a Cancellation Token. [pause short] You write your loop inside that method, [pause short] and the base class handles starting it as a background task and requesting cancellation when the host shuts down. [pause short]
+
+To compare the two, [pause short] I Hosted Service is the raw interface where you manage your own task and loop, [pause short] giving you full control but making it easy to get shutdown wrong. [pause short] Background Service is the convenience base class. [pause short] It implements I Hosted Service for you, [pause short] lets you override Execute Async, [pause short] and provides a stopping token that fires automatically on shutdown. [pause short]
+
+Now let's look at the queue. [pause short] The A P I endpoint is the producer, [pause short] and the background worker is the consumer. [pause short] They run independently, [pause short] so they need a shared, thread safe hand off point. [pause short] Instead of a plain queue with a lock, [pause short] dot net provides a purpose built type called Channel of T. [pause short] This is an async native producer consumer queue. [pause short] A producer calls writer dot Write Async, [pause short] and a consumer calls reader dot Read Async, [pause short] or uses reader dot Read All Async with an await foreach loop. [pause short] The consumer just waits asynchronously whenever the queue is empty, [pause short] instead of blocking a thread. [pause short]
+
+Here is how an order flows through the system. [pause short] First, a client posts an order to the slash orders endpoint. [pause short] Second, the endpoint puts the order in the queue and returns two oh two Accepted instantly. [pause short] Third, the background service, [pause short] which has been looping since the app started, [pause short] wakes up. [pause short] Fourth, the order is dequeued and processed independently of the H T T P request. [pause short] Finally, the result is logged, [pause short] and the loop moves to the next order. [pause short]
+
+[pause long] Building it step by step. [pause short]
+
+Step one is project setup. [pause short] You'll run dot net new web with the name Order Processing, [pause short] then C D into the folder. [pause short] You don't need extra packages, [pause short] because Background Service and Channel of T are already part of the shared framework. [pause short]
+
+Step two is the domain and the queue abstraction. [pause short] We'll create an Order record with a goo id, [pause short] customer email, [pause short] total, [pause short] and a timestamp. [pause short] Then, we'll define an interface called I Background Task Queue. [pause short] This interface has two methods, [pause short] Queue Order Async and Dequeue All Async. [pause short] By coding against an interface instead of a concrete channel, [pause short] we keep the A P I and the service decoupled. [pause short] This means we could swap the channel for a real message broker later without changing the rest of the code. [pause short]
+
+Step three is implementing the queue with Channel of T. [pause short] We'll create a class called Order Task Queue. [pause short] Inside, we use a bounded channel, [pause short] which has a fixed capacity, [pause short] in this case, one hundred orders. [pause short] We set the full mode to Bounded Channel Full Mode dot Wait. [pause short] This means if the queue is full, [pause short] the producer will asynchronously wait for room instead of dropping the order. [pause short] This is a form of backpressure, [pause short] which prevents a burst of traffic from eating all your memory. [pause short] The Dequeue All Async method calls reader dot Read All Async, [pause short] which returns an I Async Enumerable. [pause short] This is perfect for the await foreach loop we'll use in the worker. [pause short]
+
+Step four is the background service itself. [pause short] We'll create an Order Processing Service that inherits from Background Service. [pause short] It takes the queue and a logger in its constructor. [pause short] Inside Execute Async, [pause short] we use an await foreach loop to process orders from the queue. [pause short] We use two nested try catch blocks. [pause short] The inner one catches exceptions from processing a single order, [pause short] logs the error, [pause short] and lets the loop continue to the next order. [pause short] This ensures one bad order doesn't crash the whole worker. [pause short] The outer one catches Operation Canceled Exception. [pause short] This is the normal signal that the app is shutting down, [pause short] so we catch it quietly. [pause short] The actual work happens in a private method called Process Order Async, [pause short] where we log the order details and use Task dot Delay for two seconds to simulate real work. [pause short]
+
+Step five is registering everything. [pause short] We register the queue as a singleton. [pause short] This is important because the A P I and the worker must share the exact same channel instance. [pause short] Then we use Add Hosted Service to register the Order Processing Service. [pause short] This tells the generic host to start the service when the app starts and stop it when it ends. [pause short]
+
+Step six is the producer endpoint. [pause short] We map a post request to slash orders. [pause short] The endpoint creates a new Order with a new goo id and the current time. [pause short] It then calls Queue Order Async and returns Results dot Accepted. [pause short] This returns the two oh two Accepted status, [pause short] which is the honest way to say, [pause short] I've received your request and queued it, [pause short] but I haven't finished the work yet. [pause short] We also inject a Cancellation Token from the H T T P request, [pause short] so if the client disconnects, [pause short] the write to the queue is cancelled. [pause short]
+
+Now, let's look at graceful shutdown. [pause short] When the host begins shutting down, [pause short] it signals the stopping token. [pause short] This cancels the read operation in the queue, [pause short] which throws an Operation Canceled Exception. [pause short] The outer catch block in our service absorbs this, [pause short] and the loop ends cleanly. [pause short] The host then waits for the service to return, [pause short] usually up to five seconds, [pause short] allowing any in flight order to finish before the app fully stops. [pause short]
+
+[pause long] Complete solution. [pause short]
+
+In the complete solution, [pause short] everything is wired together. [pause short] The builder adds the singleton queue and the hosted service. [pause short] The post endpoint handles the incoming requests. [pause short] And the Order Processing Service runs in the background. [pause short] If you run this and post a few orders quickly, [pause short] you'll see each request return instantly with a two oh two Accepted. [pause short] Meanwhile, [pause short] the console log will show the background service picking up each order and finishing it every two seconds. [pause short] The request and the processing are now on two separate timelines. [pause short]
+
+[pause long] Try it yourself. [pause short]
+
+Now's your turn to try it out. [pause short] I've included some extension challenges on the page to help you push this further. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+First, Background Service is a convenient way to run code in the background. [pause short] Just override Execute Async, [pause short] and the generic host handles the start and stop signals. [pause short]
+
+Second, Channel of T is the modern way to move work between a producer and a consumer. [pause short] It's async native, [pause short] so consumers wait without blocking threads. [pause short]
+
+Third, using a bounded channel with a wait mode gives you backpressure, [pause short] so your queue doesn't grow forever and crash your app. [pause short]
+
+Fourth, remember to register your shared queue as a singleton and your worker with Add Hosted Service. [pause short]
+
+Fifth, use a try catch inside your loop to isolate failures for individual items, [pause short] and treat the Operation Canceled Exception as a normal signal to stop. [pause short]
+
+And finally, use the two oh two Accepted status code when you've queued work but haven't finished it. [pause short] This keeps your A P I honest. [pause short]
+
+You've built a real background worker using the generic host. [pause short] This is the same pattern used for email queues and job processors in production systems everywhere. [pause short]
+
+That's the end of this lesson on background processing services. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

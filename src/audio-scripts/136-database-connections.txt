@@ -1,0 +1,71 @@
+Database connections. [pause short] Opening a new connection for every query feels wasteful, but you'll soon see why the pool underneath makes it the best way to work. [pause short]
+
+Almost every developer has this worry the first time they see A D O dot net code. [pause short] You'll see a method that creates a brand new sequel Connection every single time it runs, and you'll think, isn't that slow? [pause short] Shouldn't I keep one connection open and reuse it? [pause short] It's a natural instinct, but it's actually the wrong one. [pause short] In dot net, creating a new connection object for each task is the recommended pattern. [pause short] That's because of a feature called connection pooling that works quietly in the background. [pause short] In this lesson, we'll learn what a connection represents, how connection strings work, and why pooling makes this approach both safe and fast. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a simple explanation. [pause short] A database connection is an object in your code that represents an active line of communication with a database. [pause short] For sequel Server, we use a class called sequel Connection. [pause short] You tell it where the database lives using a connection string, and then you call the Open method before you can run any commands. [pause short]
+
+Now for a more technical definition. [pause short] sequel Connection comes from a base class called D B Connection. [pause short] It manages the network session, usually over T C P, to your database server. [pause short] It tracks the state of the connection, whether it's closed, open, connecting, or broken. [pause short] It's the object that every D B Command uses to do its work. [pause short]
+
+A connection string is built from several parts. [pause short] The Server part is the hostname or address of the database. [pause short] The Database part tells it which specific database on that server to use. [pause short] Trusted Connection, when set to true, uses your current Windows identity for security. [pause short] If you aren't using that, you'll use a User I D and a Password instead. [pause short] Trust Server Certificate is often used in local development to skip certain security checks, but you'll never use it in production. [pause short] Finally, Encrypt determines if the traffic to the server is scrambled, which is usually true in modern systems. [pause short]
+
+A typical connection string for local work might look like server equals localhost, database equals Shop D B, and trusted connection equals true. [pause short] You should never hard code real passwords in your source code. [pause short] In real apps, these strings live in configuration files like app settings dot jason or environment variables. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Here's the problem. [pause short] Opening a real network connection is expensive. [pause short] Setting up a T C P connection and authenticating can take tens of milliseconds. [pause short] If your app opened a brand new physical connection for every single web request, it would be very slow. [pause short] But the alternative, which is sharing one single connection for the whole app, is also broken. [pause short] Connections aren't safe to use from multiple threads at once, so a shared connection becomes a bottleneck and causes strange bugs. [pause short]
+
+The solution is connection pooling. [pause short] A pool of connections sits invisibly beneath the sequel Connection object. [pause short] When you call Open, the system doesn't necessarily start a new network handshake. [pause short] It first checks if an idle physical connection is already sitting in the pool. [pause short] If it finds one, it hands it to you instantly. [pause short] When you call Dispose, that physical connection isn't torn down. [pause short] It just goes back to the pool, ready for the next person. [pause short]
+
+You might assume that new sequel Connection always does a slow network handshake and that Dispose always destroys it. [pause short] But what actually happens is that sequel Connection is just a lightweight wrapper. [pause short] Open usually grabs a connection from the pool, and Dispose returns it. [pause short] So, creating and disposing a connection per unit of work is cheap and it's the correct way to do it. [pause short]
+
+[pause long] Big Picture [pause short]
+
+Let's look at the sequel Connection object versus the physical connection it borrows. [pause short] Your code starts by calling new sequel Connection. [pause short] This is just a lightweight dot net object, and no network activity has happened yet. [pause short] Then you call Open. [pause short] The provider checks the pool for that exact connection string. [pause short] If the pool has an idle connection, it hands it over fast with no handshake. [pause short] If the pool is empty, it opens a brand new physical connection, which has a one time cost. [pause short] Finally, you call Dispose. [pause short] The physical connection isn't torn down. [pause short] It's returned to the pool, where it sits idle, ready for the next Open call. [pause short]
+
+[pause long] How it works [pause short]
+
+Let's follow the lifecycle step by step. [pause short] Step one is to construct the object using your connection string. [pause short] Step two is to call Open or Open Async, which is when the pool is consulted. [pause short] Step three is to use the connection to run your D B Commands. [pause short] Step four is to dispose the connection. [pause short]
+
+You should always use a using statement for this. [pause short] sequel Connection uses a system called I Disposable. [pause short] Wrapping it in a using statement guarantees the connection is returned to the pool even if an error happens while it's open. [pause short]
+
+[pause long] Simple Example [pause short]
+
+On the page, there's a method called Get Product Count Async. [pause short] It follows the recommended pattern by creating a fresh connection for one unit of work. [pause short] It uses an await using statement for a new sequel Connection. [pause short] It then opens the connection, creates a command to count the products, and returns the result. [pause short] When the method ends, the connection is automatically disposed and returned to the pool. [pause short] Even if you call this method a thousand times, it's very efficient because the Open and Dispose calls are cheap. [pause short]
+
+You can also tune the pool in your connection string, though you'll rarely need to. [pause short] You can set a Max Pool Size, which defaults to one hundred, to limit how many connections stay open. [pause short] You can also set a Min Pool Size, which defaults to zero, to keep some connections warm and ready even when they're idle. [pause short]
+
+[pause long] Real-World Example [pause short]
+
+Picture a web A P I for a store handling hundreds of checkouts every second. [pause short] Every request independently opens and disposes its own connection. [pause short] Under heavy load, the pool grows to handle the traffic, and connections are handed between requests as they finish. [pause short] This is the same model that E F Core uses. [pause short] It's why a database context is designed to be short lived. [pause short]
+
+[pause long] An analogy [pause short]
+
+Think of a taxi rank, not a personal car. [pause short] Owning a car is like a permanent, shared connection. [pause short] You have to park it and maintain it, and only one person can drive it. [pause short] Using a taxi rank is like connection pooling. [pause short] You don't own the taxi. [pause short] You just check one out for your trip, and the moment you're done, it goes back to the rank for the next passenger. [pause short] The engine is still running and it's ready instantly. [pause short] That's what Open and Dispose are doing. [pause short] They're borrowing and returning, not building and destroying. [pause short]
+
+[pause long] Under the hood [pause short]
+
+Here's how the pool manages things. [pause short] First, pools are keyed by the exact connection string. [pause short] If you change even one character, you'll get a separate pool. [pause short] Second, the system resets the connection state before handing it back to you. [pause short] This ensures that no settings from a previous user leak into your code. [pause short] Third, connections that sit unused for too long or go bad are eventually removed from the pool automatically. [pause short]
+
+[pause long] Common confusion [pause short]
+
+A common mix up is thinking that Dispose closes the network line. [pause short] In most cases, it doesn't. [pause short] It just returns it to the pool. [pause short] Another confusion is thinking it's more efficient to keep one connection open for the whole app. [pause short] It's actually worse, because it stops you from doing multiple things at once. [pause short] Pooling already gives you the performance you want without those problems. [pause short]
+
+[pause long] Common mistakes [pause short]
+
+The first mistake is forgetting to dispose. [pause short] If you don't use a using statement, the connection might never return to the pool. [pause short] Eventually, the pool runs out and your app will crash with a timeout error. [pause short] The second mistake is storing one connection as a singleton. [pause short] This breaks when multiple people use your app at the same time. [pause short] The third mistake is opening the connection too early. [pause short] Don't open it at the start of a long method if you don't need it until the end. [pause short] Open it as late as possible and dispose it as soon as you're done. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+The rule of thumb is to create a new connection, open it, do your work, and dispose it every single time. [pause short] Don't try to be clever by holding it open longer. [pause short] The pool is already doing that job for you. [pause short]
+
+[pause long] A mental model [pause short]
+
+Think of a sequel Connection object as a claim ticket. [pause short] Opening it is like handing in the ticket to get a taxi. [pause short] Disposing it is like returning the taxi to the rank. [pause short] Remember to create, open, and dispose for every unit of work, and never share one connection across different tasks. [pause short]
+
+[pause long] Key takeaways [pause short]
+
+A connection string tells dot net where the database is and how to log in. [pause short] Connection pooling means that opening and disposing connections is very cheap because they're reused. [pause short] Always use a using statement so connections return to the pool promptly. [pause short] Never share a single connection instance across concurrent operations. [pause short] This pattern is the foundation for how both raw sequel and E F Core work in dot net. [pause short]
+
+That's the end of this lesson on database connections. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

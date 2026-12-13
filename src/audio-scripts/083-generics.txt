@@ -1,0 +1,141 @@
+Generics. [pause short] In this lesson, you'll learn how to write one piece of code that works safely with any type, [pause short] without giving up type safety, [pause short] and without paying for it with extra conversions or unexpected crashes. [pause short]
+
+You've actually been using generics throughout this entire course, [pause short] even if you haven't called them by that name yet. [pause short] Every time you wrote a List of Product, [pause short] a Dictionary of string and decimal, [pause short] or a Nullable of int, which you usually write as nullable int, [pause short] that T inside angle brackets was generics at work. [pause short] A List of Product is a list that only holds products, [pause short] and a List of string is a list that only holds strings. [pause short] It's the exact same list machinery underneath, [pause short] specialized for a different type each time you use it. [pause short]
+
+Up to now, you've only been a consumer of generics, [pause short] picking the type that goes inside someone else's angle brackets. [pause short] This lesson flips that around. [pause short] You're about to learn how a generic type like List of T is built, [pause short] so you can write your own generic types and methods from scratch. [pause short] You'll see the exact problem generics solve, [pause short] how to avoid duplicating code without treating everything as a generic object, [pause short] and how it looks before and after. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A generic type or method is written once, [pause short] but works with many different types that are chosen later by whoever uses it. [pause short] Instead of writing a separate IntBox, StringBox, and ProductBox that all do the exact same thing, [pause short] you write a single Box of T. [pause short] Here, T is a placeholder that gets filled in with a real type, [pause short] like int, string, or Product, [pause short] at the exact moment someone actually uses it. [pause short]
+
+Now for the technical definition. [pause short] Generics is a C sharp language feature that lets you parameterize a type or method with one or more type parameters. [pause short] These are placeholder names. [pause short] By convention, we use T for a single type, [pause short] or names like TKey, TValue, and TResult when there's more than one, to keep things clear. [pause short] The real type is supplied when the generic type or method is used, [pause short] either explicitly, like Box of int, [pause short] or figured out automatically by the compiler. [pause short] The compiler then enforces, while you build your app, [pause short] that only that specific type can flow through that usage. [pause short]
+
+Think of a generic type as a template, [pause short] not a finished type itself. [pause short] Box of T by itself isn't a usable type, [pause short] because T isn't filled in yet. [pause short] Box of int and Box of string are the real, concrete, usable types, [pause short] because each one has T filled in. [pause short] You write the code for Box of T exactly once. [pause short] The compiler and the runtime handle producing a specialized version for each T you actually use. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why generics exist, [pause short] look at how C sharp worked before version two, [pause short] when generics didn't exist yet. [pause short]
+
+Back then, if you wanted a single container that could hold any kind of value, [pause short] you had only one choice. [pause short] You had to store everything as object, [pause short] because every type in C sharp ultimately inherits from object. [pause short]
+
+On the page, you'll see an older class called ObjectBox. [pause short] It has a private field of type object, [pause short] a Set method that takes an object, [pause short] and a Get method that returns an object. [pause short] You can create an ObjectBox and call Set with the number forty-two, [pause short] and that works fine. [pause short] Then you can call Set with the text hello, [pause short] and the compiler doesn't complain at all. [pause short] But when you want your value back, [pause short] you have to manually cast it. [pause short] You cast the result of Get back to an int, [pause short] or cast it to a string. [pause short] And the compiler can't stop you if you cast it to the wrong thing. [pause short]
+
+This approach of just using object has two serious problems. [pause short]
+
+First, there's no compile-time type safety. [pause short] Nothing stops you from putting an int inside the box, [pause short] and later trying to pull it out as a string. [pause short] The compiler has no idea what's really inside an object. [pause short] That mistake only shows up as an invalid cast exception while the app is running, [pause short] possibly in front of real users, [pause short] long after the code was written. [pause short]
+
+Second, there's a performance penalty called boxing and unboxing for value types. [pause short] Types like int, bool, DateTime, and other structs are value types. [pause short] They normally live directly on the stack or inline in memory. [pause short] The moment you store a value type as an object, [pause short] the runtime has to box it. [pause short] That means allocating memory on the heap and wrapping the value, [pause short] purely so it can be treated like a reference type. [pause short] Reading it back out requires unboxing, [pause short] which means copying the value back out of that heap allocation. [pause short] Every single box and unbox creates extra garbage and extra copying, [pause short] just to store a simple number. [pause short]
+
+The alternative back then was hand-writing separate classes, [pause short] like IntBox, StringBox, and ProductBox. [pause short] That solved the type safety and boxing issues, [pause short] but at a massive cost. [pause short] You had to duplicate the exact same logic over and over. [pause short] If you found a bug in one, [pause short] you had to remember to fix it in every single copy. [pause short]
+
+So what developers needed was a way to write the container logic once, [pause short] while still letting the compiler know exactly which type is inside for any specific usage. [pause short] That way, the compiler catches mistakes before the app ever runs, [pause short] and value types never need to be boxed. [pause short]
+
+The solution is generics. [pause short]
+
+On the page, you'll see Box of T. [pause short] It has a private field of type T, [pause short] a Set method that takes a T, [pause short] and a Get method that returns a T. [pause short] When you create a Box of int, [pause short] Set only accepts an int. [pause short] When you call Get, [pause short] you get an int back directly, with no cast needed. [pause short] When you create a Box of string, [pause short] Set only accepts a string. [pause short] If you try to pass the number forty-two into that text box, [pause short] you get a compile error immediately. [pause short] You catch the mistake right away in your editor. [pause short]
+
+Box of T is written once, [pause short] but every time you use it with a different type, [pause short] the compiler treats it as a specialized version. [pause short] You get complete safety, [pause short] no manual casts, [pause short] and zero boxing for value types. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two approaches side by side. [pause short]
+
+With the older ObjectBox, [pause short] passing the number forty-two boxes it onto the heap. [pause short] Calling Get returns an object, [pause short] which forces a manual cast. [pause short] If you cast to the wrong type, [pause short] the program crashes while running. [pause short]
+
+With the generic Box of int, [pause short] passing forty-two stores the int directly, with no boxing at all. [pause short] Calling Get returns an int directly, [pause short] so no cast is needed. [pause short] And if you try to pass the wrong type, [pause short] you get a compile error before you ever run the program. [pause short] Both containers hold an item, [pause short] but one catches mistakes on your screen, [pause short] while the other crashes on your users' machines. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how a type parameter turns into a concrete type, [pause short] step by step. [pause short]
+
+Step one is declaring a type parameter. [pause short] You write T in angle brackets right after the class name. [pause short] T is just a placeholder here, not a real type yet. [pause short] By convention, we name it T when there's a single, general-purpose type parameter. [pause short]
+
+Step two is using T anywhere a regular type would normally go. [pause short] Inside the class, you can use T as the type of a private field, [pause short] as a parameter type on a method like Set, [pause short] as a return type on a method like Get, [pause short] or even inside local variables. [pause short]
+
+Step three is supplying a type argument when you actually use the class. [pause short] You write Box of int, [pause short] or Box of string. [pause short] The type you place inside the angle brackets is called the type argument. [pause short] It fills in the T placeholder for that specific instance. [pause short]
+
+Step four is enforcement by the compiler. [pause short] Once you write Box of int, [pause short] every member that used T is now checked as if it were written specifically for int. [pause short] The Set method only accepts an int, [pause short] and Get returns an int without needing any cast. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a complete Box of T class. [pause short] It stores a private item of type T, [pause short] provides Set and Get methods, [pause short] and adds a helper property called HasValue, [pause short] which checks if the item is not null. [pause short]
+
+First, we use it with a value type. [pause short] We create an age box as a Box of int, [pause short] and call Set with twenty-nine. [pause short] When we call Get and print it, [pause short] it outputs twenty-nine. [pause short] It's already an int, [pause short] so there's no cast, [pause short] and no boxing happened behind the scenes. [pause short]
+
+Next, we use it with a reference type. [pause short] We create a name box as a Box of string, [pause short] call Set with the text Ana, [pause short] and print Get, which outputs Ana. [pause short]
+
+Finally, if someone tries to call Set on the age box with the text not a number, [pause short] the code won't even compile. [pause short] The compiler stops you immediately with an error saying it cannot convert a string to an int. [pause short] Both usages share the exact same source code, [pause short] neither call needs a cast, [pause short] and mistakes are caught before the code runs. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A very common real-world use for generics is creating a result wrapper. [pause short] This is a type that represents an operation that either succeeded with a value, [pause short] or failed with an error message. [pause short] It lets you avoid throwing exceptions for routine outcomes like user not found, [pause short] while keeping full type safety without resorting to object. [pause short]
+
+On the page, there's a class called Result of T. [pause short] It has three properties: [pause short] a boolean called IsSuccess, [pause short] a value of type T called Value, [pause short] and a string called Error. [pause short] It has a private constructor to set those fields, [pause short] and two static helper methods. [pause short] The Success method takes a value of type T and returns a successful result. [pause short] The Failure method takes an error message string and returns a failed result with the default value for T. [pause short]
+
+Next to it is a user repository. [pause short] It holds a dictionary mapping user IDs to names, [pause short] with ID one mapped to Ana Ortiz, [pause short] and ID two mapped to Ben Diaz. [pause short] Its method FindNameById takes an integer ID and returns a Result of string. [pause short] If the ID is found in the dictionary, [pause short] it returns Result of string dot Success with the name. [pause short] If not, [pause short] it returns Result of string dot Failure with an error message saying no user exists with that ID. [pause short]
+
+When we look up ID one, [pause short] IsSuccess is true, [pause short] and printing Value gives Ana Ortiz. [pause short] Value is already a string, [pause short] so no cast is needed. [pause short] When we look up ID ninety-nine, [pause short] IsSuccess is false, [pause short] and printing Error gives No user with id ninety-nine. [pause short]
+
+Notice how Result of T is written only once. [pause short] Yet you can reuse it for any return type in your system, [pause short] like Result of string, Result of Product, or Result of int. [pause short] They all share the same logic, [pause short] stay completely type-safe, [pause short] and avoid casting entirely. [pause short] You'll see this pattern again when you study error handling later in the course. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of Box of T as a blueprint for a shipping container. [pause short] The exact same blueprint is used to build every container in a shipyard. [pause short] Each physical container gets a label painted on the outside declaring what it's allowed to carry, [pause short] such as Electronics Only, Perishables Only, or Books Only. [pause short] The internal structure of the container, [pause short] how it locks, how it stacks, and how cranes lift it, [pause short] is identical every time. [pause short] Only the label and the approved cargo change. [pause short]
+
+An object-based container, by contrast, [pause short] is like a shipping container with no label at all. [pause short] Anyone can toss anything inside. [pause short] Whoever opens it later has to guess what's in there, [pause short] inspect it by hand, [pause short] and hope they don't break it. [pause short] Generics provide the label. [pause short] It's decided once, [pause short] verified automatically, [pause short] and impossible to ignore by accident. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here's what actually happens to Box of T at compile time and runtime. [pause short]
+
+Step one is that your C sharp code compiles into Intermediate Language, or I L, exactly once. [pause short] It compiles as an open generic type, [pause short] which is a blueprint where T is still unfilled. [pause short] That single definition is what ships inside your compiled assembly file. [pause short]
+
+Step two happens when your app runs. [pause short] When your code uses Box of int or Box of string for the first time, [pause short] the just-in-time compiler, or jit, [pause short] generates a specialized machine-code version for that specific type argument. [pause short] This process is called generic type instantiation. [pause short]
+
+For value types like int, [pause short] the jit compiler creates a genuinely distinct, specialized version. [pause short] The code is compiled as if T were literally replaced with int everywhere. [pause short] No boxing happens. [pause short] An int field inside Box of int lives as a real, unboxed int in memory. [pause short]
+
+For reference types like string or Product, [pause short] the runtime is clever. [pause short] Since all reference types are just memory pointers of the exact same size, [pause short] the jit compiler can typically share one compiled version across all reference type uses. [pause short] Box of string and Box of Product can share the same generated code underneath, [pause short] which keeps your app's memory footprint small. [pause short]
+
+Step three is avoiding boxing entirely. [pause short] Unlike the older ObjectBox, [pause short] whose field was typed as object and forced every int onto the heap, [pause short] Box of int has a field genuinely typed as int. [pause short] No heap wrapper allocation ever happens. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three areas where beginners often get confused. [pause short]
+
+First, generics versus inheritance and polymorphism. [pause short] These solve two completely different problems. [pause short] Inheritance lets different types share behavior through a common base type or interface, [pause short] like calling Speak on an Animal without knowing whether it's a dog or a cat. [pause short] Generics solve the problem of writing one piece of logic that works with a type chosen by the caller, [pause short] while keeping that exact type known and checked at compile time. [pause short] They aren't competing ideas. [pause short] In fact, you'll often see them used together. [pause short]
+
+Second, remember that T is just a variable name, not a special keyword. [pause short] T doesn't mean anything magical to the compiler. [pause short] It's an ordinary identifier. [pause short] You could name it TMyThing and it would work the exact same way. [pause short] We use T, [pause short] and names like TKey and TValue, [pause short] because it's the standard naming convention across dot net to show that something is a type parameter at a glance. [pause short]
+
+Third, you've already been a generics consumer, [pause short] and now you're becoming an author. [pause short] Types like List of T, Dictionary of TKey and TValue, and Nullable of T were all written by the dot net team using the exact techniques in this lesson. [pause short] Everything you did before was consuming generics. [pause short] Now, you're learning how to write them yourself. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is reaching for object just to make something flexible. [pause short] On the page, you'll see a Cache class that stores items in a dictionary of string and object. [pause short] Every caller has to cast the value coming out, [pause short] and any wrong cast can crash the program at runtime. [pause short] The fix is making the cache generic, [pause short] using a Cache of TValue. [pause short] Then the dictionary holds string and TValue, [pause short] and callers get their exact type back without any casting. [pause short]
+
+The second mistake is copy-pasting a class for every data type you want to support. [pause short] Writing IntStack, StringStack, and ProductStack as separate classes means every future bug fix has to be copied into every single file. [pause short] It's easy to miss one. [pause short] Instead, write Stack of T once, [pause short] or use the built-in generic stack provided by dot net. [pause short]
+
+The third mistake is assuming generics are only used for collections. [pause short] Don't assume generics just mean lists and dictionaries. [pause short] Generics apply to classes, structs, interfaces, delegates, and methods. [pause short] You'll use them for result wrappers, caches, repositories, event payloads, and comparers. [pause short] Whenever your logic doesn't care what type it's holding, [pause short] reach for generics. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for generics when the same logic genuinely needs to work with multiple types, [pause short] and you want the compiler to enforce safety for each use. [pause short] Use them when building reusable containers, wrappers, or utilities, [pause short] like caches or repositories. [pause short] Use them when storing value types where boxing overhead would hurt performance, [pause short] or anytime you catch yourself wanting to copy-paste a class just to change a single type name. [pause short]
+
+Don't reach for generics when your logic is genuinely specific to one single type. [pause short] Making that generic adds unnecessary noise without any payoff. [pause short] Also, don't use unconstrained generics if you need to call specific methods on that type, [pause short] because an unconstrained T doesn't expose any custom methods. [pause short] You'll learn how constraints fix that in upcoming lessons. [pause short] And finally, don't make code generic just to make it look fancy. [pause short]
+
+Here's your rule of thumb. [pause short] If you can honestly say, this logic doesn't care what type it works with, [pause short] it just needs some type consistently, [pause short] make it generic. [pause short] If the logic depends on specific features of a particular type, [pause short] generics alone won't help, [pause short] and you'll need constraints or a different design. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A type parameter, named T, is a placeholder for some type decided later. [pause short] A type argument is the real type supplied when you use the class, [pause short] like int in Box of int. [pause short] A generic type is written once, [pause short] and safely specialized for every type argument it receives. [pause short]
+
+Remember, using object trades away safety and forces value types into boxing. [pause short] Generics keep compile-time safety, [pause short] avoid code duplication, [pause short] and eliminate boxing. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Generics let you write a type or method once using a placeholder type parameter, [pause short] while the compiler specializes and checks it for every real type argument. [pause short]
+
+The older alternative of using object loses compile-time safety, [pause short] because bad casts only fail while running, [pause short] and it forces value types to be boxed on the heap. [pause short] Generics solve both problems at once, [pause short] giving you total type safety and great performance from a single definition. [pause short]
+
+Collections like List of T and Dictionary of TKey and TValue were generics you consumed. [pause short] What you learned today lets you start building your own generic classes, methods, and wrappers. [pause short]
+
+That's the end of this lesson on generics. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

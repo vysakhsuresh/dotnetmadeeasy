@@ -1,0 +1,139 @@
+Cancellation tokens. [pause short] In this lesson, you'll learn how cooperative cancellation works in dot net, [pause short] and how to stop long-running async work cleanly. [pause short]
+
+Cancellation in dot net is cooperative. [pause short] That means nobody can reach in from the outside and forcibly kill an async operation. [pause short] You can only politely ask it to stop, [pause short] and the operation itself has to check and cooperate. [pause short]
+
+Picture a user typing into a search box. [pause short] On every keystroke, your app starts an async search against a slow A P I. [pause short] They type l a p, and the first search begins. [pause short] Before it finishes, they type the rest of the word, laptop, and a second search starts. [pause short] If nothing stops that first search, both results come back. [pause short] Worse, the outdated results for l a p could arrive after the laptop results, [pause short] and overwrite the right answer on screen with stale data. [pause short]
+
+What you really want is a way to say, that first search doesn't matter anymore, stop it. [pause short] That's exactly what Cancellation Token is for. [pause short] You'll see how a Cancellation Token Source creates a token, [pause short] how that token passes down through an async call chain, [pause short] and how a real operation, like a search or an upload, checks it and stops cleanly. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A Cancellation Token is a small signal you hand into a long-running operation. [pause short] Think of it as a flag asking, has someone told me to stop? [pause short] The operation checks that flag from time to time, [pause short] and if it's been set, it stops what it's doing gracefully. [pause short] Nothing forces it to stop from the outside. [pause short] It has to check and play along. [pause short]
+
+Now let's look at the technical side. [pause short] Cancellation Token is a lightweight, read-only struct that stands for a cancellation signal. [pause short] A struct is just a small, fast value type in C sharp. [pause short] You don't create a Cancellation Token directly. [pause short] Instead, you get it from a Cancellation Token Source, [pause short] which is the object in charge of triggering cancellation when you call its Cancel method. [pause short]
+
+The source and its tokens stay linked. [pause short] Calling Cancel on the source flips every token it created into a canceled state. [pause short] Any code holding that token can watch for that change, [pause short] either by checking token dot Is Cancellation Requested, [pause short] or by calling token dot Throw If Cancellation Requested. [pause short]
+
+To keep their roles straight, think of who does what. [pause short] The Cancellation Token Source is the trigger. [pause short] You call Cancel on it, [pause short] and it's owned by whoever might decide to stop the work, [pause short] such as a U I button click, a timer, or an incoming H T T P request being aborted. [pause short] The Cancellation Token is the listener. [pause short] You grab it from source dot Token and pass it down into the work that might need to stop. [pause short] Because the token is read-only, code holding it can notice that a stop was requested, [pause short] but it can't trigger cancellation itself. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+First, here's the problem with async work running past its welcome. [pause short] Once you start an async operation, it's out there running. [pause short] It might be a network request in flight, a large file upload, or a database query. [pause short] But the reason you started it can change. [pause short] The user might leave the page, click a cancel button, type a newer request, or hit a timeout. [pause short] Without a way to signal stop, that work runs all the way to the end anyway. [pause short] That wastes time, bandwidth, and server power, [pause short] and it risks letting old results overwrite fresh ones. [pause short]
+
+So what did dot net need? [pause short] It needed one standard, consistent way to say please stop to any async operation. [pause short] It had to work whether that operation is a single method, or a chain of nested async calls three layers deep. [pause short] And it couldn't just kill a thread mid-step, [pause short] because stopping code by force in the middle of its work can leave files and data half-finished and broken. [pause short]
+
+Here's the solution dot net chose. [pause short] Cooperative cancellation. [pause short] You pass a Cancellation Token into the operation. [pause short] The operation checks the token at safe, sensible moments and stops cleanly when asked, [pause short] closing any open resources and leaving data in a good state. [pause short] Many built-in async A P Is, like H T T P Client, E F Core, and Stream methods, already take a Cancellation Token and honor it automatically. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's follow a token as it travels down a call chain. [pause short]
+
+First, a Cancellation Token Source is created near the top, [pause short] usually in a U I event or when a web request arrives. [pause short]
+
+Second, its Token property is passed into the long-running operation. [pause short] In the example on the page, your code awaits Search Products Async for laptop, [pause short] and hands in cancellation Token Source dot Token. [pause short]
+
+Third, that method passes the exact same token further down into every async call it makes. [pause short] For instance, it might await H T T P Client dot Get Async with the search U R L and the token, [pause short] or await a database query with To List Async and the token. [pause short]
+
+Fourth, something calls source dot Cancel. [pause short] Maybe the user typed another letter, or the browser aborted the H T T P request. [pause short]
+
+Fifth, every method holding that same token sees it's now canceled and stops cleanly. [pause short] Passing one token down the whole chain lets a single Cancel call reach every layer of nested async work at once, [pause short] without any of those layers needing to know about each other. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through a file upload step by step. [pause short]
+
+In step one, you create a Cancellation Token Source. [pause short] In code, you write using var C T S equals new Cancellation Token Source. [pause short] Putting using in front makes sure it gets cleaned up when you're done. [pause short]
+
+In step two, you pass its token into the operation. [pause short] Here, you await Upload File Async, passing the file path and C T S dot Token. [pause short]
+
+In step three, the operation checks the token as it runs. [pause short] Inside Upload File Async, the method opens the file stream, creates an eighty-kilobyte buffer, and loops while reading chunks with stream dot Read Async, passing the token in. [pause short] Inside that loop, it calls token dot Throw If Cancellation Requested, [pause short] and then awaits H T T P Client dot Post Chunk Async, passing the buffer, byte count, and the same token. [pause short]
+
+Notice what Throw If Cancellation Requested does. [pause short] The moment it runs, if cancellation was requested, it throws an Operation Canceled Exception, [pause short] or more specifically a Task Canceled Exception for Task-based A P Is. [pause short] Also, many async A P Is, like Read Async and Post Chunk Async here, take the token and check it internally too. [pause short] So you don't always have to call Throw If Cancellation Requested yourself if every step in your loop already honors the token. [pause short]
+
+In step four, someone triggers cancellation. [pause short] For example, clicking a cancel button runs a tiny handler that calls C T S dot Cancel. [pause short]
+
+In step five, the next check sees the signal and stops. [pause short] The thrown Operation Canceled Exception travels back up the call stack like any exception. [pause short] The caller can catch it on purpose and treat it as a normal, graceful stop rather than an error. [pause short]
+
+[pause long] A simple example. [pause short]
+
+A very common use of Cancellation Token Source is cancelling an operation after a fixed timeout. [pause short]
+
+In the example on the page, you create a Cancellation Token Source with using, [pause short] and pass Time Span dot From Seconds with five into it. [pause short] That sets up a built-in timer that automatically calls Cancel after five seconds. [pause short]
+
+Then, inside a try block, you await H T T P Client dot Get String Async, passing the U R L and C T S dot Token, [pause short] and print the response with Console dot Write Line. [pause short] Below that, a catch block listens specifically for Operation Canceled Exception, [pause short] and prints that the request took too long and was canceled. [pause short]
+
+Let's see why this works so cleanly. [pause short] Passing a Time Span to the constructor turns the source into an automatic timeout. [pause short] Get String Async honors the token internally and throws Operation Canceled Exception if time runs out before the response arrives. [pause short] And catching Operation Canceled Exception on its own lets you treat a timeout as an expected result, [pause short] instead of lumping it in with genuine errors. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's go back to the search box from the start of the lesson. [pause short] Every time the user types a new letter, we want to cancel any search still in flight before starting the new one. [pause short] Developers often call this debouncing the latest request. [pause short]
+
+On the page, there's a class called Product Search View Model. [pause short] It keeps a private, nullable field called search C T S. [pause short] Whenever the search text changes, On Search Text Changed Async runs with the new query string. [pause short]
+
+First, if search C T S already exists from an earlier keystroke, it calls Cancel on it, disposes it, [pause short] and creates a brand new Cancellation Token Source. [pause short] Next, inside a try block, it awaits the product service's Search Async method, passing the query and the new token, [pause short] and then calls Display Results with what comes back. [pause short] Finally, a catch block catches Operation Canceled Exception and does nothing, [pause short] because a newer keystroke has already replaced that search. [pause short]
+
+Because the token goes all the way into Search Async and down into its underlying H T T P call, [pause short] one Cancel call reaches through every layer of that running work, no matter how deep it went. [pause short] The stale search stops cleanly, [pause short] and only the latest, relevant results ever reach Display Results. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Picture a relay race. [pause short] As each runner runs their leg, they glance over at a flagpole at regular checkpoints. [pause short] If the race official raises a red flag, which is like calling source dot Cancel, [pause short] every runner who glances over and sees it, like checking token dot Is Cancellation Requested, stops at their next checkpoint. [pause short]
+
+The official doesn't sprint onto the track and tackle a runner mid-stride. [pause short] That would be dangerous and messy. [pause short] Instead, every runner agrees ahead of time to watch for the flag and stop themselves. [pause short] That's cooperative cancellation. [pause short] Nothing forcibly kills an async operation. [pause short] It checks the token and chooses to stop. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Inside dot net, a Cancellation Token Source tracks a flag along with a list of registered callbacks. [pause short] When you call Cancel, it flips that flag and immediately runs every callback that anything registered through token dot Register. [pause short]
+
+That's how a call like Stream dot Read Async can stop an in-progress read almost right away, [pause short] instead of waiting until your loop comes back around to check. [pause short] Many built-in async A P Is quietly register a callback the moment you hand them a token, [pause short] so they can interrupt an I O wait promptly. [pause short]
+
+And Cancellation Token itself is a small, cheap-to-copy struct on purpose, [pause short] because it's designed to be passed into nearly every async method in a call chain without adding real overhead. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often trip beginners up. [pause short]
+
+First, people sometimes think calling Cancel stops the operation immediately. [pause short] Not quite. [pause short] Cancel only requests cancellation by flipping a flag. [pause short] It doesn't reach into the running code and force it to halt. [pause short] The operation still has to reach a point where it checks the token, [pause short] either through your own Throw If Cancellation Requested call, or inside a framework method you're awaiting. [pause short] A poorly written operation that never checks its token will ignore cancellation and run to the end anyway. [pause short]
+
+Second, Cancellation Token dot None doesn't mean cancellation isn't supported. [pause short] It means never cancel. [pause short] When a method asks for a Cancellation Token and you genuinely have nothing to cancel with, [pause short] you pass Cancellation Token dot None, or leave the argument out in modern C sharp if the parameter has a default value. [pause short] That's a valid token that never flips to canceled. [pause short] It's not an error state. [pause short] It's your deliberate choice to say, this operation can't be canceled here. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is accepting a token parameter, then never using it. [pause short] On the page, the wrong version of Process Items Async takes a list of items and a Cancellation Token, [pause short] loops over every item, and awaits Process One Async without passing or checking the token. [pause short] That loop can't be canceled at all. [pause short] The right version calls token dot Throw If Cancellation Requested at the top of the loop, [pause short] and passes the token down into Process One Async as well. [pause short] Pass the token everywhere it can be honored, and check it explicitly in tight loops that don't call anything token-aware. [pause short]
+
+The second mistake is forgetting to dispose a Cancellation Token Source. [pause short] It holds internal timer and callback resources. [pause short] Always wrap it in a using declaration, just like in the examples, so it gets cleaned up when you're finished with it. [pause short]
+
+The third mistake is treating a canceled operation like a crash. [pause short] If you log every Operation Canceled Exception as a critical error, [pause short] your logs will flood with noise every time a user leaves a page or types another letter in a search box. [pause short] Catch Operation Canceled Exception specifically and treat it as an expected, routine result. [pause short] It isn't a bug. [pause short] It's cancellation working just as planned. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+There are four common times to reach for a Cancellation Token. [pause short]
+
+First, superseded work, when a new search, request, or input makes an earlier in-flight result outdated. [pause short]
+
+Second, timeouts, when an operation shouldn't run forever and needs a time limit. [pause short]
+
+Third, user-initiated cancel, such as a cancel button on a long upload, download, or report. [pause short]
+
+And fourth, any public async A P I. [pause short] Accepting and honoring a Cancellation Token by default gives callers the option to cancel, even if you don't need it yourself. [pause short]
+
+Here's a good rule of thumb. [pause short] Any async method that could take a while and might reasonably need to be abandoned should accept a Cancellation Token, [pause short] even if callers often pass Cancellation Token dot None. [pause short] It's much easier to support cancellation from day one than to thread it through a deep call chain later on. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Cancellation Token Source is the button that requests a stop. [pause short] Cancellation Token is the flag that gets checked, passed everywhere the work happens. [pause short] Cooperative cancellation means nothing is forcibly killed. [pause short] The operation checks and chooses to stop. [pause short]
+
+Keep three habits in mind. [pause short] Pass the same token all the way down through every layer of an async call chain. [pause short] Use Throw If Cancellation Requested when your code wants to stop. [pause short] And catch Operation Canceled Exception as an expected outcome, not an error. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Dot net cancellation is cooperative. [pause short] Operations must check the token and choose to stop, because nothing forces them to end. [pause short]
+
+Cancellation Token Source triggers cancellation through Cancel, [pause short] and its Token is passed into the operation so the code can watch for it. [pause short]
+
+Pass the same token through every layer of an async call chain, [pause short] so one Cancel call reaches all of them at once. [pause short]
+
+Throw If Cancellation Requested throws an Operation Canceled Exception when a stop was requested, [pause short] and you should catch it as an expected, routine stop. [pause short]
+
+In real apps, you'll use this to replace stale searches, enforce timeouts, and power a user's cancel button. [pause short]
+
+That's the end of this lesson on cancellation tokens. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

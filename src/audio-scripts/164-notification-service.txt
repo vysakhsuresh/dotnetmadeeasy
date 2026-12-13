@@ -1,0 +1,81 @@
+Notification Service. [pause short] In this lesson, you'll learn how to build a pluggable notification system that keeps your business logic separate from your messaging tools. [pause short]
+
+In almost every real application, something happens that other parts of the system need to know about. [pause short] Maybe an order ships, a payment fails, or a password gets reset. [pause short] When that happens, someone needs to be told. [pause short] That could be through an email, a text message, a push notification, or maybe all three at once. [pause short]
+
+The naive way to build this is to hardcode a call to send an email directly inside the code that processes the order. [pause short] But the problem becomes clear the moment your product team asks for SMS notifications too. [pause short] Now you're editing the order processing code every time the notification requirements change. [pause short] The two concerns, the fact that an order shipped and how we tell someone about it, are welded together. [pause short]
+
+This project builds a small, pluggable Notification Service that keeps those concerns apart. [pause short] You'll define a common interface for anything that can deliver a message. [pause short] You'll write a few interchangeable implementations behind it, which is the composition idea we covered in part one. [pause short] Then, you'll connect the whole thing to the rest of your application using a genuine C sharp event. [pause short] This ensures that the order shipping logic and the notification logic never need to know about each other directly. [pause short]
+
+[pause long] Project Brief. [pause short]
+
+Our goal is to build a notification system with three interchangeable delivery channels, Email, SMS, and Push. [pause short] Other parts of the application should be able to trigger these without knowing which channels actually exist. [pause short]
+
+Here are the requirements. [pause short] First, we need a common interface that any notification channel implements. [pause short] We'll provide Email, SMS, and Push, but the system should allow a new channel to be added without touching any existing code. [pause short] Second, we need a dispatcher. [pause short] This dispatcher should be able to send a message through any combination of channels at once, and it should be composed at the time the app is constructed. [pause short] Third, we need an Order Service that raises a genuine C sharp event when an order ships. [pause short] This service should have zero knowledge that a notification system even exists. [pause short] Fourth, we need a notification handler. [pause short] This handler subscribes to the event and triggers the dispatcher, connecting the two systems from the outside, rather than from inside the Order Service. [pause short] Fifth, we need pluggable message formatting. [pause short] The exact wording of a notification should be swappable without changing the dispatcher's code. [pause short] And finally, if one channel fails, like if the SMS service is down, that should never prevent the other channels from still delivering their messages. [pause short]
+
+[pause long] Designing the System. [pause short]
+
+We'll use three separate ideas, each doing one job, and compose them together. [pause short]
+
+First is the interface, which acts as the contract. [pause short] We'll use I Notification Channel to define what any channel must be able to do. [pause short] This makes Email, SMS, and Push interchangeable. [pause short] New channels can plug in without touching existing code. [pause short]
+
+Second is composition, used for the dispatcher. [pause short] The Notification Dispatcher will hold a list of channels. [pause short] It doesn't care which specific channels it holds. [pause short] It just loops through them and tolerates individual failures. [pause short]
+
+Third is the event, which is the trigger. [pause short] The Order Service raises an event called Order Shipped. [pause short] It has no reference to the dispatcher or any channel. [pause short] Anything can subscribe to it, or nothing can subscribe at all. [pause short]
+
+And fourth is the delegate, which handles the formatting. [pause short] A Func that takes an Order and returns a string decides the message wording. [pause short] This is passed in rather than hardcoded, so it's swappable per notification type. [pause short]
+
+Here's how a shipped order becomes three notifications. [pause short] Step one, the Order Service ships an order. [pause short] It calls a method called On Order Shipped internally, but it has no idea who, if anyone, is listening. [pause short] Step two, the event fires. [pause short] It invokes the Order Shipped event, passing along the order details. [pause short] Step three, the subscribed handler runs. [pause short] A handler that was registered earlier receives the event and calls the dispatcher. [pause short] Step four, the dispatcher fans out. [pause short] It loops over every composed I Notification Channel and sends the formatted message through each one. [pause short]
+
+[pause long] Building it step by step. [pause short]
+
+Step one is the channel interface and three implementations. [pause short] We start with an interface called I Notification Channel. [pause short] It has a property called Channel Name and a method called Send Async. [pause short] Send Async takes a recipient, a message, and a cancellation token. [pause short]
+
+Then we create three classes: Email Channel, SMS Channel, and Push Channel. [pause short] Each one implements the interface. [pause short] For example, the Email Channel has a Channel Name of Email, and its Send Async method uses a logger to print that it's emailing the recipient. [pause short] The SMS and Push channels do the exact same thing, just with their own names and log messages. [pause short]
+
+Each channel is async shaped, meaning it returns a Task. [pause short] Even though these stand-ins don't actually await anything, this is deliberate. [pause short] A real email or SMS provider call would be a network operation. [pause short] Designing the interface this way from the start means swapping in real providers later won't require any changes to the method signatures. [pause short]
+
+Step two is the dispatcher, composed from channels. [pause short] The Notification Dispatcher takes a collection of I Notification Channels and a logger in its constructor. [pause short] It has a method called Notify Async. [pause short] Inside this method, it uses a Select statement to create a list of tasks. [pause short] For each channel, it tries to call Send Async. [pause short] It wraps this call in a try catch block. [pause short] If a channel fails, the logger records the error, but the catch block ensures that one failing channel never takes down the others. [pause short] Finally, it uses Task dot When All to send the messages through every channel concurrently. [pause short]
+
+The dispatcher holds an IEnumerable of I Notification Channels. [pause short] It has no idea whether that's one channel or five, and no idea whether they're Email, SMS, or something written next year. [pause short] This is composition in action. [pause short] Behavior is assembled from independent, swappable parts rather than baked into a rigid hierarchy. [pause short]
+
+Step three is registering channels with D I. [pause short] We register the same interface three times, with three different implementations: Email Channel, SMS Channel, and Push Channel. [pause short] We also register the Notification Dispatcher. [pause short] Because we registered the interface three times, the D I container automatically collects every registration into the enumerable when it's injected into the Notification Dispatcher. [pause short] Adding a fourth channel, like a Slack Channel, just means writing the class and adding one more Add Singleton line. [pause short]
+
+Step four is the Order Service, which has no idea notifications exist. [pause short] First, we define a record called Order with an Id, a Customer Contact, and a Total. [pause short] Then we create Order Shipped Event Args, which inherits from Event Args and carries the Order. [pause short]
+
+The Order Service class declares an event called Order Shipped using the event keyword and the Event Handler delegate. [pause short] This means outside code can only add or remove listeners using plus equals or minus equals. [pause short] They can't call the event directly or overwrite all subscribers. [pause short] In the Ship Order method, it prints that the order has shipped, and then it uses the null conditional Invoke call to fire the event. [pause short] This makes firing the event completely safe even if nobody has subscribed yet. [pause short] Crucially, the Order Service imports nothing about notifications or dispatchers. [pause short] It just announces that something happened and moves on. [pause short]
+
+Step five is wiring the event to the dispatcher, with pluggable formatting. [pause short] We create a class called Order Shipped Notifier. [pause short] It holds a reference to the Notification Dispatcher and a Func delegate that takes an Order and returns a string. [pause short]
+
+In the constructor, if no formatting function is provided, it uses a default one that says your order has shipped along with the Id and total. [pause short] This satisfies the requirement for pluggable formatting. [pause short] Any caller can pass a different function for different languages or message lengths without touching the notifier's code. [pause short]
+
+The notifier has Subscribe and Unsubscribe methods that use plus equals and minus equals to connect to the Order Service. [pause short] It also has a method called Handle Order Shipped. [pause short] This method is async void. [pause short] This is the one legitimate place async void belongs, because an event handler's signature is fixed by the delegate type it's assigned to. [pause short] Since Event Handler returns void, there's no Task to return. [pause short] Inside this method, it formats the message and tells the dispatcher to notify the customer. [pause short]
+
+Step six is putting it all together. [pause short] We create a dispatcher and give it a list containing the Email, SMS, and Push channels. [pause short] Then we create the notifier and the order service. [pause short] We call the Subscribe method to link them. [pause short] Finally, we call Ship Order with a new Order object. [pause short]
+
+Trace the dependency direction carefully. [pause short] The Order Shipped Notifier knows about both the Order Service and the Notification Dispatcher. [pause short] It's the glue. [pause short] But the Order Service knows nothing about the notifier or the dispatcher. [pause short] And the dispatcher knows nothing about orders, only about the I Notification Channel interface. [pause short] This is a genuinely decoupled design. [pause short] You could delete the entire notification system and the Order Service would still compile and run exactly as before. [pause short]
+
+[pause long] Complete Solution. [pause short]
+
+If you look at the complete solution on the page, you'll see all these parts in one place. [pause short] First are the channels and the interface. [pause short] Then the dispatcher, which handles the composition. [pause short] Then the order domain, which is completely isolated. [pause short] Then the notifier, which acts as the glue. [pause short] And finally, the usage code that sets up the logger and runs the process. [pause short]
+
+Run it and you'll see the order shipped line print first, synchronously. [pause short] Then you'll see three log lines, one per channel, as the notifications fire off concurrently in the background. [pause short]
+
+[pause long] Try it yourself. [pause short]
+
+There are some extension challenges on the page to help you practice these concepts. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+First, interfaces make delivery channels interchangeable. [pause short] Composition lets a dispatcher hold any number of them without caring which concrete types they are. [pause short]
+
+Second, events let a publisher, like the Order Service, announce that something happened without ever referencing whoever is listening. [pause short] This decoupling is structural, not just a naming convention. [pause short]
+
+Third, a Func delegate parameter is a clean way to make behavior, like message formatting, swappable without touching the surrounding code. [pause short]
+
+Fourth, the D I container collecting multiple registrations of the same interface into one enumerable is what makes the plug and play approach work in practice. [pause short]
+
+And finally, remember that long lived event subscriptions can be a real memory leak. [pause short] Always pair a subscriber's plus equals with a corresponding minus equals. [pause short]
+
+You've composed interfaces, events, and delegates into a real, decoupled system. [pause short] This is the same shape used by countless production messaging systems. [pause short]
+
+That's the end of this lesson on the notification service. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

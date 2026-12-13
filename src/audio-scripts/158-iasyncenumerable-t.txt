@@ -1,0 +1,107 @@
+Async I Async Enumerable of T. [pause short] In this lesson, you'll learn how to write the producing side of an async stream, [pause short] mixing yield return with real await calls, [pause short] so you can stream paged A P I results and read big files line by line. [pause short]
+
+In the last lesson, you saw the consuming side of async streams. [pause short] You used await foreach to pull items out of an I Async Enumerable of T, one at a time, as each one became ready. [pause short] Remember that Search Products Stream Async method from the example? [pause short] Something had to produce those items in the first place. [pause short] So where do they actually come from? [pause short]
+
+You already know how to produce a normal, synchronous sequence in C sharp. [pause short] You write a method that returns I Enumerable of T, and you use yield return inside it. [pause short] Now you're going to meet its async partner. [pause short] Think of the difference like this. [pause short] Plain yield return says, here's the next item. [pause short] Async I Async Enumerable of T lets you also say, wait a moment, let me go fetch it first. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the plain explanation. [pause short] An async I Async Enumerable of T method produces items one at a time using yield return, [pause short] just like a normal iterator method, [pause short] except it's also allowed to await real asynchronous work in between yields. [pause short] It can fetch a page of results, yield its items, fetch the next page, yield those, [pause short] and keep going until there's nothing left. [pause short]
+
+Now let's look at the exact rule the compiler uses. [pause short] The C sharp compiler recognizes a method as an async iterator when three things are all true at the same time. [pause short] First, the method is marked async. [pause short] Second, its return type is I Async Enumerable of T, or I Async Enumerator of T. [pause short] Third, its body contains at least one yield return. [pause short] When all three are present, the compiler builds the combined state machine we talked about in the last lesson. [pause short] That's a clever piece of behind-the-scenes machinery that can pause on both await and yield return. [pause short]
+
+On the page, you'll see an example called Search Products Stream Async. [pause short] It takes a search query string and returns an I Async Enumerable of Search Result. [pause short] Inside, it starts a page counter at one, and sets a flag called has More Pages to true. [pause short] Then it loops while has More Pages is true. [pause short] Inside the loop, it awaits the H T T P client's Get From Jason Async method to fetch that page of results from the server. [pause short] Next, an inner foreach loop goes through each Search Result in the response's Items, [pause short] and uses yield return to hand each item back to the caller, one at a time. [pause short] After that, it updates has More Pages from the response and adds one to the page number. [pause short]
+
+Notice how two kinds of pause live side by side in that one method. [pause short] Await pauses to wait for a network call, [pause short] and yield return pauses to hand a value back to the caller. [pause short] They can appear in any order, as many times as you need, [pause short] and the compiler's state machine keeps track of both. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Here's the problem this feature was built to solve. [pause short] A plain synchronous iterator, the kind that returns I Enumerable of T with yield return, isn't marked async. [pause short] In fact, it can't contain await at all. [pause short] The compiler rejects it straight away. [pause short] So before this feature existed, if getting the next item needed an asynchronous wait, [pause short] like fetching page two from an A P I or reading the next chunk of a file, [pause short] there was no clean way to write it as an iterator. [pause short] You'd have to either block the thread inside Move Next, which defeats the whole point of async, [pause short] or give up on yield return and write messy code by hand. [pause short]
+
+So what was actually needed? [pause short] A way to write a producer method that reads just like a familiar iterator, [pause short] a loop, some logic, and yield return, [pause short] while still being free to await whatever asynchronous work is needed for the next value. [pause short]
+
+That's the exact solution async I Async Enumerable of T gives you. [pause short] That search method you just heard about reads almost the same as a synchronous paged loop returning I Enumerable of Search Result. [pause short] The only new parts are the async keyword, the I Async Enumerable of T return type, and the await before the network call. [pause short] Everything else, the loop, the yield return, and the page counting, stays the same shape you already know. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the three patterns side by side so you can see how they fit together. [pause short] First, if the producing side returns I Enumerable of T with yield return, [pause short] the consuming side uses a plain foreach, and no await is allowed inside. [pause short] Second, if the producing side returns Task of T with no yield, [pause short] the consuming side uses a single await, giving you one value computed with await inside. [pause short] Third, if the producing side is async I Async Enumerable of T with yield return, [pause short] the consuming side uses await foreach, giving you many values where each one can be produced with await inside. [pause short] That third case is this lesson's method, the piece that was missing until now. [pause short] It's the producing-side twin of the await foreach loop you learned in the last lesson. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace a round trip through Search Products Stream Async, step by step. [pause short]
+
+Step one. [pause short] The caller starts an await foreach loop, which calls Move Next Async. [pause short] The producer method starts running from the top for the very first time. [pause short]
+
+Step two. [pause short] It hits await on Get From Jason Async. [pause short] Execution pauses right there, just like any other await, freeing the thread while page one is fetched. [pause short]
+
+Step three. [pause short] The response arrives, and the inner foreach reaches yield return result. [pause short] The method pauses a second time, handing the first result back to the caller. [pause short] That's what completes the Move Next Async call from step one, with Current set to that first item. [pause short]
+
+Step four. [pause short] The caller processes that item, then loops back for the next one, calling Move Next Async again. [pause short] The producer wakes up right after the yield return where it paused, not from the top of the method. [pause short]
+
+Step five. [pause short] It keeps repeating. [pause short] It yields the rest of page one's items, then awaits page two, then yields those items, [pause short] until has More Pages is false and the method runs off the end. [pause short] Running off the end is the signal that tells await foreach the sequence is done. [pause short]
+
+Here's the key detail to hold on to. [pause short] Fetching page two doesn't happen until the caller actually asks for the item right after page one's last item. [pause short] Nothing is fetched ahead of time. [pause short] Production is driven completely by the caller's demand, just like the last lesson described. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Before writing anything with pages or files, let's look at the smallest possible async iterator. [pause short] It's a countdown that waits half a second between each number, so the await, then yield, then repeat shape is unmistakable. [pause short]
+
+On the page, there's a method called Count Down Async that takes an integer called from, and returns an I Async Enumerable of int. [pause short] It uses a for loop that starts at from and counts down while the number is above zero. [pause short] Each time around the loop, it awaits Task dot Delay for five hundred milliseconds, pretending to wait for the next value to be ready. [pause short] Then it uses yield return to hand that number back to the caller. [pause short] On the consuming side, an await foreach loop calls Count Down Async with three, [pause short] and passes each number to Console dot Write Line. [pause short] That prints three, two, one, roughly half a second apart. [pause short]
+
+Let's walk through three details in this example. [pause short] First, the signature has all three markers from the technical rule: async, the I Async Enumerable of int return type, and yield return in the body. [pause short] Second, each pass through the loop awaits first and then yields, which is the exact same pattern you'll use for A P I pages and file lines. [pause short] Third, the await foreach loop on the caller's side needs no special handling for a producer that both awaits and yields. [pause short] From the outside, it's completely transparent. [pause short]
+
+[pause long] Real-world examples. [pause short]
+
+Now let's look at two real problems this solves cleanly. [pause short]
+
+The first scenario is streaming paginated A P I results, meaning results split into pages, as they arrive. [pause short] On the page, you'll see the full version of Search Products Stream Async with cancellation support. [pause short] Along with the query string, it now takes a Cancellation Token called C T with a default value, [pause short] and that parameter is marked with the Enumerator Cancellation attribute. [pause short] Inside the while loop, the first line calls C T dot Throw If Cancellation Requested, so it stops right away if the caller cancels. [pause short] Next, it passes C T into Get From Jason Async when fetching the page. [pause short] Then it yields each Search Result in the response's Items, updates has More Pages, and moves to the next page. [pause short]
+
+Because it streams, the caller can start displaying page one's results the instant they arrive, while page two hasn't even been requested yet. [pause short] And if the caller stops early, say because the user closed the search panel, later pages are never fetched at all. [pause short] Notice that Enumerator Cancellation attribute on the token parameter. [pause short] That's what wires the Cancellation Token parameter up to the token supplied by With Cancellation on the consuming side. [pause short] Without it, a normal Cancellation Token parameter here wouldn't connect properly to the enumerator that await foreach creates. [pause short]
+
+The second scenario is reading a large file line by line, asynchronously. [pause short] Imagine a log file with millions of lines, processed without ever holding more than one line in memory at a time. [pause short] On the page, there's a method called Read Lines Async that takes a file path and returns an I Async Enumerable of string. [pause short] It opens the text file using a Stream Reader created with File dot Open Text, marked with using so it cleans up automatically. [pause short] Then it loops while the reader isn't at End Of Stream. [pause short] Inside the loop, it awaits reader dot Read Line Async, and if the line isn't null, it uses yield return to hand that line back. [pause short] Underneath, the consuming code uses await foreach on Read Lines Async for a file called app dot log. [pause short] When it sees a line containing the word ERROR, it prints Found followed by the line, and immediately breaks out of the loop. [pause short] The rest of a multi-gigabyte file is never read. [pause short]
+
+Every time it hits await reader dot Read Line Async, it frees the thread while the next chunk is read off disk. [pause short] Memory use stays flat whether the file has a hundred lines or a hundred million, [pause short] because only the current line needs to exist in memory at once. [pause short] That's the same memory benefit you saw with the database order export in the last lesson, now applied to a file. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a short-order cook, rather than a meal-prep kitchen. [pause short] A synchronous iterator is like a cook who already has every ingredient prepped and sitting on the counter. [pause short] The moment you ask for a plate, they hand it to you with no waiting. [pause short] Async I Async Enumerable of T is a short-order cook. [pause short] When you ask for the next dish, they might need to step away to grill something first. [pause short] That's the await. [pause short] Only once it's ready do they hand it to you. [pause short] That's the yield return. [pause short] And here's the crucial part. [pause short] They don't grill dish number five until you've actually asked for it, [pause short] so there's no wasted food sitting around for orders that were never placed. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+As the last lesson described at a high level, the compiler generates a single state machine for a method like this, [pause short] capable of two distinct kinds of pause. [pause short] Concretely, each call to Move Next Async resumes the state machine from wherever it last paused. [pause short] That pause could be at an await, waiting on a Task, [pause short] or at a yield return, waiting for the caller to ask for the next item. [pause short] It runs forward until it hits the next pause of either kind, [pause short] or until it falls off the end of the method, which is what makes the final Move Next Async call return false. [pause short]
+
+That's why the order of statements you write is the exact order things happen. [pause short] Await the page, yield its items, loop back to await the next page. [pause short] Nothing runs ahead of where the caller has actually asked to be. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often trip people up here. [pause short]
+
+First, people sometimes think using yield return in an async method means it must be returning I Async Enumerable, which isn't quite the rule. [pause short] It's more precise to say that an async method containing yield return can only declare its return type as I Async Enumerable of T, or I Async Enumerator of T. [pause short] You can't combine yield return with a return type of Task of T. [pause short] Ordinary async Task of T methods that don't yield anything are unaffected, and stay just like what you learned earlier in this module. [pause short]
+
+Second, calling the method doesn't run any of its code yet. [pause short] Just like a synchronous iterator method, calling Search Products Stream Async by itself doesn't run a single line inside it. [pause short] It hands back an I Async Enumerable of T object ready to be looped over. [pause short] The body only starts running once something calls Get Async Enumerator and then Move Next Async on it, [pause short] which is exactly what await foreach does for you. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Watch out for these three common mistakes when writing async iterators. [pause short]
+
+Mistake one is forgetting the Enumerator Cancellation attribute and expecting cancellation to just work. [pause short] If you add a plain Cancellation Token parameter to an async iterator and assume With Cancellation on the caller's side will automatically feed into it, it won't. [pause short] Mark the parameter with Enumerator Cancellation, as shown in the search example, so the caller's token actually wires through to your method's token. [pause short]
+
+Mistake two is buffering everything into a list inside the method, meaning collecting every item up front, and then yielding from that list. [pause short] If you fetch every page ahead of time into a List of Search Result before yielding anything, you throw away the whole point of streaming. [pause short] The caller is back to waiting for everything before seeing the first item. [pause short] Instead, yield each item or batch as soon as it's available, right after the await that produced it. [pause short]
+
+Mistake three is leaving a disposable resource, like an open file or database connection that needs to be closed, unmanaged inside the iterator. [pause short] If you open a Stream Reader or a database connection without using, hoping it gets cleaned up eventually, you can leave resources hanging open. [pause short] Use using just like in the file-reading example. [pause short] The compiler's state machine makes sure cleanup runs when the loop ends, [pause short] whether the file was fully read or the caller broke out of the loop early. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use async I Async Enumerable of T when you're fetching paged data, [pause short] so callers can consume it page by page. [pause short] Use it when you're reading a large file or stream, [pause short] yielding each line or chunk right after awaiting it, with no full-file buffering. [pause short]
+
+Don't use it for a single asynchronous value. [pause short] One result computed with await is just an async Task of T, with no yield needed. [pause short] And don't use it for a small collection already sitting in memory, like a List of T. [pause short] Just return it, because there's nothing to stream. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Yield return means, here's the next value, right now. [pause short] Await means, I need to wait before I know what's next. [pause short] Async I Async Enumerable of T is a method free to do both, in any order, as many times as it needs. [pause short] Hold on to three quick reminders. [pause short] Nothing runs until the caller starts looping. [pause short] Each Move Next Async resumes right where the last pause left off. [pause short] And use Enumerator Cancellation to wire up a Cancellation Token parameter properly. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Write the producing side of an async stream with async I Async Enumerable of T and yield return. [pause short] It's the same iterator syntax you already know, now free to await real asynchronous work between yields. [pause short] Each Move Next Async call resumes the method right where it last paused, whether at an await or a yield return, and runs forward to the next pause. [pause short] Items are produced strictly on demand, so nothing is fetched or read ahead of what the caller has actually asked for. [pause short] Two concrete, real uses are streaming paged A P I results page by page, and reading a large file line by line without loading it all into memory. [pause short] And mark a cancellation parameter with Enumerator Cancellation so it connects properly to a caller's With Cancellation. [pause short]
+
+That's the end of this lesson on async I Async Enumerable of T. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

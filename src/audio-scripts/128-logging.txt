@@ -1,0 +1,131 @@
+Logging in dot net. [pause short] In this lesson, you'll learn how I Logger of T works, [pause short] what structured logging with message templates really means, [pause short] how log levels work, [pause short] and why this matters once your app is running in production. [pause short]
+
+A log line isn't a sentence for a human. [pause short] It's a record for a search engine. [pause short]
+
+Imagine something breaks in production at three A M. [pause short] You open the logs, and you're staring at ten thousand lines that say, Order four four seven one failed for customer sam at example dot com. [pause short] Now try to answer a tough question. [pause short] How many orders failed for this specific customer in the last hour, [pause short] across every log line, [pause short] no matter how each message was worded? [pause short] With plain interpolated strings, you can't. [pause short] The customer's email and the order I D are baked permanently into free-form text, [pause short] so your only tool is a fuzzy text search. [pause short]
+
+Structured logging exists to fix that exact problem. [pause short] Instead of burning your data into a sentence, you log a message template with named placeholders, [pause short] and pass the actual values as separate parameters. [pause short] The logging system keeps those values as real, searchable data alongside the human-readable message. [pause short] That lets you search, filter, and group by Order I D or Customer Email as if they were columns in a database, [pause short] because in a real logging tool, they effectively are. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short explanation. [pause short] I Logger of T is the standard dot net interface for writing log messages. [pause short] Dependency injection, or D I, supplies it automatically to any class that asks for it. [pause short] The T inside the angle brackets tells the logging system which class is doing the logging, [pause short] so every message is automatically tagged with its source, which is called a category. [pause short]
+
+Now for the technical definition. [pause short] Dot net's logging system lives in Microsoft dot Extensions dot Logging, [pause short] and it's built right into the generic host and ready through D I. [pause short] It's built around three main ideas. [pause short] Categories say which component wrote the log, usually the class's full name through I Logger of T. [pause short] Log levels show how important or urgent the message is. [pause short] And structured message templates use named placeholders to keep logged values as real data you can extract later, not just plain text. [pause short]
+
+Let's compare the two ways of writing a log line. [pause short] First, string interpolation, where you call logger dot Log Information with a dollar sign in front of the string and order I D inside curly braces. [pause short] That bakes the values into one opaque string. [pause short] You can't filter or search by order I D as structured data, [pause short] and log analysis tools only see free text. [pause short]
+
+Second, a structured message template, where you call logger dot Log Information with Order, then a placeholder named Order I D, then placed, [pause short] and pass order I D after a comma. [pause short] Here, the values stay as separate, named parameters. [pause short] You can filter, search, and group by Order I D directly, [pause short] and log analysis tools index each named value. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that free-text logs don't scale. [pause short] A single developer running an app locally can easily eyeball a handful of Console dot Write Line calls. [pause short] A production service handling thousands of requests per minute across dozens of machines produces millions of log lines every day. [pause short] At that scale, reading the logs isn't reading at all. [pause short] It's querying, filtering, and summarizing them in a log platform like Seq, Application Insights, Elasticsearch, or Datadog. [pause short] Those platforms work by indexing structured values. [pause short] If your values are welded into a sentence with string interpolation, there's nothing left for them to index. [pause short]
+
+The solution is using templates with named placeholders. [pause short] When you call logger dot Log Information with the template Order, placeholder Order I D, placed by, placeholder Customer Email, and pass order I D and email separately, [pause short] the system keeps both as distinct, named values. [pause short] It renders a readable line for the console, [pause short] and at the same time hands structured backends a payload where Order I D is four four seven one and Customer Email is sam at example dot com. [pause short] That lets the tool index and query them right away, [pause short] so you can ask for every log entry where Order I D equals four four seven one, instantly across your whole fleet of servers. [pause short]
+
+[pause long] The big picture. [pause short]
+
+One log call produces two different outputs. [pause short]
+
+First, your code calls logger dot Log Information with the template Order, placeholder Order I D, placed by, placeholder Customer Email, [pause short] and passes four four seven one and sam at example dot com as the values. [pause short]
+
+Second, what's rendered for a human on the console looks like: [pause short] info, Order Service, zero, [pause short] and on the line below, Order four four seven one placed by sam at example dot com. [pause short]
+
+Third, what's captured for a machine in a structured backend is a data record. [pause short] It holds the Message, Order four four seven one placed by sam at example dot com, [pause short] along with separate fields for Order I D as four four seven one, [pause short] Customer Email as sam at example dot com, [pause short] Category as Order Service, [pause short] and Level as Information. [pause short]
+
+One call to Log Information produces both a readable line and a queryable record, [pause short] because the template and the arguments are kept separate all the way through the pipeline, instead of being merged into one string before logging happens. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through using I Logger of T in three steps. [pause short]
+
+Step one is injecting I Logger of T, with no registration needed. [pause short] On the page, Order Service uses a primary constructor that takes I Logger of Order Service. [pause short] The generic host wires up logging automatically, so you never call Add Logging yourself for the default console logger. [pause short] Putting Order Service inside I Logger sets the log category to Order Service, [pause short] which appears next to every message so you can filter by which component wrote it. [pause short]
+
+Step two is logging with a level and a template. [pause short] In the example, the code calls logger dot Log Warning with the template Payment, placeholder Payment I D, failed after, placeholder Attempts, attempts, [pause short] followed by payment I D and attempts. [pause short] The method name Log Warning sets the severity level, [pause short] and Payment I D and Attempts are named placeholders matched, in order, to the arguments that follow. [pause short]
+
+Step three is the framework routing the log to registered providers. [pause short] Console, Debug, and Event Source providers ship with the host by default, [pause short] and you can add more, like Seq, Application Insights, or OpenTelemetry exporters, through new get packages. [pause short] Each provider decides how to render or store both the message and its structured values. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a full example on the page. [pause short] Order Service receives I Logger of Order Service in its constructor. [pause short] Its Place Order method takes an order I D and a customer email. [pause short] First, it calls logger dot Log Information to record that it's placing the order, passing order I D and customer email to fill the two placeholders. [pause short]
+
+Next, inside a try-catch block, it runs the order processing and calls Log Information again to say the order was placed successfully. [pause short] If an exception is thrown, the catch block calls logger dot Log Error, [pause short] passing the exception as the very first argument, followed by the message template and order I D. [pause short] Passing the exception first captures it with a full stack trace, separately from the message template. [pause short]
+
+Below the class, the app creates a host builder, registers Order Service as a transient service, builds the host, gets Order Service from D I, [pause short] and calls Place Order with four four seven one and sam at example dot com. [pause short]
+
+The console output shows two info lines from Order Service: [pause short] Placing order four four seven one for sam at example dot com, [pause short] and Order four four seven one placed successfully. [pause short]
+
+Keep in mind that order matters. [pause short] The placeholder names in the template must line up by position with the arguments passed after it. [pause short] Order I D matches the first argument, and Customer Email matches the second. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real application, a payment worker logs at different levels depending on what happens, [pause short] and uses Begin Scope to attach a correlation I D to every log line produced while processing one specific payment. [pause short] That way, when something goes wrong, every related log entry can be found together, even across multiple log calls. [pause short]
+
+On the page, Payment Worker takes an I Payment Gateway and an I Logger of Payment Worker. [pause short] Its Process Async method wraps its work in a using block with logger dot Begin Scope, passing Payment I D and the payment's I D. [pause short]
+
+Inside that block, it starts by calling Log Debug to say it's starting payment processing. [pause short] Then it awaits the gateway to charge the payment. [pause short] If the charge succeeds, it calls Log Information with the amount, formatted as currency. [pause short] If it fails but can be retried, it calls Log Warning with the reason. [pause short] Otherwise, it calls Log Error to log that the payment permanently failed, along with the reason. [pause short]
+
+Every single log line inside that Begin Scope block automatically carries the Payment I D, [pause short] even the lines that don't mention it in their own template. [pause short] So querying your logs for one payment I D returns the complete story: [pause short] the start, the gateway outcome, and the final result, all correlated together. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a handwritten note versus a spreadsheet row. [pause short]
+
+String-interpolated logging is like scribbling a note on a napkin: Order four four seven one for sam at example dot com failed. [pause short] It's readable on its own, [pause short] but to find every napkin mentioning order four four seven one, you have to read every single napkin, word by word. [pause short]
+
+Structured logging is like filling in a spreadsheet row with columns: Order I D, Customer Email, and Status. [pause short] Now finding every row where Order I D equals four four seven one is a filter, not a search. [pause short] It's instant, exact, and it works no matter how the surrounding wording changes. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see how the framework keeps the template and its values separate. [pause short]
+
+First, the logging overload takes a template string and a params array of arguments. [pause short] Because of that, the template and its values travel through the logging pipeline as separate pieces, never pre-combined. [pause short]
+
+Second, those pieces are wrapped in a log entry and handed to each registered provider. [pause short] Every provider receives the raw template, the raw arguments, the level, and the category, untouched. [pause short] A console provider renders them into a readable line at this point, dropping the values into the template's placeholders in order. [pause short] A structured provider, like Seq or OpenTelemetry, instead captures each named placeholder and its value as a distinct key-value pair, alongside the rendered message. [pause short]
+
+Third, level filtering happens before any of this work starts. [pause short] The logging system checks Is Enabled for the log level and category before doing any formatting work. [pause short] So a Log Debug call that's filtered out by your minimum level costs almost nothing, because the message is never rendered at all. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often trip people up. [pause short]
+
+First, people assume it looks like string dot Format, so it must work the same way, and it doesn't. [pause short] This is the single most common mistake in this lesson: writing logger dot Log Information with an interpolated dollar-sign string instead of a template and separate arguments. [pause short] They can render identical output on the console, which is exactly why the mistake is so easy to miss. [pause short] But the interpolated version has already collapsed order I D into an opaque string before logging even sees it, [pause short] so no structured backend can ever recover it as a distinct, queryable value. [pause short] Passing the template and argument separately keeps Order I D as real, named data all the way through the pipeline. [pause short]
+
+Second, log levels are a filter, not a suggestion. [pause short] Setting the minimum log level to Warning in production doesn't just make Log Debug calls invisible. [pause short] The framework skips the expensive work of even formatting those messages, because it checks whether that level is enabled first. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one is using string interpolation in the message template. [pause short] Writing User, followed by an interpolated user I D, logged in destroys the structure we just talked about. [pause short] Instead, write User, placeholder User I D, logged in, and pass user I D after the comma, so User I D stays queryable. [pause short]
+
+Mistake two is logging sensitive data in plain templates. [pause short] Writing User logged in with password and passing the password puts passwords, credit card numbers, and other secrets permanently into log systems, [pause short] which often have weaker access controls than your primary database. [pause short] Never log secrets or full sensitive payloads. [pause short] Log safe identifiers instead, like a user I D or a masked card number. [pause short]
+
+Mistake three is using the wrong log level for the situation. [pause short] Don't log routine, expected events, like every successful request, at Log Error. [pause short] And don't log genuinely critical failures at Log Information, where they'll be filtered out or ignored in production. [pause short] Match severity to reality: [pause short] Trace or Debug for detailed diagnostic noise, [pause short] Information for normal operational events, [pause short] Warning for recoverable or unexpected situations where the app isn't broken, [pause short] Error for failures that need attention, [pause short] and Critical for failures that threaten the whole application. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use I Logger of T instead of Console dot Write Line in any application beyond a throwaway script. [pause short] It's filterable by level, routable to multiple destinations, and structured. [pause short]
+
+Always use message templates with named placeholders, never string interpolation, for any value you might ever want to search or filter by. [pause short]
+
+Console dot Write Line can still be fine for a quick, disposable debugging print you'll delete in five minutes, [pause short] but production code should always go through I Logger of T. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The message template is the sentence shape, with named holes. [pause short] The arguments are the actual values that fill those holes, kept as real data. [pause short] And the log level is how loudly this event should be announced. [pause short]
+
+Remember three things. [pause short] Always pass the template and values separately, never an interpolated string. [pause short] I Logger of T is injected automatically, with no manual registration required. [pause short] And never log secrets, while always matching the log level to the true severity. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+I Logger of T is the standard, D I injected way to log in dot net, where T sets the category so you can filter by source component. [pause short]
+
+Structured logging uses named placeholders, [pause short] so the template and its values travel separately through the pipeline, letting real logging backends index each value. [pause short]
+
+String interpolation collapses values into opaque text before logging ever sees them. [pause short] It can look identical on the console, but it's useless for structured log queries. [pause short]
+
+There are six log levels, in increasing severity: Trace, Debug, Information, Warning, Error, and Critical. [pause short] Matching the level to the true severity keeps production logs full of signal, not noise. [pause short]
+
+Begin Scope attaches shared structured context, like a correlation I D, to every log line inside its block. [pause short]
+
+And never log secrets or sensitive payloads directly. [pause short]
+
+That's the end of this lesson on logging. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

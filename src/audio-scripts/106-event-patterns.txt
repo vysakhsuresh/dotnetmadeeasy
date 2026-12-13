@@ -1,0 +1,169 @@
+Event patterns. [pause short] By the end of this lesson, you'll know the standard pattern behind almost every event in dot net, [pause short] why it's designed that way, [pause short] and how it keeps your code flexible and safe. [pause short]
+
+Earlier, when we raised an event, we passed a bare number, like a decimal price. [pause short] That works fine at first. [pause short] But what happens when you need to send the old price along with the new price? [pause short] You'd have to change the event's type from Event Handler of decimal to something else entirely. [pause short] That breaks every existing subscriber's code, [pause short] so every single handler has to be rewritten. [pause short]
+
+This is the exact problem Microsoft's framework designers kept hitting while building standard controls like Button, File System Watcher, Process, and the rest of the Base Class Library. [pause short] Their solution became a standard pattern across dot net. [pause short] Once you recognize it, you can predict the shape of almost any event before you even read the documentation. [pause short] It relies on two main pieces: a dedicated Event Args class to carry the data, [pause short] and a protected virtual raiser method that actually fires the event. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] The standard dot net event pattern is a small set of rules on top of the event keyword. [pause short] First, you package whatever data the event carries into its own dedicated class. [pause short] Second, you route every call that raises the event through one dedicated method, [pause short] instead of scattering question mark dot Invoke calls across your class. [pause short] Follow this pattern, and your events will look and feel like every built-in event in dot net. [pause short]
+
+Now for the technical definition. [pause short] The pattern consists of three main pieces. [pause short]
+
+First, a class that inherits from System dot Event Args, [pause short] usually named something Event Args, [pause short] which holds whatever information the event needs to share. [pause short]
+
+Second, a public event declared with Event Handler of T Event Args, [pause short] using your custom Event Args class as the type parameter. [pause short]
+
+And third, a protected virtual method, [pause short] usually named On followed by the event name, [pause short] taking your Event Args object as a parameter. [pause short] This raiser method does the actual work of calling question mark dot Invoke, [pause short] passing this and the event args. [pause short] Every place in your class that needs to raise the event calls this raiser method instead of touching the event field directly. [pause short]
+
+On the page, you'll see a small class called Price Changed Event Args that inherits from Event Args, [pause short] with properties for Old Price and New Price. [pause short] Inside Stock Ticker, the event is defined as Event Handler of Price Changed Event Args, [pause short] and a protected virtual method called On Price Changed raises it with question mark dot Invoke. [pause short]
+
+Let me compare this standard pattern with passing a simple bare value. [pause short]
+
+With a bare value, like an Event Handler of decimal, [pause short] adding a second piece of data forces you to change the event's type. [pause short] That breaks every existing subscriber. [pause short] And there's no central place for child classes to customize how the event is raised. [pause short]
+
+With the full standard pattern, [pause short] you use a named class like Price Changed Event Args. [pause short] If you add a new property to that class later, the event's type stays the exact same, [pause short] so existing subscribers keep compiling without any changes. [pause short] Plus, the protected virtual raiser gives child classes a clean way to intercept or extend the event. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why this pattern exists, let's look at what happens when you don't use it. [pause short] Once an event is published for other code to use, its shape is a promise. [pause short] If you skip the standard pattern, three problems pop up straight away. [pause short]
+
+First, there's no room to grow. [pause short] An event typed with a simple decimal can't carry a second piece of data without changing its type, [pause short] which breaks every subscriber's code. [pause short]
+
+Second, there's no extension point for child classes. [pause short] If question mark dot Invoke is scattered directly everywhere in your code, [pause short] a child class can't easily run code right before or after the event fires, [pause short] or stop the event under certain conditions, [pause short] without copying and pasting the raising logic. [pause short]
+
+And third, it leads to inconsistency. [pause short] Without a shared rule, every developer invents their own way to publish events, [pause short] making the codebase unpredictable. [pause short]
+
+Here's how the standard pattern solves these problems. [pause short]
+
+By wrapping your data in a custom Event Args class, [pause short] the event's type signature never has to change again. [pause short] If you need to send more data later, you just add another property to your Event Args class. [pause short]
+
+And by routing every raise through a single protected virtual method, [pause short] there's exactly one place that decides when the event fires. [pause short] Child classes get a proper extension point: [pause short] they can override the method, optionally call base dot On X X X, [pause short] and participate cleanly in the exact same mechanism. [pause short]
+
+Here's the key insight to keep in mind. [pause short] This pattern doesn't add magic capabilities to delegates or events. [pause short] It's still a normal event raised with question mark dot Invoke. [pause short] What it gives you is stability when data changes, [pause short] and flexibility for child classes, [pause short] by following a proven convention. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how the pieces connect when an event is raised. [pause short]
+
+First, something happens inside the class to change its state, [pause short] like calling Update Price with a new price. [pause short]
+
+Second, the class creates a new Event Args object containing the old and new prices, [pause short] and passes it to its own raiser method, On Price Changed. [pause short]
+
+Third, the raiser method runs. [pause short] If a child class has overridden On Price Changed, its code runs first. [pause short] It can inspect or modify things, [pause short] and then call base dot On Price Changed to let the original process continue. [pause short]
+
+Fourth, the base raiser executes question mark dot Invoke, [pause short] notifying all external subscribers who attached their handlers. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's build the standard pattern step by step. [pause short]
+
+Step one, define your Event Args class. [pause short] On the page, we create Order Shipped Event Args, inheriting from Event Args. [pause short] It takes a tracking number in its constructor and exposes it as a read-only property. [pause short] Making properties read-only is best practice, [pause short] because event data describes something that has already taken place. [pause short]
+
+Step two, declare the event using that type. [pause short] Inside your publisher class, declare public event Event Handler of Order Shipped Event Args, marked as nullable, named Order Shipped. [pause short]
+
+Step three, add the protected virtual raiser method. [pause short] Name it On Order Shipped, accepting an Order Shipped Event Args parameter named e. [pause short] Inside, write Order Shipped question mark dot Invoke, passing this and e. [pause short] Marking it protected keeps external code from firing it, [pause short] while marking it virtual lets child classes override it. [pause short]
+
+Step four, raise the event through that method, never directly. [pause short] Whenever an order ships, call On Order Shipped, passing a new instance of Order Shipped Event Args with the tracking number. [pause short]
+
+Step five, subscribers attach and detach. [pause short] Outside code subscribes using plus equals, [pause short] like order dot Order Shipped plus equals Handle Shipped. [pause short] And when the notification is no longer needed, it unsubscribes using minus equals. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's look at a full example with Stock Ticker. [pause short]
+
+First, we define Price Changed Event Args, inheriting from Event Args. [pause short] It stores both Old Price and New Price as read-only decimal properties. [pause short]
+
+Inside Stock Ticker, we declare the event using Event Handler of Price Changed Event Args, named Price Changed. [pause short] We also have a private price field, [pause short] and a protected virtual method called On Price Changed that calls Price Changed question mark dot Invoke. [pause short]
+
+Next is the Update Price method. [pause short] If the new price is the same as the current price, it returns immediately. [pause short] Otherwise, it saves the old price, updates the price field, [pause short] and calls On Price Changed, passing a new Price Changed Event Args object with both old and new prices. [pause short] Notice that Update Price never touches the Price Changed event field directly. [pause short]
+
+In Program Main, we create a Stock Ticker instance [pause short] and subscribe to Price Changed using a lambda expression. [pause short] The handler prints a message showing the price moving from the old price to the new price. [pause short]
+
+When we update the price to one hundred and forty-two dollars and fifty cents, [pause short] it prints that the price moved from zero to one hundred and forty-two fifty. [pause short] Updating it again to one hundred and forty-five dollars and ten cents prints that it moved from one hundred and forty-two fifty to one hundred and forty-five ten. [pause short] Subscribers get both values from a single, stable event signature [pause short] that could easily gain a third property tomorrow without breaking any existing code. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+The real power of the protected virtual raiser shows up when a child class needs to customize event behavior. [pause short]
+
+Imagine a base Document class in a text editor, [pause short] and an Audited Document child class that needs to log every save operation. [pause short]
+
+We start with Saved Event Args, which carries the timestamp when the document was saved. [pause short] The Document class declares a Saved event, [pause short] a protected virtual On Saved method, [pause short] and a Save method that calls On Saved with the current U T C time. [pause short]
+
+Now look at Audited Document, which inherits from Document. [pause short] It overrides On Saved. [pause short] Inside the override, it prints an audit log message with the timestamp, [pause short] and then calls base dot On Saved, passing e along. [pause short]
+
+In Program Main, we create an Audited Document and subscribe an external handler to its Saved event using plus equals. [pause short]
+
+When we call doc dot Save, two things happen in order. [pause short] First, Audited Document's override runs and prints the audit log entry. [pause short] Second, because it called base dot On Saved, the base class raises the event, [pause short] and the external subscriber receives the notification too. [pause short]
+
+Look at what Audited Document did not have to do. [pause short] It didn't change Document's code, [pause short] it didn't re-declare the event, [pause short] and it didn't duplicate any raising logic. [pause short] It overrode one method, did its work, and called base dot On Saved. [pause short] This is why the standard pattern uses a raiser method instead of invoking the event directly everywhere. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of raising an event without this pattern like a reporter shouting facts out a window whenever something happens. [pause short] There's no standard format, no record, [pause short] and if a second fact needs shouting later, everyone on the street has to figure out what to listen for all over again. [pause short]
+
+The standard pattern turns your class into a proper newsroom. [pause short] Every story goes through the same editorial desk, which is your On X X X method. [pause short] It's delivered in a standard envelope, which is your Event Args class. [pause short] A regional news desk, which is a child class, can intercept the story before it goes out, add its own notes, and forward it along, [pause short] all without reinventing how news is published. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at two critical runtime details behind events. [pause short]
+
+First, thread safety when raising events. [pause short] In older C sharp code, developers often wrote an if statement checking if the event was not null, [pause short] followed by calling the event on the next line. [pause short] That created a subtle bug. [pause short] Between the null check and the call, another thread could unsubscribe the last handler. [pause short] By the time the call ran, the event field became null, causing a Null Reference Exception. [pause short]
+
+The question mark dot Invoke syntax avoids this completely. [pause short] Under the hood, the compiler copies the event delegate into a temporary local variable first, [pause short] checks that local copy for null, and calls it. [pause short] Because delegates are immutable, as we saw in earlier lessons, [pause short] adding or removing handlers creates a new delegate instance rather than changing the existing one. [pause short] That local copy cannot change mid-call, making question mark dot Invoke the thread-safe way to raise an event. [pause short]
+
+Second, the memory leak known as the lapsed listener problem. [pause short] Subscribing to an event using plus equals creates a reference from the publisher to the subscriber. [pause short] The publisher's invocation list holds onto the subscriber's method and the subscriber object itself. [pause short]
+
+If the publisher stays alive longer than the subscriber, [pause short] such as a long-lived service holding an event that a short-lived dialog subscribes to, [pause short] the garbage collector can never clean up the subscriber if it never unsubscribes. [pause short] The publisher is still holding a live reference to it. [pause short] This is one of the most common causes of hidden memory leaks in dot net applications. [pause short]
+
+The rule is simple. [pause short] Any subscriber that has a shorter lifetime than its publisher must unsubscribe using minus equals. [pause short] If your subscriber class implements I Disposable, unsubscribing inside the Dispose method is the standard place to do it. [pause short]
+
+On the page, a Price Logger class subscribes to a Stock Ticker in its constructor. [pause short] In its Dispose method, it unsubscribes with minus equals Price Changed. [pause short] If the Stock Ticker lives for the whole application lifetime, unsubscribing in Dispose ensures unused Price Logger instances get cleaned up by the G C properly. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clarify two points that often confuse developers. [pause short]
+
+First, overriding On X X X is not the same as subscribing with plus equals. [pause short] Overriding a protected raiser method is something only a child class can do at compile time through inheritance. [pause short] Subscribing with plus equals is something any outside code holding a reference to the object can do at runtime. [pause short] They are two separate mechanisms that work together. [pause short] A child class overrides On X X X to add internal behavior, [pause short] and then calls base dot On X X X so outside subscribers attached with plus equals still get notified. [pause short]
+
+Second, not every event needs custom data. [pause short] Many events signal that something happened, like a Closed event on a window. [pause short] In those cases, don't create an empty Event Args subclass. [pause short] Use the base Event Args type directly with Event Handler, [pause short] and pass the shared Event Args dot Empty instance when raising it, rather than creating a new object every time. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is subscribing to a long-lived publisher and never unsubscribing. [pause short] If you subscribe in a setup method or constructor and forget to use minus equals when the subscriber is finished, [pause short] you leave a memory leak behind. [pause short] Always unsubscribe when the subscriber's lifetime ends, typically inside Dispose. [pause short]
+
+The second mistake is making the raiser method public instead of protected. [pause short] Making it public lets outside code call the raiser method directly and fake an event firing. [pause short] That breaks encapsulation. [pause short] Keep the raiser protected so only the class and its child classes can invoke it. [pause short]
+
+The third mistake is overriding On X X X and forgetting to call base dot On X X X. [pause short] If a child class overrides the raiser method but doesn't call base dot On X X X, [pause short] the event silently stops firing for all external subscribers. [pause short] Unless you intentionally want to suppress the event, always call base dot On X X X inside your override. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use the full standard pattern, with a dedicated Event Args subclass and a protected virtual raiser method, [pause short] for any event exposed on a public class, [pause short] especially if the class might be inherited, or if the event data might grow over time. [pause short]
+
+The lighter approach from lesson 105, using a simple Event Handler with a primitive value raised inline, [pause short] is fine for a small, sealed, internal class where the event is raised from only one place. [pause short]
+
+Regardless of which shape you choose, [pause short] the habits of unsubscribing with minus equals and raising safely with question mark dot Invoke apply to all events. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Event Args is the sealed envelope carrying the data, [pause short] which can take new fields without breaking anyone. [pause short]
+
+The protected virtual On X X X method is the front desk that every raise passes through, [pause short] giving child classes a place to step in. [pause short]
+
+Subscribing with plus equals is borrowing a reference from the publisher, [pause short] which you must return with minus equals when done. [pause short]
+
+And question mark dot Invoke is the thread-safe way to raise an event every time. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The standard dot net event pattern packages data into a dedicated Event Args subclass [pause short] and routes every raise through a single protected virtual raiser method. [pause short]
+
+This keeps your event signatures stable when you add new data properties later, [pause short] and gives child classes a clean extension point using override and base dot On X X X. [pause short]
+
+Always raise events with question mark dot Invoke, [pause short] because it operates on a local copy of the delegate, making it completely thread-safe. [pause short]
+
+Subscribing to an event creates a reference from the publisher to the subscriber. [pause short] Always unsubscribe with minus equals when the subscriber's lifetime ends, [pause short] usually inside Dispose, to prevent memory leaks from lapsed listeners. [pause short]
+
+And keep your raiser method protected, never public, [pause short] so outside code can only subscribe and unsubscribe using plus equals and minus equals. [pause short]
+
+That's the end of this lesson on event patterns. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,103 @@
+Configuration. [pause short] By the end of this lesson, you'll know how to keep your app's settings outside your code, [pause short] how to layer them so different environments can have different values, [pause short] and how to read them all in a safe, easy way. [pause short]
+
+Imagine your app needs to connect to a database. [pause short] If you write the connection string directly in your code, you've made a choice you're going to regret. [pause short] The moment you need to run your app against a test database, or a teammate needs to run it on their own machine, you'll have to edit the source code and build the app all over again just to change one setting. [pause short]
+
+The dot net configuration system fixes this. [pause short] It treats settings as data that flows in from the outside, [pause short] whether that's from files, environment variables, or command line arguments. [pause short] It lets you read everything through one single interface, [pause short] with a clear set of rules for which setting wins if two sources disagree. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple version. [pause short] Configuration is all the settings your app needs that shouldn't be baked into the code itself. [pause short] This includes things like database addresses, A P I keys, or how many times to retry a failed task. [pause short] I Configuration is the name of the tool dot net gives you to read those settings, [pause short] no matter where they were stored. [pause short]
+
+In technical terms, I Configuration is a set of key and value properties. [pause short] These are built from one or more configuration providers, [pause short] which are just different sources like jason files or system settings. [pause short] Everything is merged into one view. [pause short] You can nest these keys to keep things organized, [pause short] using a colon to separate levels, [pause short] like Logging colon Log Level colon Default. [pause short]
+
+There are two main places you'll see these settings. [pause short] First is the app settings dot jason file. [pause short] This is structured and easy to read, [pause short] and you usually keep it in your source control. [pause short] It's great for default settings that aren't secret. [pause short] Second are environment variables. [pause short] These are set by the operating system or the platform where your app is running. [pause short] They're perfect for secrets and for settings that change depending on where the app is deployed, [pause short] and you don't need to edit any files to change them. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The big problem is that hardcoded settings don't survive the real world. [pause short] If a database address is stuck inside your compiled code, you have to recompile just to move it. [pause short] If a secret like an A P I key or a password is saved in your source code, it's a security disaster waiting to happen. [pause short] Every place your app runs, from your laptop to the final production server, needs slightly different values. [pause short]
+
+The solution is layered, external configuration. [pause short] You can define sensible defaults in a jason file that everyone shares, [pause short] then override specific values for each environment using system settings or command line arguments. [pause short] You don't have to touch a single line of code or rebuild the app. [pause short] The exact same file you built can run anywhere, [pause short] because it's the values it reads that change, not the code itself. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Think of your configuration sources as a stack, where the later sources win. [pause short] It starts with app settings dot jason for your base defaults. [pause short] That goes to app settings dot environment dot jason for specific environment overrides. [pause short] That goes to Environment Variables for deployment or secret overrides. [pause short] And finally, that goes to Command Line Arguments, [pause short] which have the highest priority and win over everything else. [pause short]
+
+Each layer sits on top of the ones before it. [pause short] If two layers have a setting with the same name, the one added later wins. [pause short] That's the main rule to remember: which source was added last? [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at how a setting moves from a file into your code in three steps. [pause short]
+
+Step one. [pause short] When you use Host dot Create Application Builder, dot net automatically loads the default providers for you. [pause short] This one line of code wires up your jason files, environment variables, and command line arguments in the correct order. [pause short]
+
+Step two. [pause short] You read the values through I Configuration. [pause short] You can ask for a specific key, like Connection Strings colon Default. [pause short] You use a colon to walk down through nested objects. [pause short] Everything you read this way starts as a string that might be null, [pause short] so you'll need to convert the type yourself or use a shortcut. [pause short]
+
+Step three. [pause short] You can bind a whole section of settings to a class. [pause short] You create a plain class that matches the names in your jason file, [pause short] and tell dot net to bind the configuration section to an object of that class. [pause short] The system matches the names and fills in the properties for you, [pause short] so you don't have to parse anything manually. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Imagine an app settings dot jason file with an A P I section. [pause short] Inside, it has a Base U R L, a Retry Count of three, and a Timeout Seconds of thirty. [pause short]
+
+To handle this in C sharp, you'd make an Api Settings class with properties for the U R L, the retry count, and the timeout. [pause short] In your main program, you'd create the builder, [pause short] make a new instance of your settings class, [pause short] and tell the configuration to get the A P I section and bind it to that object. [pause short] Now you can just use api settings dot Base U R L or api settings dot Retry Count. [pause short]
+
+If you want to change the retry count without touching the code, you can set an environment variable. [pause short] You'd name it Api double underscore Retry Count and set it to five. [pause short] When you run the app, the configuration system sees that double underscore and treats it like a colon. [pause short] The environment variable layer sits on top of the jason file, [pause short] so the retry count becomes five instead of three. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real app, you might have a notification service that needs S M T P email settings. [pause short] You'd define an S m t p Settings class with a Host, a Port, and a From Address. [pause short]
+
+In your startup code, you'd bind the S m t p section from your configuration to that class. [pause short] Then you'd register that settings object as a Singleton in your dependency injection container. [pause short] Finally, you'd create an email sender class that asks for those settings in its constructor. [pause short]
+
+When the email sender needs to send a message, it uses the host and port from the settings object. [pause short] In production, an engineer can set the host and port as environment variables on the server. [pause short] The jason file stays the same with local development defaults, [pause short] and nobody has to touch the source code to change where the emails are sent. [pause short]
+
+While binding to a plain class works, [pause short] you'll eventually want to learn about the Options Pattern, [pause short] which uses I Options of T. [pause short] It's the standard way to do this in professional apps because it adds extra features like validation and the ability to reload settings while the app is running. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of sticky notes on a whiteboard. [pause short] Imagine a whiteboard where the base settings are written in permanent marker. [pause short] Those are your defaults in app settings dot jason. [pause short]
+
+Then, someone puts a sticky note over some of those values for Staging settings. [pause short] Then, someone pins an index card on top for today's environment variables. [pause short] Finally, someone can scribble a value directly on top of everything using a dry erase marker for command line arguments. [pause short]
+
+When you want to know the value of a setting, you just look at whatever is visible on the very top. [pause short] You don't need to care about what's hidden underneath. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see how dot net actually layers these providers. [pause short]
+
+First, each provider is a simple key and value dictionary builder. [pause short] The jason provider takes nested objects and flattens them into keys separated by colons. [pause short] So an A P I object with a retry count becomes a single key called Api colon Retry Count. [pause short] The environment variable provider does the same thing, [pause short] turning double underscores into colons. [pause short] Everything is stored as a string. [pause short]
+
+Second, dot net keeps a list of these providers in the exact order they were added. [pause short]
+
+Third, when you look up a value, dot net walks that list from the last provider back to the first. [pause short] It checks the most recent provider first. [pause short] If that provider has the key you're looking for, its value wins immediately. [pause short] The earlier providers aren't even checked for that specific key. [pause short] This is why we say the last one added wins. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One thing that trips people up is what override actually means. [pause short] It means replace, not merge. [pause short] If your jason file has an A P I object with three settings, and an environment variable only overrides one of them, the other two settings from the jason file are still there. [pause short] Overriding happens for each individual key, not for the whole object. [pause short]
+
+Another point is that configuration values are always strings under the hood. [pause short] Even if you write a number in your jason file, it's stored as a string internally. [pause short] When you bind to a class, dot net converts those strings into the types you asked for, like integers or booleans. [pause short] But if you read a raw value yourself using the indexer, you'll always get back a string that might be null. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first big mistake is committing real secrets into your app settings dot jason file. [pause short] If you put a production A P I key or a database password in there, it gets saved in your source control history. [pause short] You should only keep non-sensitive defaults in that file. [pause short] Use environment variables or a secret manager for the real secrets. [pause short]
+
+The second mistake is trying to use a colon in an environment variable name. [pause short] Many systems won't allow colons in variable names. [pause short] Always use a double underscore instead, like Api double underscore Retry Count. [pause short] Dot net will translate it to a colon for you. [pause short]
+
+The third mistake is assuming the indexer returns a typed value. [pause short] If you try to assign a configuration value directly to an integer variable, the code won't compile because it's returning a string. [pause short] You either need to parse it yourself, [pause short] use the Get Value of int method, [pause short] or bind the whole section to a class. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use configuration for anything that might be different between environments, [pause short] like connection strings, U R Ls for other services, or feature flags. [pause short] You should almost always use it for sensitive information like keys and passwords, [pause short] making sure they come from a secure source. [pause short]
+
+If a value is truly a constant that will never change and isn't a secret, [pause short] it's fine to keep it as a constant in your C sharp code. [pause short] Configuration is for values that need to change without you having to rebuild the app. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Configuration is for settings that live outside your compiled code. [pause short] Providers are the sources those settings come from, and they're stacked in a specific order. [pause short] The last provider added for a specific key is the one that wins. [pause short] Remember that it goes from jason files, to environment variables, to command line arguments. [pause short] And whenever you can, bind your settings to a class to make them easier and safer to use. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+I Configuration gives you one unified view of your settings from many different sources. [pause short] Dot net sets up your jason files, environment variables, and command line arguments automatically, [pause short] and the later sources always win for each key. [pause short]
+
+When you're writing code, use a colon for nested keys, [pause short] but use a double underscore when you're setting environment variables. [pause short] Since all raw values are strings, [pause short] binding a section to a strongly-typed class is the best way to get real type safety. [pause short] And most importantly, never put real secrets in your app settings dot jason file. [pause short] Use environment variables or a proper secret store instead. [pause short]
+
+That's the end of this lesson on configuration. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

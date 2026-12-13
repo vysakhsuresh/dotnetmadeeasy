@@ -1,0 +1,147 @@
+Transactions. [pause short] In this lesson, you'll learn how to make sure that when your app needs to make several database changes together, they either all happen or none of them happen at all. [pause short]
+
+Imagine you're building a feature to transfer money between two bank accounts. [pause short] The logic sounds straightforward. [pause short] You subtract five hundred dollars from Account A, and you add five hundred dollars to Account B. [pause short] To do this, you run two sequel statements, one after the other. [pause short] The first updates the accounts table to subtract five hundred from the sender's balance, and the second updates it to add five hundred to the receiver's balance. [pause short]
+
+Now imagine the server loses power, the process crashes, or the network connection drops right between those two statements. [pause short] The first statement has already saved, and the second one never runs. [pause short] Account A is now five hundred dollars lighter, and Account B never received it. [pause short] Five hundred dollars has vanished from the system completely, with no error message and no exception, just quietly gone. [pause short]
+
+This isn't a rare, exotic failure. [pause short] Processes crash, connections drop, and servers restart for maintenance, often at the worst possible moment purely by bad luck. [pause short] Any time your logic requires more than one database change to happen together, you face this exact risk, [pause short] and there's a well-established, very reliable fix called transactions. [pause short]
+
+In this lesson, you'll learn what a database transaction is, [pause short] the four guarantees known as A C I D, [pause short] and how to use D B Transaction with Begin Transaction, Commit, and Rollback to keep multi-step operations safe. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A transaction is a way of telling the database to treat everything you're about to do as a single, indivisible unit. [pause short] Either all of it happens, or none of it happens, and it's never left half-done. [pause short] You start a transaction, run your statements, and then either commit to make every change permanent all at once, [pause short] or roll back to undo every change since the transaction started, as if none of it ever ran. [pause short]
+
+Now for the technical definition. [pause short] In A D O dot net, a transaction is represented by D B Transaction, or specifically Sequel Transaction when you're using Sequel Server. [pause short] You get one by calling Begin Transaction on a connection that's already open. [pause short] Then you attach it to every D B Command you run as part of that unit of work by setting the command's Transaction property. [pause short] When you're done, you finish with either Commit or Rollback. [pause short]
+
+On the page, you'll see a short code block showing this pattern. [pause short] First, it starts an asynchronous transaction with await using Sequel Transaction, calling Begin Transaction Async on the connection. [pause short] Inside a try block, it sets command dot Transaction equals transaction for every command in the unit of work, and calls Execute Non Query Async. [pause short] At the end of the try block, it calls transaction dot Commit Async to make everything permanent. [pause short] If anything throws an error, the catch block calls transaction dot Rollback Async to undo everything since Begin Transaction, and then rethrows the error. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that multi-step operations can fail halfway through. [pause short] Without a transaction, every sequel statement you send is its own independent change that becomes permanent right away. [pause short] When your business logic needs several statements to succeed together, [pause short] like debiting one account and crediting another, reducing stock and creating an order row, or inserting a parent row and its child rows, [pause short] any interruption in between can leave your database broken. [pause short] A crash, a dropped connection, an unhandled exception, or even another process interfering can leave behind a state your app never intended and isn't built to handle. [pause short]
+
+The solution is to group those statements into one atomic unit. [pause short] A transaction tells the database to treat multiple statements as a single unit for durability and visibility. [pause short] Either every statement's effect becomes permanent together in a commit, or none of them do in a rollback, or if the connection drops before you commit. [pause short] There's no state in between where only some of the statements took effect. [pause short]
+
+Transactions are formally described by four guarantees, shortened to A C I D. [pause short]
+
+The first is Atomicity. [pause short] All statements in the transaction succeed together, or none of them take effect, so there's never a partial result. [pause short]
+
+The second is Consistency. [pause short] A transaction moves the database from one valid state to another, never violating rules like foreign keys, unique indexes, or check constraints along the way. [pause short]
+
+The third is Isolation. [pause short] Concurrent transactions don't see each other's uncommitted, in-progress changes, so each transaction behaves largely as if it's running alone. [pause short]
+
+The fourth is Durability. [pause short] Once a transaction is committed, its changes survive, so even a server crash right afterward won't lose a committed change. [pause short]
+
+You don't build A C I D yourself, because the database engine provides it for you. [pause short] Your job is just to mark the boundaries accurately, showing where a transaction starts and whether it ends in Commit or Rollback. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare what happens with and without a transaction when a crash strikes. [pause short]
+
+Without a transaction, you debit Account A and that change commits right away. [pause short] Then the crash or dropped connection happens. [pause short] Crediting Account B never runs, and five hundred dollars has permanently disappeared. [pause short]
+
+With a transaction, you call Begin Transaction first. [pause short] You debit Account A, and that change is held, not yet permanent. [pause short] Then the exact same crash or dropped connection happens. [pause short] Because neither change was committed, the database rolls back automatically, and both accounts stay unchanged. [pause short] The crash is identical in both cases, [pause short] yet the outcome is completely different because the transaction made sure the debit wasn't saved on its own. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the transaction lifecycle step by step. [pause short]
+
+In step one, you open a connection with Open Async, and then start a transaction on it by calling Begin Transaction Async, storing it in a D B Transaction variable with await using. [pause short]
+
+In step two, you attach that transaction to every command in this unit of work by setting command dot Transaction equals transaction. [pause short] Remember that every command sharing a transaction must also share the same connection. [pause short]
+
+In step three, you run your statements, and nothing is permanent yet. [pause short] Your connection can see the changes, [pause short] while other connections can't see them until you commit, thanks to isolation. [pause short]
+
+In step four A, if everything succeeded, you call Commit. [pause short] Every change since Begin Transaction becomes permanent together, atomically. [pause short]
+
+In step four B, if something failed, you call Rollback. [pause short] Every change since Begin Transaction is undone, and the database looks just like it did before step one. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a C sharp method called Transfer Async, which takes a sequel connection, a sender account ID, a receiver account ID, and an amount. [pause short]
+
+It starts a Sequel Transaction with Begin Transaction Async, and enters a try block. [pause short] First, it creates a debit command, attaches the transaction, and runs an update on the accounts table that subtracts the amount from Balance. [pause short] Notice the where clause checks both that the ID matches and that Balance is greater than or equal to the amount, so an account can never go negative. [pause short]
+
+It runs the command with Execute Non Query Async and stores the result in rowsDebited. [pause short] If rowsDebited equals equals zero, it throws an Invalid Operation Exception saying insufficient funds or account not found. [pause short] That check triggers the rollback before the credit ever runs. [pause short]
+
+Next, it creates a credit command, attaches the same transaction, adds the amount to the receiver's balance, and runs it. [pause short] Once both succeed, it calls Commit Async. [pause short] If anything throws an exception, the catch block calls Rollback Async and rethrows the error so the caller knows the transfer didn't happen. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+An e-commerce checkout is another classic place for a transaction. [pause short] You need to insert a row in the Orders table, insert one or more OrderLine rows, and reduce the Stock count in the Products table for each item, all together. [pause short] If reducing stock fails for one item because another customer just bought the last unit, the order and any order lines already inserted have to roll back too. [pause short] Otherwise, the customer ends up with a confirmed order for an item that isn't actually in stock, or an order missing half its items. [pause short]
+
+In the code on the page, we start a Sequel Transaction and enter a try block. [pause short] First, we call Insert Order Async to create the order and get back an order ID. [pause short] Then we loop over each item in cartItems. [pause short] For each item, we call Insert Order Line Async, passing in the connection and transaction, and then Decrement Stock Async. [pause short] If rowsUpdated equals equals zero, we throw an Invalid Operation Exception saying the product is out of stock. [pause short] If the loop finishes cleanly, we call Commit Async. [pause short] If anything throws, the catch block calls Rollback Async and rethrows. [pause short]
+
+It's the exact same all-or-nothing shape as the bank transfer. [pause short] Any time step two only makes sense if step one also happened, you're looking at a transaction boundary. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a transaction like editing a shared document in draft mode. [pause short] While you're making edits, nobody else sees them, because they're only visible to you in your draft. [pause short] If you decide halfway through that the edit was a mistake, you can discard the whole draft and the document returns to exactly how it looked before you started, with none of your half-finished edits leaking out. [pause short]
+
+Only when you hit publish, which is like calling Commit, do all your changes become visible to everyone at once as one complete update. [pause short] There's never a moment where readers see half your edit. [pause short] That's isolation and atomicity working together. [pause short]
+
+Here's where the analogy stops. [pause short] In a document editor, discarding a draft is something you have to click manually. [pause short] In a database, if something goes wrong and you never called Commit, the transaction is rolled back automatically, so you don't have to clean up partial changes yourself. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see how the database engine actually makes rollbacks possible. [pause short]
+
+First, every change goes into a write-ahead transaction log before the actual data pages are modified. [pause short] Sequel Server writes down both the change and how to undo it. [pause short] That log gives you durability, because the server can replay it after a crash, [pause short] and it gives you rollback, because it can use the log to undo uncommitted changes. [pause short]
+
+Second, locks or row versions give you isolation. [pause short] While your transaction is running, the engine stops other transactions from seeing your uncommitted rows, [pause short] either by holding locks on the affected rows, or, depending on the isolation level, by showing other readers a consistent snapshot from before your transaction started. [pause short]
+
+Third, if the connection drops without a Commit, the server rolls the transaction back automatically during normal cleanup. [pause short] You don't have to catch every possible crash yourself. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often trip people up. [pause short]
+
+First, a transaction doesn't make your C sharp code atomic too. [pause short] It only governs what happens in the database. [pause short] If your C sharp method sends an email, calls another web A P I, or writes a file during a transaction, none of that gets rolled back if the database transaction fails. [pause short] Keep non-database side effects outside the transaction, or run them only after Commit succeeds. [pause short]
+
+Second, not every database call needs an explicit transaction. [pause short] A single standalone statement is already atomic on its own. [pause short] Sequel Server implicitly wraps each individual statement in its own transaction even if you never call Begin Transaction. [pause short] You only need an explicit transaction when two or more statements must succeed or fail together as one unit. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one is forgetting to attach the transaction to a command. [pause short] You call connection dot Begin Transaction, then forget command dot Transaction equals transaction on one of your commands. [pause short] That command runs outside the transaction and commits immediately on its own, no matter what happens to the rest. [pause short] It's a subtle bug that causes the exact partial updates transactions exist to prevent. [pause short] Set Transaction on every command in the unit of work, and consider a small helper method that always assigns it. [pause short]
+
+Mistake two is not rolling back in a catch block, or skipping try catch altogether. [pause short] If an exception escapes without calling Rollback and without disposing the transaction, and the connection stays open elsewhere, that transaction can sit there holding locks that block other operations. [pause short] Always wrap transaction work in try catch, roll back explicitly on failure, and use await using on the transaction so it's disposed even if you miss something. [pause short]
+
+Mistake three is holding a transaction open across slow, unrelated work. [pause short] Starting a transaction and then calling a slow external A P I or waiting for user input keeps locks held on the affected rows the whole time, blocking other work. [pause short] Keep the gap between Begin Transaction and Commit or Rollback as short as possible, and do slow non-database work before starting or after finishing. [pause short]
+
+Mistake four is wrapping a single statement in a transaction just in case. [pause short] Putting Begin Transaction and Commit around one single update adds extra ceremony and overhead without adding real safety, since that single statement was already atomic. [pause short] Save explicit transactions for when two or more statements genuinely need to succeed or fail together. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's run through a few scenarios. [pause short]
+
+For a single insert, update, or delete statement, you don't need an explicit transaction because it's already atomic on its own. [pause short]
+
+For debiting one account and crediting another, yes, you need one, because both must succeed or neither should. [pause short]
+
+For inserting an order, its order lines, and a stock decrement, yes, you need one, because a partial insert corrupts the order. [pause short]
+
+For a read-only select query, no, because nothing's being changed. [pause short]
+
+For two unrelated updates to two unrelated tables with no logical link, usually no, because tying them together adds coupling and lock contention for no real gain. [pause short]
+
+Here's a quick rule of thumb. [pause short] Ask yourself, if step two fails, should step one's effect still be permanent? [pause short] If the honest answer is no, both steps belong inside one transaction. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Begin Transaction starts a draft that nobody else can see yet. [pause short] Commit publishes the whole draft at once, permanently. [pause short] Rollback throws the whole draft away, as if none of it happened. [pause short] And A C I D is the promise the database keeps for you. [pause short] Atomicity means all or nothing. [pause short] Consistency means never an invalid state. [pause short] Isolation means others don't see it mid-flight. [pause short] Durability means once committed, it survives a crash. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A transaction groups multiple statements into one all-or-nothing unit, using Begin Transaction, running your statements, and ending with Commit or Rollback. [pause short]
+
+A C I D, which stands for Atomicity, Consistency, Isolation, and Durability, describes the guarantees the database engine gives you. [pause short]
+
+Attach the same transaction to every command in the unit of work, because forgetting command dot Transaction equals transaction is a subtle, dangerous bug. [pause short]
+
+Keep transactions short, since they hold locks on the rows they touch for as long as they're open. [pause short]
+
+A single statement is already atomic on its own, so reach for explicit transactions when two or more statements must succeed or fail together. [pause short]
+
+Also, E F Core wraps every Save Changes call in an implicit transaction automatically, and you'll see how that works, along with when you need an explicit transaction across multiple calls, in the Transactions and Concurrency lesson later in this module. [pause short]
+
+That's the end of this lesson on transactions. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

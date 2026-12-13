@@ -1,0 +1,109 @@
+Tracking versus no-tracking in E F Core. [pause short] In this lesson, you'll learn why E F Core tracks every entity you query by default, [pause short] how to turn that off for read-only queries, [pause short] and the clear rule for choosing between the two. [pause short]
+
+Every entity a query returns comes with a hidden cost by default. [pause short] E F Core remembers it, just in case you're about to change it. [pause short] Most of the time, when you're only reading data, that memory is pure waste. [pause short]
+
+Picture a product listing page with a hundred products, shown read-only, with nobody editing anything. [pause short] You write the query that feels most natural: context dot Products dot To List Async. [pause short] It works fine. [pause short] But behind the scenes, E F Core just did more work than you asked for. [pause short] For every single one of those hundred products, it took a snapshot of every property value and started watching for changes. [pause short] That's change tracking, the mechanism from the D B Context lesson that makes Save Changes so convenient. [pause short] On a page that'll never call Save Changes at all, that's pure extra work, paid on every single request. [pause short]
+
+By the end of this lesson, you'll know what the change tracker actually does for each entity, [pause short] how As No Tracking skips that work for read-only queries, [pause short] and how to decide which one any query needs. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the plain version. [pause short] By default, every entity a query returns is tracked. [pause short] That means the D B Context keeps a copy of its original values and watches it for changes, [pause short] so that if you call Save Changes later, it knows exactly what to update. [pause short] A no-tracking query skips all of that. [pause short] E F Core still runs the sequel query and hands you back fully filled-in objects. [pause short] It just doesn't bother remembering or watching them afterward. [pause short]
+
+Now here's the technical side. [pause short] You control query tracking behaviour on each query using two methods: As No Tracking, and As Tracking. [pause short] As Tracking is the default, so you rarely need to write it out. [pause short] You can also change the default for an entire context through context dot Change Tracker dot Query Tracking Behavior, [pause short] and individual queries can still override that setting whenever they need to. [pause short]
+
+On the page, you'll see two short lines of code side by side. [pause short] The first line gets a List of Product by awaiting context dot Products dot To List Async. [pause short] Because tracking is the default, E F Core takes snapshots and watches those entities. [pause short] The second line gets a read-only List of Product by awaiting context dot Products dot As No Tracking dot To List Async. [pause short] Here, E F Core returns the exact same data, keeps no snapshot, and watches nothing. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+First, let's look at the problem. [pause short] Tracking is only useful if you plan to save changes. [pause short] Change tracking exists to answer one question later on: what did this entity change to, compared with when it was loaded? [pause short] That question only matters if you're going to call Save Changes. [pause short] A huge share of real-world queries never do. [pause short] Think of dashboards, listing pages, and A P I responses that just read data and send it straight to a user. [pause short] For every one of those queries, tracking is all cost with zero benefit. [pause short] You're holding memory for snapshots that'll never be compared, [pause short] and spending processor time on bookkeeping for changes that'll never happen. [pause short]
+
+And here's the solution. [pause short] As No Tracking lets each query declare whether it plans to write. [pause short] You're telling E F Core, I'm only reading this, so don't bother. [pause short] E F Core skips taking the snapshot, skips the change-tracking bookkeeping, [pause short] and can often build the objects faster too, because it doesn't have to check whether an entity with the same key is already being tracked. [pause short] For apps that mostly read data, which is most apps most of the time, that's a meaningful speed boost for almost no effort. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare a tracked query and a no-tracking query side by side. [pause short]
+
+With a tracked query, E F Core keeps a snapshot of the original values for each entity, [pause short] and registers the entity in the change tracker. [pause short] Any property changes are spotted automatically, [pause short] so Save Changes knows exactly what to update in the database. [pause short] You pay a bit more memory and a bit more work per entity, [pause short] and it's the right default for anything you might modify. [pause short]
+
+With a no-tracking query, no snapshot is kept, so there's nothing to compare against later. [pause short] The entity isn't registered anywhere. [pause short] If you change a property afterward, Save Changes quietly ignores it. [pause short] Building the objects is faster and uses less memory per query, [pause short] making it the right default for read-only displays and A P I data. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace what happens differently for each row when E F Core turns database rows into C sharp objects, a step called materialization. [pause short]
+
+For a tracked query, E F Core runs three steps for every row that comes back. [pause short] First, it checks the change tracker to see if an entity with this primary key is already tracked in this context. [pause short] Second, if not, it creates the entity, saves a snapshot of its starting values, and adds an entry to the change tracker. [pause short] Third, from that point on, any change to a property on that object is detected by comparing it with the stored snapshot when Save Changes runs. [pause short]
+
+For a no-tracking query, those three steps look very different. [pause short] First, E F Core skips the check for whether the entity is already tracked. [pause short] Second, it builds the entity straight from the row, giving you the exact same data and object shape. [pause short] Third, no snapshot is saved and no entry is added anywhere. [pause short] The object is just a plain, disconnected instance, so changing it does nothing E F Core will ever notice. [pause short]
+
+[pause long] A simple example. [pause short]
+
+On the page, you'll see the exact same edit tried on a tracked product and on a no-tracking product. [pause short]
+
+In the tracked version, we load product number one with context dot Products dot First Async, checking where p arrow p dot Id equals equals one. [pause short] Then we set tracked dot Price to twenty-nine ninety-nine, and await context dot Save Changes Async. [pause short] Because the change tracker saw the price change, E F Core sends an update to the database, and the new price is saved. [pause short]
+
+In the no-tracking version, we load product number one using context dot Products dot As No Tracking dot First Async. [pause short] Again we set read Only dot Price to twenty-nine ninety-nine, and await context dot Save Changes Async. [pause short] This time, nothing happens at all. [pause short] The entity isn't tracked, so Save Changes doesn't even know it exists, and the edit is quietly lost. [pause short]
+
+That isn't a bug. [pause short] That's the entire point of As No Tracking. [pause short] It tells E F Core, and anyone reading your code, that this data is strictly for reading. [pause short] Editing a no-tracking entity and expecting it to save is the single most common mistake beginners make here, and we'll look closer at that in a moment. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's look at a real Web A P I controller with two endpoints for the same Product entity. [pause short] The class is Products Controller, taking a Shop D B Context through its constructor and inheriting from Controller Base, with an A P I Controller attribute and a route of A P I slash products. [pause short]
+
+The first endpoint is Get All, marked with H T T P Get. [pause short] It's read-only and never saves anything, so no-tracking is the right choice. [pause short] It runs context dot Products dot As No Tracking, sorts them with Order By on p arrow p dot Name, and finishes with To List Async. [pause short] Then it returns O K with the list of products. [pause short]
+
+The second endpoint is Update Price, marked with H T T P Put for a given id slash price, taking the id and a decimal new Price from the request body. [pause short] It reads, modifies, and then saves, so tracking is required. [pause short] It loads the product with context dot Products dot Find Async, passing the id, which is tracked by default. [pause short] If the product is null, it returns Not Found. [pause short] Otherwise, it sets product dot Price to new Price, awaits context dot Save Changes Async, and returns No Content. [pause short] Because the product was tracked, the update works. [pause short]
+
+Notice that both endpoints use the exact same D B Context and the exact same entity type. [pause short] You decide tracking per query, based on whether that specific request will ever call Save Changes on the results. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Here's an easy way to picture it: a library loan versus a photocopy. [pause short]
+
+A tracked entity is like borrowing a book from a library. [pause short] The library writes down exactly which book you took and what condition it was in when you left, [pause short] specifically so that when you bring it back, they can tell if anything changed. [pause short] That bookkeeping is the whole point, because it's how the library knows what to update in its records. [pause short]
+
+A no-tracking entity is like being handed a photocopy of a page instead. [pause short] You can read it, scribble on it, or even set it on fire. [pause short] The library keeps no record of it at all, because it was never checked out in the first place. [pause short] Handing back a marked-up photocopy and expecting the library's records to update is just like editing a no-tracking entity and expecting Save Changes to notice. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why no-tracking queries are actually faster right away, not just less work later. [pause short]
+
+First, identity resolution is skipped. [pause short] In a tracked query, E F Core checks the change tracker for every row that comes back, asking if an entity with that primary key is already tracked in this context. [pause short] It does that so loading the same row twice gives you the exact same C sharp object in memory, rather than two separate copies. [pause short] No-tracking skips that check completely, turning each row straight into a fresh, disconnected object. [pause short]
+
+Second, no snapshot memory is allocated. [pause short] A tracked entity stores its original values separately from its current values so they can be compared later. [pause short] That takes real memory for every entity in every tracked query, memory that a no-tracking query never asks for. [pause short]
+
+Third, there's a helpful middle ground called As No Tracking With Identity Resolution. [pause short] Suppose a query returns the same entity several times through different relationships, such as many order lines all pointing to the same product. [pause short] Plain no-tracking would create several separate, disconnected copies of that same product. [pause short] As No Tracking With Identity Resolution still skips the snapshot and the change-tracking bookkeeping, [pause short] but it does keep identity resolution turned on. [pause short] That means the same entity by key comes back as the same object instance, without paying for full tracking. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often surprise beginners. [pause short]
+
+First, some people think no-tracking means the query is read-only at the database level too. [pause short] That isn't true. [pause short] As No Tracking only controls what E F Core does with the entities after the query comes back. [pause short] It has nothing to do with database permissions or what sequel is allowed to run. [pause short] It doesn't stop you from filtering with a Where clause, [pause short] and it certainly doesn't stop a completely separate insert, update, or delete elsewhere in the same context. [pause short] It only means that whatever this specific query returns won't be remembered or watched. [pause short]
+
+Second, some people assume two identical no-tracking queries in the same context will return the exact same object. [pause short] They won't, and that's the opposite of how tracked queries behave. [pause short] If you run the same no-tracking query for product number one twice in the same context, [pause short] you get back two separate object instances holding identical data, not the same instance. [pause short] Returning the same instance for the same key is a tracking feature. [pause short] When you skip tracking, you skip that guarantee too, unless you specifically use As No Tracking With Identity Resolution. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is editing a no-tracking entity and wondering why Save Changes does nothing. [pause short] You load with As No Tracking, change a property, call Save Changes, and expect an update in the database. [pause short] Because the entity was never registered with the change tracker, E F Core has no idea it exists, let alone that it changed. [pause short] You don't get an error or an exception. [pause short] The save just does nothing for that entity. [pause short] Use tracked queries, the default without As No Tracking, for anything you plan to modify and save. [pause short] Or if you already have a no-tracking object that you need to update, re-attach it explicitly first using context dot Update or context dot Attach. [pause short]
+
+The second mistake is leaving every query tracked by default on a read-heavy endpoint. [pause short] Imagine a dashboard or listing endpoint that loads hundreds of entities on every request, never calls Save Changes on them, yet never adds As No Tracking either. [pause short] Every single request pays full change-tracking overhead for nothing. [pause short] Get in the habit of using As No Tracking for any query whose results are purely for reading or returning, [pause short] and save tracked queries for the operations that actually edit and save data. [pause short]
+
+The third mistake is assuming As No Tracking disables lazy loading or stops navigation properties from being filled in. [pause short] People add As No Tracking and feel surprised when Include still works, or related objects still show up. [pause short] As No Tracking only changes what happens to tracking state after the objects are built. [pause short] Include and the rest of your query shaping behave the exact same way either way. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's match each common situation to the right choice. [pause short]
+
+For listing pages, dashboards, and A P I responses that only return data, use As No Tracking. [pause short] For loading an entity you're about to modify and save, leave it tracked, which is the default with no extra call needed. [pause short] For a read-heavy service whose queries almost never modify what they load, you can set context dot Change Tracker dot Query Tracking Behavior to Query Tracking Behavior dot No Tracking across the whole context, [pause short] and then add As Tracking explicitly on the few queries that do need it. [pause short] And when the same entity comes back multiple times through relationships in a read-only query, yet object identity still matters, such as deduplicating items in a user interface, use As No Tracking With Identity Resolution. [pause short]
+
+Here's a great rule of thumb. [pause short] Ask one question for every query you write: will I call Save Changes on anything this query returns? [pause short] If the answer is no, add As No Tracking. [pause short] If the answer is yes, leave it tracked. [pause short] Don't guess, because that question has a clear answer for almost every query you'll ever write. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Tracked is a borrowed book. [pause short] The library remembers its condition, so it can spot whatever you changed. [pause short] No-tracking is a photocopy. [pause short] Nobody's watching it, and nobody expects it back. [pause short] Tracking exists purely to make Save Changes work later. [pause short] If there's no save coming later, tracking is a cost with no payoff. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+By default, every E F Core query tracks its results, taking snapshots and watching for changes so Save Changes works. [pause short] Calling As No Tracking skips all that bookkeeping for queries whose results will never be saved, making your queries faster and lighter on memory. [pause short] Changing a no-tracking entity and calling Save Changes does nothing at all, because the entity was never registered with the change tracker. [pause short] As No Tracking With Identity Resolution gives you the middle ground, ensuring the same key returns the same object instance without the full tracking cost. [pause short] And for every query, just ask one question: will anything this returns be modified and saved? [pause short] If not, no-track it. [pause short]
+
+That's the end of this lesson on tracking versus no-tracking. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

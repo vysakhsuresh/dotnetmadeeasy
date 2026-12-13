@@ -1,0 +1,93 @@
+Deferred execution. [pause short] In this lesson, you'll learn about the gap between writing a query and actually running it, [pause short] and how to avoid the surprising bugs this gap can cause. [pause short]
+
+Every lesson you've done so far in this module has relied on a secret. [pause short] When you write a line of link code to filter products, [pause short] it doesn't actually do any filtering right away. [pause short] It's time to talk about that properly. [pause short] If you don't understand this, [pause short] you'll run into bugs where a query gives you different results the second time you use it, [pause short] even if you didn't change the query itself. [pause short] We'll look at what this means, [pause short] why it's built this way, [pause short] and how it connects back to the machines that run your code behind the scenes. [pause short]
+
+[pause long] What is it? [pause short]
+
+Deferred execution is a fancy way of saying that writing a link query doesn't run it. [pause short] When you call methods like dot Where, [pause short] dot Select, [pause short] dot Order By, [pause short] or dot Group By, [pause short] you're just building a small object. [pause short] That object is a description of the work you want to do later. [pause short] None of your logic actually runs yet. [pause short] The real work only starts the moment you actually try to look at the results. [pause short] That might be in a foreach loop, [pause short] or when you call something like dot To List or dot Count. [pause short]
+
+To be more technical, [pause short] a query variable of type I enumerable of T doesn't hold a list of results. [pause short] It holds a plan. [pause short] It's a chain of objects where each one wraps around the one before it. [pause short] Nothing happens until something calls Get Enumerator and starts pulling items through using a method called Move Next. [pause short] That's exactly what a foreach loop does under the hood. [pause short] Until that first pull happens, [pause short] the query is just sitting there. [pause short] No filters have run, [pause short] no errors have been thrown, [pause short] and nothing has changed in your program. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Imagine if link worked the other way, [pause short] where every step ran immediately. [pause short] This is called eager evaluation. [pause short] If you had a list of products and filtered for expensive items, [pause short] the computer would have to look through every single product right then. [pause short] If you then filtered that result for items in stock, [pause short] it would have to go through the whole list all over again. [pause short]
+
+That would be a lot of wasted work. [pause short] It would be especially slow if you were building a query piece by piece, [pause short] or if you only ended up needing the first few results. [pause short] Deferred execution lets you stack up your instructions into a single plan. [pause short] You only pay the cost of the work once, [pause short] at the moment you actually need the answer. [pause short] It's also what makes I queryable of T work, [pause short] because it allows link to translate your whole plan into sequel for a database before anything actually runs. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Think of it as two separate stages. [pause short] First, you declare the query. [pause short] You might write var query equals products dot Where, [pause short] checking if the stock is greater than zero. [pause short] At this point, nothing has run and no items have been touched. [pause short] The query variable just says, [pause short] when someone asks, [pause short] filter the products using this rule. [pause short]
+
+The second stage is running the query. [pause short] This happens when you use a foreach loop, [pause short] or call dot To List or dot Count. [pause short] Only now does your rule actually run against each item. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at the steps the computer takes. [pause short]
+
+First, when you call a link operator, [pause short] it builds an iterator object. [pause short] If you call dot Where, [pause short] it makes an object that remembers your original list and your filtering rule. [pause short]
+
+Second, if you chain more methods together, [pause short] like dot Select or dot Order By, [pause short] each one wraps around the previous one. [pause short] It's like a set of nesting dolls. [pause short] Each doll says, [pause short] when I'm asked for an item, [pause short] I'll pull one from the doll inside me first. [pause short]
+
+Third, the work is triggered when you enumerate the results. [pause short] A foreach loop or a method like dot To List starts the process by asking for the first item. [pause short]
+
+Fourth, each item flows through the whole chain, [pause short] one at a time. [pause short] The outermost part of the query pulls from the part inside it, [pause short] which pulls from the next part, [pause short] all the way down to the original source. [pause short] They don't process all the items at one stage and then move to the next, [pause short] they process one item through every stage before moving to the next item. [pause short]
+
+[pause long] Simple examples. [pause short]
+
+There are two classic traps that catch people who don't know about deferred execution. [pause short]
+
+The first trap is that a query is re-evaluated every time you use it. [pause short] Imagine you have a list with a wireless mouse, [pause short] a standing desk, [pause short] and a lamp that's out of stock. [pause short] You write a query called in stock to filter for items with stock greater than zero. [pause short] If you call dot Count on that query, [pause short] it runs the filter and tells you there are two items. [pause short]
+
+But then, [pause short] you add a new pair of headphones to your original list. [pause short] If you call dot Count on that same in stock query again, [pause short] it tells you there are now three items. [pause short] The query didn't take a snapshot of the list when you wrote it. [pause short] It's a standing instruction. [pause short] Every time you ask it for a count, [pause short] it looks at the list as it exists right then. [pause short]
+
+The second trap is about captured variables. [pause short] Imagine you have a variable called threshold set to fifty. [pause short] You write a query to find products cheaper than that threshold. [pause short] But before you actually use the query, [pause short] you change the threshold variable to five hundred. [pause short]
+
+When you finally run the foreach loop to see the results, [pause short] the query will use five hundred, [pause short] not fifty. [pause short] This is because the query holds onto the variable itself, [pause short] not the value it had at the start. [pause short] Since the query doesn't actually run until the foreach loop, [pause short] it sees whatever value the variable has at that later moment. [pause short] This can cause very subtle bugs if you aren't careful. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Think about a service that creates a report for today's orders. [pause short] It might have a method that gets the current date and sets up a query to filter orders for that date. [pause short] It looks like it's taking a snapshot of today, [pause short] but it's not. [pause short]
+
+If you call that method at noon and check the count, [pause short] it filters the orders right then. [pause short] If a new order comes in and you check the count again at five P M, [pause short] the count will be higher. [pause short] The query is re-filtering the list every single time. [pause short]
+
+Whether this is a bug or a feature depends on what you want. [pause short] If you want the report to always show the latest data, [pause short] it's perfect. [pause short] But if you needed a stable snapshot of what the data looked like at noon, [pause short] this is a bug. [pause short] To fix it, [pause short] you would need to force the query to run immediately by using dot To List, [pause short] which we'll cover in the next lesson. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a link query as a recipe, [pause short] not a finished meal. [pause short] Writing down a recipe that says, [pause short] take the vegetables, [pause short] throw away any that are wilted, [pause short] and chop them, [pause short] doesn't put food on the table. [pause short] Nothing gets chopped or sorted until someone actually starts cooking. [pause short]
+
+If the vegetables in your pantry change between the time you wrote the recipe and the time you start cooking, [pause short] you'll be cooking with whatever is in the pantry right then. [pause short] The recipe is the query, [pause short] and the cooking is the enumeration. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+This all works because of something called a state machine. [pause short] Back in the Foundations module, [pause short] we talked about the yield return keyword. [pause short] When you use yield return, [pause short] the compiler rewrites your code into a hidden class. [pause short] This class is a little machine that remembers exactly where it paused, [pause short] so it can pick up right there the next time it's asked for an item. [pause short]
+
+Methods like dot Where and dot Select are built using yield return. [pause short] When you call them, [pause short] you're just creating one of these little machines. [pause short] The code inside them hasn't actually run yet. [pause short] A foreach loop is just a convenient way to keep asking that machine for the next item until it runs out. [pause short] Every time the loop asks for an item, [pause short] a little bit of your filtering or selection logic runs. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+People often use the terms deferred execution and lazy evaluation to mean the same thing. [pause short] In the world of link, [pause short] they both describe the same behavior: [pause short] the work doesn't happen until it's needed. [pause short] You can treat them as synonyms. [pause short]
+
+Another point of confusion is that not every operator works item-by-item. [pause short] Methods like dot Order By and dot Group By are still deferred, [pause short] meaning they don't start until you ask for a result. [pause short] However, [pause short] once you ask for even the very first item, [pause short] they have to look at every single item in the source list to figure out the order or the groups. [pause short] This is different from dot Where, [pause short] which can give you the first item as soon as it finds one that matches. [pause short] So, [pause short] while they all wait to start, [pause short] some have to do more work than others before they can give you the first answer. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is thinking a query variable already holds your results. [pause short] It doesn't. [pause short] It only holds the instructions. [pause short] If you need a permanent snapshot of the data, [pause short] you have to force it to run. [pause short]
+
+The second mistake is running an expensive query more than once without realizing it. [pause short] If you call dot Count on a query and then use a foreach loop on that same query, [pause short] you're running the whole filtering process twice. [pause short] If your filter does something slow, [pause short] like talking to a database or doing a heavy calculation, [pause short] this will slow down your app. [pause short] You should decide if it's better to run it once and save the results in a list. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Deferred execution is the right choice when you're building a query in several steps, [pause short] or when you want the query to always show the most current data. [pause short] It's also essential when working with databases through I queryable. [pause short]
+
+On the other hand, [pause short] you should force the query to run immediately if you need a stable snapshot that won't change, [pause short] or if you're going to look at the results multiple times and want to avoid doing the work twice. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Writing a query is describing what should happen later. [pause short] Enumerating a query is making it happen right now. [pause short] A link query variable holds instructions, [pause short] not results. [pause short] Every time you look at it, [pause short] it re-runs the whole plan against the current state of your data. [pause short] And remember, [pause short] a rule in a query captures the variable itself, [pause short] not the value it had when you wrote the rule. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Most link operators build a description of work, [pause short] and nothing runs until you look at the results. [pause short] A deferred query re-runs in full every single time you use it, [pause short] using whatever data is available at that moment. [pause short] If you use a variable inside your query, [pause short] it will use the value that variable has when the query runs, [pause short] not when it was written. [pause short] This whole system is powered by the same state machine logic as yield return. [pause short] When you need a stable, [pause short] one-time snapshot, [pause short] you'll need to use immediate execution instead. [pause short]
+
+That's the end of this lesson on deferred execution. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

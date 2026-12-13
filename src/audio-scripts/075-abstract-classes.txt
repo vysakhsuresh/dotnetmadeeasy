@@ -1,0 +1,155 @@
+Abstract classes. [pause short] In this lesson, you'll learn how to share real, working code across related classes, [pause short] while still forcing each class to provide its own missing pieces. [pause short]
+
+Sometimes you don't just want to define a contract. [pause short] You also want to hand out some of the actual implementation. [pause short] That's what an abstract class is for. [pause short]
+
+Picture a payment system with three gateways: Stripe, PayPal, and a bank-transfer A C H processor. [pause short] All three need to log every attempt, [pause short] retry when there's a temporary network hiccup, [pause short] and record a transaction in the database when they're done. [pause short] That part's identical, word for word, in all three. [pause short] But the actual step of sending the payment to the network is completely different for each gateway. [pause short]
+
+If you model this using only an interface, you have a problem. [pause short] You'll end up copy-pasting the exact same logging, retry loop, and error handling into Stripe Gateway, PayPal Gateway, and A C H Gateway. [pause short] That's three identical copies, [pause short] and three chances for things to drift out of sync when someone fixes a bug in one of them. [pause short]
+
+On the page, you can see a Stripe Gateway class doing just that. [pause short] Its Charge method logs the attempt, [pause short] runs a loop up to three times, [pause short] catches temporary exceptions to retry, [pause short] and throws a Payment Failed Exception if all attempts fail. [pause short] Having to repeat that whole block in every gateway is messy and fragile. [pause short]
+
+An abstract class solves this cleanly. [pause short] It lets you write that shared logging and retry logic once, in one place. [pause short] At the same time, it forces every gateway to supply its own network call. [pause short] It's a base class with one piece deliberately left blank, [pause short] where the compiler refuses to let anyone forget to fill it in. [pause short]
+
+In this lesson, you'll learn what an abstract class guarantees, [pause short] how abstract methods differ from plain virtual methods, [pause short] when to choose an abstract class over an interface, [pause short] and how to compare the two side by side. [pause short]
+
+[pause long] What is an abstract class? [pause short]
+
+An abstract class is a class you can never create directly using the word new. [pause short] It exists purely to be inherited by other classes. [pause short]
+
+Inside, it can have normal fields, properties, and fully written methods, just like any regular class. [pause short] But it can also declare abstract members. [pause short] An abstract member is a method or property with a name and parameters, but no body at all. [pause short] Every non-abstract class that inherits from it is strictly required to provide that missing body. [pause short]
+
+On the page, there's an example called Payment Gateway. [pause short] It has a protected Logger field and a constructor that sets it up. [pause short] That part's fully implemented and shared by every child class. [pause short] Below that, it declares an abstract method called Send To Network, which takes a payment request and returns a payment result. [pause short] Notice that this method has no body, no curly brackets, and no default code. [pause short]
+
+If you try to write new Payment Gateway in your program, the compiler immediately stops you with an error. [pause short] You can't create an instance of an abstract class on its own. [pause short]
+
+Two rules define the whole feature. [pause short] First, an abstract class can't be instantiated by itself. [pause short] Second, an abstract member has zero implementation in the base class, [pause short] and only gets an implementation when a child class overrides it. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Without abstract classes, you're stuck between two unsatisfying choices when several classes need to share logic but must supply one unique piece. [pause short]
+
+Your first choice would be a plain base class with a virtual method. [pause short] You could give Send To Network a fake default body that throws a Not Implemented Exception. [pause short] But that's dangerous. [pause short] Nothing stops someone from creating a new gateway class and completely forgetting to override the method. [pause short] The code compiles cleanly, [pause short] and it only blows up when a customer tries to pay at runtime. [pause short]
+
+Your second choice would be an interface alone. [pause short] An interface does force every class to provide Send To Network, which is great. [pause short] But an interface gives you nowhere to put the shared logging and retry logic, [pause short] unless you duplicate it everywhere. [pause short] While modern C sharp allows default interface methods, interfaces still can't hold instance fields like a logger or a database connection. [pause short]
+
+An abstract class was designed specifically to give you the best of both worlds. [pause short] You get real, inherited code for the parts that are genuinely identical, [pause short] plus a compile-time guarantee, [pause short] not just a runtime hope, [pause short] that every child class fills in the blanks. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how the work gets split up between what's shared and what's forced. [pause short]
+
+At the top sits Payment Gateway, marked as abstract. [pause short] You can't instantiate it. [pause short] It holds the concrete Charge method, which contains the logging, the retry loop, and the transaction recording. [pause short] It also declares the abstract Send To Network method, with no default and no fallback. [pause short]
+
+Underneath sit three concrete child classes: Stripe Gateway, PayPal Gateway, and A C H Gateway. [pause short] Each one inherits the complete Charge method for free. [pause short] Each one only needs to write its own unique Send To Network method. [pause short]
+
+Because the retry logic lives in exactly one place, [pause short] fixing a bug there fixes it for all three gateways at once. [pause short] And if someone adds a fourth gateway tomorrow and forgets to implement Send To Network, [pause short] the code won't even compile. [pause short] You can never accidentally ship an incomplete gateway. [pause short]
+
+[pause long] Abstract methods versus virtual methods. [pause short]
+
+Both abstract and virtual methods use the same behind-the-scenes machinery to call the right code at runtime, [pause short] but they make very different promises to anyone writing a child class. [pause short]
+
+Let's compare them across five points. [pause short]
+
+First, does the method have a body in the base class? [pause short] For a virtual method, yes, it has a real default implementation. [pause short] For an abstract method, no, it has no body at all. [pause short]
+
+Second, can the declaring class be instantiated? [pause short] For a virtual method, yes, you can create the class normally. [pause short] For an abstract method, no, the containing class must be marked abstract. [pause short]
+
+Third, must a child class override it? [pause short] For a virtual method, overriding is optional. [pause short] For an abstract method, overriding is mandatory for any concrete child class, and the compiler enforces it. [pause short]
+
+Fourth, what happens if a child class doesn't override it? [pause short] With a virtual method, the child class quietly uses the base class's default behavior. [pause short] With an abstract method, the code won't compile, [pause short] unless that child class is also marked abstract. [pause short]
+
+And fifth, what keyword do you use to override it? [pause short] Both use the exact same override keyword. [pause short]
+
+Here's the essential difference in plain English. [pause short] A virtual method says, here's a reasonable default, override it if you want something different. [pause short] An abstract method says, there's no reasonable default, you must decide. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a report generator with different kinds of sections. [pause short]
+
+On the page, there's an abstract base class called Report Section. [pause short] It takes a Title in its constructor, [pause short] and it has a concrete method called Render. [pause short] Render builds a heading using the title, [pause short] then calls an abstract method named Render Body, [pause short] followed by a new line. [pause short] Render Body is marked abstract because a summary text and a data table format their contents in completely different ways. [pause short] There's no sensible default body. [pause short]
+
+Next, there are two concrete classes. [pause short] Summary Section takes a title and a summary string, inherits from Report Section, [pause short] and overrides Render Body to return that string. [pause short] Table Section takes a title and a list of rows, inherits from Report Section, [pause short] and overrides Render Body by joining all the rows together with line breaks. [pause short]
+
+When you use them, you can put both sections into a single array of Report Section. [pause short] You loop over the array and call Render on each one. [pause short] The shared Render method handles the headings for both, [pause short] while each section's own Render Body method provides its custom content. [pause short] If Summary Section had forgotten to override Render Body, the compiler would've stopped the build on the spot. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's examine the full payment gateway hierarchy. [pause short]
+
+The abstract base class, Payment Gateway, accepts a logger and a transaction store in its primary constructor. [pause short] It provides a concrete Charge method. [pause short] Notice that Charge is deliberately not marked virtual. [pause short] That's intentional, because no child class should ever be allowed to skip the retry loop or the logging. [pause short]
+
+Inside Charge, it logs the start of the charge using the gateway's name. [pause short] Then it loops through three attempts. [pause short] In each attempt, it calls Send To Network, [pause short] records the successful transaction in the store, [pause short] and returns the result. [pause short] If a transient exception happens before the third attempt, it logs a warning and retries. [pause short] If all three attempts fail, it throws a Payment Failed Exception. [pause short]
+
+Below Charge, the base class declares two abstract members: [pause short] an abstract string property called Gateway Name, [pause short] and the abstract Send To Network method. [pause short]
+
+Now look at Stripe Gateway. [pause short] It takes a logger, a store, and a Stripe client. [pause short] It passes the logger and store up to the base constructor. [pause short] Then it only needs two small overrides: [pause short] it sets Gateway Name to Stripe, [pause short] and its Send To Network method calls the Stripe client's Create Charge method using the card token. [pause short]
+
+Next is A C H Gateway for bank transfers. [pause short] It sets Gateway Name to A C H, [pause short] and its Send To Network method calls Initiate Transfer using a bank account number. [pause short] Bank transfers take a few days to settle, so it returns a pending status rather than an instant payment, [pause short] and that's completely fine. [pause short] The shared Charge loop doesn't care how the network settles, only that it gets a result. [pause short]
+
+This design's rock solid for four reasons. [pause short] First, the retry algorithm is written once and shared by all gateways. [pause short] Second, Gateway Name and Send To Network have no generic default, so forcing every subclass to decide is correct. [pause short] Third, the shared constructor guarantees that every single gateway has a logger and a store. [pause short] And fourth, adding a new gateway in the future, like a wire transfer processor, only requires writing a tiny class with two members. [pause short] The core retry logic is never touched and never put at risk. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see what the compiler and the runtime actually do behind the scenes. [pause short]
+
+First, the compiler blocks instantiation at compile time. [pause short] If you write new on an abstract class, the compiler refuses to generate any executable instructions. [pause short]
+
+Second, abstract members are really just virtual members without a body. [pause short] Under the hood, dot net still reserves a slot for an abstract method in the type's internal method table, [pause short] exactly as it does for a virtual method. [pause short] The base class just leaves that slot unassigned. [pause short] When a concrete child class overrides it, it fills that slot with its own code. [pause short] Once the program runs, calling the method uses the exact same fast dispatch mechanism as regular polymorphism. [pause short]
+
+Third, the compiler checks for completeness on every single class. [pause short] If a class inherits from Payment Gateway and doesn't implement every single abstract member, [pause short] it can't compile as a concrete class. [pause short] Its only choice is to mark itself abstract too. [pause short]
+
+Fourth, abstract classes still have constructors and fields. [pause short] Even though you can't call new on the abstract class directly, [pause short] whenever you create a child object, C sharp runs the abstract base constructor first, [pause short] making sure all base fields and invariants are set up properly. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Since C sharp eight introduced default interface methods, an interface can also carry a body for some of its members, [pause short] which makes the boundary look blurrier than it used to be. [pause short] It isn't, once you look at what each can actually hold. [pause short]
+
+Let's look at six key differences. [pause short]
+
+First, instance fields and internal state. [pause short] An abstract class can hold instance fields and private variables. [pause short] An interface can't declare instance fields at all. [pause short]
+
+Second, constructors. [pause short] An abstract class can have constructors that run whenever a derived object is made. [pause short] An interface can't have constructors. [pause short]
+
+Third, multiple inheritance. [pause short] In C sharp, a class can inherit from only one class, abstract or not. [pause short] But a class can implement as many interfaces as you like. [pause short]
+
+Fourth, access modifiers. [pause short] Abstract classes can use public, protected, private, and internal on their members. [pause short] Interface members are almost always public. [pause short]
+
+Fifth, the meaning they express. [pause short] An abstract class says, this object is a specific kind of thing, sharing real behavior. [pause short] An interface says, this object can perform this specific capability. [pause short]
+
+And sixth, their best use. [pause short] Use an abstract class for a close family of related classes with real shared code. [pause short] Use an interface for a contract that totally unrelated classes can agree to follow. [pause short]
+
+In everyday programming, the single-inheritance rule is the biggest practical trade-off. [pause short] A class only gets one base class. [pause short] Choosing an abstract base spends that single inheritance slot. [pause short] An interface never costs you that slot, [pause short] because you can implement a dozen of them on the same class. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using an abstract class purely as a contract, with zero shared implementation. [pause short] On the page, there's an example called I Notification Channel Wrong. [pause short] Every single member in it is marked abstract, with no shared code and no shared fields. [pause short] That burns the derived class's only inheritance slot for zero benefit. [pause short] If you don't have code to share, use an interface instead. [pause short]
+
+The second mistake is making a member abstract when a sensible default already exists. [pause short] If ninety-five percent of your child classes would write the exact same code for a method, [pause short] forcing them all to write it out creates useless repetition and gives each implementation a chance to diverge by accident. [pause short] Instead, make it a virtual method with a sensible default body, [pause short] and let only the rare exceptions override it. [pause short] Save the abstract keyword for when there's truly no default. [pause short]
+
+The third mistake is reaching for an abstract class when you really need multiple capabilities on a single class. [pause short] Imagine you have an abstract Auditable Entity class and an abstract Cacheable Entity class. [pause short] If you have a class that needs to be both auditable and cacheable, it can't inherit from both. [pause short] C sharp doesn't permit multiple base classes. [pause short] The right design is to make each capability an interface, like I Auditable and I Cacheable, [pause short] which a single class can easily implement together. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for an abstract class when three things are true. [pause short] First, you have a clear is-a relationship and real, non-trivial code that subclasses would otherwise copy and paste. [pause short] Second, you want to guarantee at compile time that every child class supplies specific missing pieces. [pause short] And third, the group of classes belongs together inside your own codebase, where you control both the base class and the child classes. [pause short]
+
+Here's a great rule of thumb to keep in your pocket. [pause short] If you can describe your base class as, here's the shared engine, plus one part only you can fill in, [pause short] choose an abstract class. [pause short] If you describe it as, here's a capability, go implement it however you like, [pause short] choose an interface. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of an abstract class as an engine that's already built, [pause short] where one part is deliberately left out for you to supply. [pause short] An abstract method is a promise with no safety net: [pause short] the compiler won't let your program build until you keep that promise. [pause short]
+
+Remember, a class can inherit from only one base class, so spend that slot wisely. [pause short] An abstract class with no shared code should've been an interface. [pause short] And while abstract means no default exists, [pause short] virtual means here's a default, change it if you must. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+An abstract class can never be created with new, [pause short] and it can mix ready-to-run methods with abstract methods that have no body. [pause short]
+
+Every concrete child class is forced by the compiler to implement every abstract member, [pause short] preventing bugs before your code ever runs. [pause short]
+
+Abstract classes exist to combine shared code with an enforced contract. [pause short] If you don't have code to share, use an interface instead. [pause short]
+
+A class can inherit from only one abstract class, but it can implement many interfaces. [pause short] That inheritance limit is the biggest practical difference. [pause short]
+
+And finally, while modern interfaces can have default methods, [pause short] they still can't hold instance fields or run constructors. [pause short] When you need shared internal state, an abstract class is still the right tool. [pause short]
+
+That's the end of this lesson on abstract classes. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

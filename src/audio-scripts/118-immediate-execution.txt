@@ -1,0 +1,95 @@
+Immediate execution. [pause short] In this lesson, you'll learn how to force a query to run right now, [pause short] and why that's sometimes exactly what you need. [pause short]
+
+Sometimes a recipe isn't what you want. [pause short] You want the finished meal, plated, right now, and staying exactly as it is. [pause short] The previous lesson ended with a promise. [pause short] When a deferred query keeps re-running against a source that's changing, and that's a bug instead of a feature, there's a fix. [pause short] This lesson is that fix. [pause short] A small family of link operators exist for exactly one purpose. [pause short] They force a query to run right now, once, and hand you back a real, finished collection that nothing can silently change later. [pause short] We'll cover how to use these tools to avoid repeated work, take snapshots of your data, and avoid a common bug called multiple enumeration. [pause short]
+
+[pause long] What is it? [pause short]
+
+Immediate execution is the opposite of deferred execution. [pause short] When you call one of these operators, it walks through the entire query chain right then and there. [pause short] It produces every result and stores it all in a real collection sitting in memory. [pause short] Nothing about the result is instructions to run later anymore. [pause short] It's already done. [pause short]
+
+Technically, an operator that forces immediate execution walks through its source fully. [pause short] It calls Get Enumerator and then Move Next in a loop until it's finished. [pause short] It copies every item into a new, independent data structure before returning. [pause short] The four most common ones are To List, which returns a List of T, [pause short] To Array, which returns an array, [pause short] To Dictionary, which returns a Dictionary, [pause short] and To Hash Set, which returns a Hash Set. [pause short] Each one returns a genuinely different type than the lazy I enumerable you get from Where or Select. [pause short] That type change is a visible signal in your code that this is a finished result, not a pending computation. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Deferred execution is usually the right choice, but it creates three problems when a query is used more than once or handed to another part of your program. [pause short]
+
+The first problem is repeated re-evaluation. [pause short] If you walk through the same deferred query twice, the entire chain of filters and sorts runs twice. [pause short] That's wasted work. [pause short]
+
+The second problem is that you don't get a stable snapshot. [pause short] If your data source changes between two uses of the query, a deferred query silently reflects that new state. [pause short] Sometimes that's a bug. [pause short]
+
+The third problem is multiple enumeration bugs. [pause short] If you pass a deferred query into a method that looks at it more than once, like once to count it and once to loop through it, it can produce inconsistent results or run expensive work twice by accident. [pause short]
+
+The fix is to force it once, deliberately. [pause short] Using To List or To Array runs the chain exactly once, right now. [pause short] It gives you back a plain collection that behaves like any other, with no hidden re-computation ever. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare a deferred query to a materialized result. [pause short] Imagine a query called in stock query that looks at products where stock is greater than zero. [pause short] That's just a recipe. [pause short] If you walk through it twice, the filter runs twice and sees the source's current state each time. [pause short] Now imagine a snapshot called in stock snapshot that uses the same filter but adds To List at the end. [pause short] That's a finished dish. [pause short] If you walk through that twice, the filter doesn't run again. [pause short] Both loops just read the stored list. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at how To List works step by step. [pause short]
+
+Step one. [pause short] Calling To List starts the process immediately. [pause short] Unlike Where or Select, it doesn't return a lazy wrapper. [pause short] It starts looking at the source right inside its own code. [pause short]
+
+Step two. [pause short] It pulls every item through the whole chain, one by one. [pause short] Each step drives the operators like Where and Select to actually run their logic for that one item. [pause short]
+
+Step three. [pause short] Each result is copied into a buffer. [pause short] To List adds every item it receives into a new list, growing it as needed. [pause short]
+
+Step four. [pause short] The finished, independent list is returned. [pause short] Once the source is empty, the whole chain has run completely. [pause short] The returned list has no further connection to the original query or its source. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's take a scenario with a list of products. [pause short] We have a record called Product with an I D, a Name, and a Stock level. [pause short] Our list has a mouse, a desk, and a lamp. [pause short]
+
+If we use a deferred query to find items in stock, and then we add a new product to the original list, the count of that query changes from two to three. [pause short] It's silently updating because it's just a recipe. [pause short]
+
+But if we use To List to create a snapshot, the count stays at two. [pause short] Even after we add a new monitor arm to the products, the snapshot is frozen at the moment To List ran. [pause short] It's a completely independent copy. [pause short]
+
+You can also use To Dictionary and To Hash Set. [pause short] They force execution the same way but shape the result differently. [pause short] To Dictionary is great for fast lookups by an I D, [pause short] and To Hash Set is great for fast membership checks and removing duplicates. [pause short] Both of these walk the whole source right now and package the result for your specific needs. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real application, you might have a Daily Report Service. [pause short] When someone asks for today's orders, you want to give them a stable snapshot. [pause short]
+
+The method Get Todays Orders uses a filter to find orders from today and then calls To List. [pause short] Notice that the return type is a List of Order, not an I enumerable. [pause short] That's a deliberate decision. [pause short] It signals to whoever calls the method that they're getting a finished, stable result. [pause short] If a new order comes in later that day, the report you already generated won't change. [pause short] This pattern of forcing execution right before a result leaves a method is very common in production code. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of it as a photograph, not a live camera feed. [pause short] A deferred query is like a live camera pointed at your pantry. [pause short] Check it now, and you see what's there. [pause short] Check it in an hour, and you see whatever is there then. [pause short] Calling To List is like snapping a photograph. [pause short] The instant the shutter clicks, that moment is frozen forever. [pause short] Someone could empty the pantry a second later, but the photograph doesn't change. [pause short] That's the guarantee To List gives you. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why aggregate methods also force execution. [pause short]
+
+Step one. [pause short] Methods like Count, Sum, Any, and First all force execution too. [pause short] To produce a single result, like a sum or a count, they have to look at the source right then. [pause short] There's no lazy version of a sum. [pause short] They just return one value instead of a whole collection. [pause short]
+
+Step two. [pause short] Some of these can stop early. [pause short] First and Any still force execution immediately, but they stop the moment they've seen enough. [pause short] Any stops at the first match it finds. [pause short] But Count and Sum have to see every single item to give you the final answer. [pause short]
+
+Step three. [pause short] To List itself is built with an ordinary loop, not a yield return. [pause short] This is the big difference. [pause short] Where is an iterator that does no work when you call it. [pause short] To List is just a plain for each loop that adds items to a list and returns it. [pause short] That's why calling it runs everything before the method even returns. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, you might wonder about To List versus To Array. [pause short] They both force execution the same way. [pause short] The difference is what you do next. [pause short] A list can grow or shrink, but an array's size is fixed forever. [pause short] Use To Array when the result is finished changing, and use To List if you might need to add or remove items later. [pause short]
+
+Second, remember that immediate execution doesn't mean it's not lazy at the start. [pause short] Nothing runs until you actually reach the To List call at the end of the chain. [pause short] The Where and Select calls before it are still deferred until that moment. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is calling To List in the middle of a chain and then continuing to filter. [pause short] If you filter for stock, then call To List, then filter for price, you've wasted memory. [pause short] You should chain all your filters first and call To List exactly once at the very end. [pause short]
+
+The second mistake is forcing execution just to be safe, even when you don't need to. [pause short] Don't just add To List to every query out of habit. [pause short] Deferred execution is the right default. [pause short] Only reach for To List when you have a specific reason, like needing a snapshot or avoiding repeated work. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should force immediate execution when the result will be looked at more than once, [pause short] when you need a stable snapshot that won't change, [pause short] when a result is leaving a method or an A P I, [pause short] or when you need fast lookups using a dictionary or a hash set. [pause short]
+
+You should stay deferred when the query is only going to be looked at once, [pause short] when you're still building the query with more filters, [pause short] or when you actually want the query to show the live, current state of your data. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A deferred query is a recipe where nothing has been cooked yet. [pause short] To List and To Array mean you cook it once, right now, and put the finished plate on the table. [pause short] Turning it into a real collection gives you a fixed, independent result. [pause short] Aggregation methods like Count and Sum also force execution, but they return one value instead of a collection. [pause short] Remember to force execution deliberately for a real reason, not just automatically. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+To List, To Array, To Dictionary, and To Hash Set force a deferred query to run fully right now and store the result. [pause short] Aggregation methods like Count, Sum, and First also force execution because they need to see the data to give you an answer. [pause short] You should force execution when a result will be used multiple times, needs to be a stable snapshot, or is crossing a method boundary. [pause short] Always call the forcing operator at the very end of a chain, never in the middle. [pause short] And finally, remember that deferred execution is still the right default for most of your link code. [pause short]
+
+That's the end of this lesson on immediate execution. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,111 @@
+Custom LINQ extensions. [pause short] By the end of this lesson, you'll know how to build your own reusable tools that snap into any query exactly like the built-in ones. [pause short]
+
+Every LINQ operator we've used in this module is actually just a static extension method on I enumerable of T. [pause short] The previous lesson said so directly. [pause short] Microsoft doesn't have some private compiler trick that's unavailable to you. [pause short] If Where and Select are just methods, you can write a method exactly like them. [pause short] It will chain into a LINQ query exactly the way they do. [pause short] Once your codebase has a filtering pattern it repeats constantly, that's precisely when you should write one. [pause short]
+
+This lesson covers how to write your own LINQ style extension method on I enumerable of T. [pause short] We'll use a practical Where Not Null helper as our running example. [pause short] We'll also see how it connects back to the extension methods we met earlier in the course, [pause short] and how to preserve deferred execution correctly using yield return. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A custom LINQ extension is your own static method, written the same way Where or Select is. [pause short] It extends I enumerable of T and can be dot chained into a LINQ query alongside every built-in operator. [pause short] To the compiler, there's no difference between yours and Microsoft's. [pause short]
+
+Now for the technical definition. [pause short] An extension method requires exactly three things. [pause short] You need a static method, [pause short] inside a static class, [pause short] and the first parameter must be marked with the word this. [pause short]
+
+On the page, there's a code block for a class called Enumerable Extensions. [pause short] It's a public static class. [pause short] Inside is a public static method called Where Not Null. [pause short] It's a generic method that works with any type T. [pause short] The first parameter is written as this I enumerable of nullable T source. [pause short] There's also a rule at the top saying T must be a class. [pause short] Inside the method, it uses a for each loop to go through every item in the source collection. [pause short] If an item is not null, it uses yield return to pass that item back. [pause short]
+
+The this I enumerable of nullable T source parameter is what lets you call it as products dot Where Not Null, [pause short] instead of having to write Enumerable Extensions dot Where Not Null and passing products as an input. [pause short] This is identical to how the compiler treats every built-in LINQ method. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that some filtering and shaping patterns show up over and over in your code, [pause short] but LINQ has no built-in operator for them. [pause short] Without a custom extension, that repeated logic gets copy pasted, or buried inline, every single time. [pause short]
+
+On the page, you'll see an example of the same skip the nulls logic rewritten inline again and again. [pause short] For valid names, we call Where and use a small piece of code to check if the name is not null. [pause short] Then we call Select to tell the compiler the result is definitely a name. [pause short] We have to do the same for valid emails and valid addresses. [pause short] It even needs a null forgiving operator at the end to keep the compiler happy. [pause short]
+
+Now look at the version using our custom extension. [pause short] It's written once and reused everywhere. [pause short] We just write raw names dot Where Not Null, [pause short] raw emails dot Where Not Null, [pause short] and raw addresses dot Where Not Null. [pause short] The compiler now knows the result has no nulls. [pause short]
+
+Beyond avoiding repetition, Where Not Null genuinely improves on the manual version. [pause short] It returns an I enumerable of T, not a nullable T, [pause short] after the filtering is done. [pause short] This means the compiler's analysis correctly understands that every remaining item is guaranteed to be non null. [pause short] You don't need that null forgiving exclamation mark operator later on. [pause short] A well designed custom extension doesn't just save keystrokes, [pause short] it can express an intent that LINQ's built-in operators don't capture on their own. [pause short]
+
+[pause long] The big picture. [pause short]
+
+A custom extension slots into a chain like any built-in one. [pause short] Imagine a sequence of events. [pause short] It starts with raw emails. [pause short] Then it goes to dot Where Not Null, which is your method. [pause short] Then it goes to dot Where, where you check if it ends with dot com, which is Microsoft's method. [pause short] Finally it goes to dot Order By, which is also Microsoft's method. [pause short] To the compiler, and to anyone reading the chain, there's no visible seam between them. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at writing a custom LINQ extension, step by step. [pause short]
+
+Step one. Put it in a static class. [pause short] Extension methods must live in a top level, non nested, static class. [pause short] By convention, these are often named after the type they extend, followed by the word Extensions, [pause short] like Enumerable Extensions. [pause short]
+
+Step two. Make the method static, with the word this on the first parameter. [pause short] Writing this I enumerable of T source is what makes it callable as source dot Your Method, [pause short] rather than Your Class dot Your Method and passing the source. [pause short]
+
+Step three. Use yield return to preserve deferred execution and streaming. [pause short] Building the method body with yield return, [pause short] instead of eagerly building a list and returning that, [pause short] keeps your extension behaving exactly like the built-in ones. [pause short] It's lazy, and able to produce results one at a time as it's enumerated. [pause short]
+
+Step four. Chain it like any other LINQ operator. [pause short] Once it's compiled, source dot Your Method dot Where works exactly the same as source dot Where dot Select. [pause short] There's no special registration step or interface to implement beyond the method signature itself. [pause short]
+
+[pause long] A simple example. [pause short]
+
+On the page, there's a code block for the Enumerable Extensions class. [pause short] It shows a custom, LINQ style extension that filters out nulls. [pause short] It also tells the compiler the result type no longer contains any nulls. [pause short]
+
+The public method is Where Not Null. [pause short] It takes a collection of nullable items. [pause short] First, it calls Argument Null Exception dot Throw If Null on the source to make sure we actually have a collection to work with. [pause short] Then it returns the result of a second method called Where Not Null Iterator. [pause short]
+
+The actual iterator lives in that separate, private method. [pause short] It uses a for each loop to go through the source. [pause short] If an item is not null, it uses yield return to pass it back. [pause short]
+
+Notice the two method split. [pause short] There's a public method that validates arguments immediately, [pause short] and a private method holding the actual yield return loop. [pause short] That split isn't just for looks. [pause short] It fixes a real, subtle bug that we'll talk about in the Under the Hood section. [pause short]
+
+In the usage example, we have a string array called raw names. [pause short] It contains Ana, then a null, then Ben, then another null, and finally Cara. [pause short] We create a collection called valid names by calling raw names dot Where Not Null. [pause short] When we use a for each loop to print each name, the output is Ana, Ben, and Cara. [pause short]
+
+Now let's see it chained straight into a real query. [pause short] We have a record called Product with an I D, a Name, and a nullable Promo Code. [pause short] We have a list of products. [pause short] One has the code SAVE ten, one has a null code, and one has SAVE five. [pause short]
+
+We create a variable called active promos. [pause short] We take the products list, [pause short] use Select to grab just the Promo Code, [pause short] then chain in our own Where Not Null method, [pause short] and finally use Order By to sort the codes. [pause short] When we print them, we get SAVE ten and SAVE five. [pause short] Where Not Null sits comfortably alongside Where, Select, and Order By. [pause short] The compiler treats it no differently. [pause short]
+
+[pause long] A real world example. [pause short]
+
+A products catalog frequently needs to check whether an item is genuinely purchasable. [pause short] This usually means it's in stock and not discontinued. [pause short] Rather than repeat that two part condition in every query across the codebase, you can wrap it in a domain specific extension. [pause short]
+
+On the page, we have a Product record with I D, Name, Price, Stock, and a true or false value for Is Discontinued. [pause short] We have a class called Product Query Extensions. [pause short] It has a method called Where Purchasable. [pause short]
+
+Like before, it's split into two. [pause short] The public method checks if the products collection is null. [pause short] Then it calls the private iterator method. [pause short] Inside that iterator, it loops through the products. [pause short] It only uses yield return if the stock is greater than zero and Is Discontinued is false. [pause short]
+
+This filter now reads like business language, not raw conditions. [pause short] You can use it across the whole codebase for search, recommendations, or checkout validation. [pause short] For search results, you'd write catalog dot Where Purchasable dot Where to check the name. [pause short] For recommendations, you'd write catalog dot Where Purchasable dot Order By Descending by price, then Take five. [pause short]
+
+The business rule that says purchasable means in stock and not discontinued is now defined in exactly one place. [pause short] If that rule ever changes, perhaps by adding a new temporarily unavailable flag, there's only one method to update. [pause short] You don't have to hunt down every scattered stock and discontinued check across the project. [pause short] This is the same D R Y motivation, or don't repeat yourself, that we saw with extension methods earlier. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a custom L E G O brick that still snaps in. [pause short] Every L E G O brick, whether it's official or not, follows the exact same stud spacing. [pause short] That's what lets any two bricks connect. [pause short] If you three D print your own brick shaped for a purpose the official sets don't cover, it still works. [pause short] As long as you match the standard stud pattern, it snaps into the same builds as any official piece. [pause short] It's indistinguishable in how it connects. [pause short] Writing a custom LINQ extension is exactly this. [pause short] You match the required shape, which is a static method using this I enumerable of T and returning another I enumerable of T, [pause short] and it snaps into any LINQ chain exactly like a built in piece. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at a hidden gotcha called deferred argument validation. [pause short]
+
+Step one. A yield return method body becomes an entire state machine, and that includes your validation code. [pause short] As we learned in the lesson on deferred execution, the compiler rewrites an entire yield return method body into a state machine class. [pause short] If you put a null check directly inside a method that also contains yield return, that check gets swept into the state machine too. [pause short] This means it doesn't run when the method is called. [pause short] It only runs when the result is first enumerated. [pause short]
+
+Step two. This is a real bug, not just a theoretical concern. [pause short] If a caller passes null to a simple, single method version of Where Not Null, they would get no exception at all at the moment they call it. [pause short] The bug would only surface much later, possibly far away in the code, the moment something finally does a for each over the result. [pause short] That's a genuinely confusing debugging experience. [pause short] The stack trace will point to the enumeration site, not to the actual mistake. [pause short]
+
+Step three. The fix is to split validation from iteration. [pause short] This is the pattern used in every example we've looked at. [pause short] An outer, ordinary method validates the arguments eagerly, the instant it's called. [pause short] Then it hands off the work to a separate, private yield return method for the actual lazy work. [pause short] This is the same pattern the real Enumerable dot Where implementation in dot net itself uses internally, for precisely this reason. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, extension methods versus instance methods on your own types. [pause short] If you own the Product class yourself, you could just add a regular instance method to it. [pause short] Extension methods matter specifically because I enumerable of T is an interface you don't own and can't modify. [pause short] You cannot add a method directly to it. [pause short] Extension methods are the only way to make any sequence gain a new chainable operation. [pause short] This is exactly why all of LINQ itself is built this way. [pause short]
+
+Second, a custom extension that builds a list internally isn't really LINQ style anymore. [pause short] Nothing stops you from writing a method that builds a new list, loops through the source, adds items to that list, and returns it. [pause short] It will compile and it will work. [pause short] But it silently breaks the lazy, streaming contract that every built in LINQ operator honors. [pause short] It forces the entire source to be consumed the moment it's called, rather than deferring the work. [pause short] It also can't short circuit. [pause short] If you have an infinite sequence combined with Take, a method that builds a list will try to loop forever. [pause short] Using yield return is what keeps a custom extension behaving exactly like a real LINQ operator. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one. Putting argument validation directly inside a yield return method. [pause short] If you write your null check and your yield return in the same block, the null check is silently deferred along with everything else. [pause short] Split the method in two, as shown throughout this lesson. [pause short]
+
+Mistake two. Naming a custom extension the same as an existing LINQ method, but with different behavior. [pause short] If you write your own Where extension that behaves subtly differently from the standard one, it will be extremely confusing for anyone reading the code. [pause short] They'll assume the standard behavior. [pause short] Give your custom extensions distinct, descriptive names like Where Not Null or Where Purchasable. [pause short] This makes it obvious it's not one of the built in operators. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+You should write a custom LINQ extension when the same filtering, projecting, or shaping logic is repeated across multiple places in your codebase. [pause short] You should also use them when a domain specific concept, like purchasable, deserves a name of its own that's more expressive than a raw condition. [pause short] This helps a query read as clearly and fluently as one built entirely from standard LINQ operators. [pause short]
+
+You can skip it when the logic is used exactly once. [pause short] An inline Where lambda is simpler and doesn't need a name. [pause short] You should also skip it if a built in LINQ operator, or a simple combination of them, already expresses the same thing clearly. [pause short] Finally, skip it if the behavior is a one off and unlikely to ever be reused. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Think of a custom LINQ extension as a method shaped exactly like Where, that snaps into a chain exactly like Where. [pause short] Remember the recipe. [pause short] You need a static class, a static method, and a this I enumerable of T first parameter. [pause short] Use yield return to keep it lazy and streaming. [pause short] This matches every built in operator's behavior. [pause short] Split eager validation from the lazy iterator. [pause short] Validate in an outer method and iterate in a private one. [pause short] Reach for one of these when a pattern repeats or a domain concept deserves a readable name of its own. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A custom LINQ extension is a static method with a this I enumerable of T first parameter. [pause short] This is the exact same shape every built in LINQ operator uses. [pause short] You should build it with yield return to preserve deferred execution and streaming. [pause short] Splitting eager argument validation from the lazy iterator body avoids a real bug where validation is silently deferred. [pause short] A well named custom extension like Where Not Null or Where Purchasable captures a repeated pattern in one reusable, chainable place. [pause short] Once it's written, a custom extension is indistinguishable from any operator Microsoft shipped. [pause short] That's the entire point. [pause short]
+
+That's the end of this lesson on custom LINQ extensions. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on. [pause short]

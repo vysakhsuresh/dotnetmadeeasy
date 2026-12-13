@@ -1,0 +1,107 @@
+Link performance. [pause short] This lesson is the capstone of our module on link. [pause short] We're going to take everything you've learned and look at what it actually costs to run your code. [pause short] By the end, you'll know how to write queries that are both easy to read and genuinely efficient. [pause short]
+
+Every lesson so far has made a quiet promise: [pause short] that link reads clearly and hides the messy details of looping. [pause short] But that word hides is doing a lot of work there. [pause short] The looping is still happening under the hood. [pause short] Memory is still being used, [pause short] and every operator you've learned still costs processor cycles. [pause short] This lesson pulls together deferred execution, [pause short] immediate execution, [pause short] and method syntax into one practical goal. [pause short] We'll look at the common traps like running the same query twice, [pause short] the difference between methods and properties, [pause short] and how to order your operators to save work. [pause short] Most importantly, we'll talk about the judgment call of when to use link and when a plain loop is better. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] Link performance is about recognizing a handful of patterns where writing a query the obvious way quietly does far more work than it needs to. [pause short] It might mean re-running a filter twice, [pause short] or creating a list that nobody actually needs, [pause short] or sorting ten thousand items before throwing away almost all of them. [pause short]
+
+Now for the technical definition. [pause short] Every link operator eventually turns into ordinary work. [pause short] Objects called iterators are created in memory. [pause short] A method called Move Next is called over and over. [pause short] Your custom code is run through something called a delegate. [pause short] And whenever you use a forcing operator like To List, [pause short] memory is set aside for a brand new collection. [pause short] None of this is free, [pause short] but none of it is mysterious either. [pause short] It's the exact same cost a hand-written loop would pay for the same job. [pause short] Performance in link is almost always about avoiding redundant work, [pause short] not about some hidden tax for using the library. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The reason we need this lesson is that link's biggest strength is also its biggest trap. [pause short] Because it hides the looping mechanics behind clean method calls, [pause short] it's very easy to miss the costs. [pause short] If you wrote a loop by hand, [pause short] every pass over the data would be visually obvious on your screen. [pause short] But link can hide a second or third full pass behind what looks like a single line of code. [pause short]
+
+Look at the first example on the page. [pause short] We have a query called expensive query that filters products using an expensive check. [pause short] The code uses an if statement with the Any method to see if there's a match. [pause short] Then it uses a for each loop to print the names. [pause short] This looks like one operation, [pause short] but it's actually two full passes over the data. [pause short] The first pass happens during the Any call, [pause short] and the second pass happens when the for each loop runs. [pause short]
+
+Now look at the second example. [pause short] Here, we add To List to the end of the query. [pause short] This forces the query to run exactly once and stores the results in a list. [pause short] Then the if statement checks the Count of that list, [pause short] and the for each loop reads from the list. [pause short] This is much faster because the expensive check only happens once. [pause short] This lesson exists because link makes it easy to write the first version without noticing. [pause short] Learning to spot these patterns takes only a few minutes, [pause short] but the payoff lasts for every query you write in the future. [pause short]
+
+[pause long] The big picture. [pause short]
+
+There are five main patterns we're going to cover. [pause short] First is multiple enumeration, [pause short] which means running the same deferred query more than once. [pause short] Second is the difference between the Count method and the dot Count property. [pause short] Third is using To List when it isn't actually needed in the middle of a chain. [pause short] Fourth is operator order, [pause short] which is about filtering your data before you do expensive things like sorting or transforming. [pause short] And fifth is the judgment call of when a hand-written loop genuinely beats link. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through these pitfalls one by one. [pause short]
+
+Pitfall number one is multiple enumeration. [pause short] This is the same idea we saw in the lesson on deferred execution, [pause short] but now we're looking at it as a speed problem. [pause short] Every time you use a deferred query, [pause short] C sharp re-runs the entire chain of methods from the very beginning. [pause short]
+
+On the page, there's a record called Product with an I D, [pause short] a Name, [pause short] a Price, [pause short] and a Stock level. [pause short] There's a method called Get Discounted Products that takes a list of products, [pause short] filters them where the price is over one hundred, [pause short] and then uses Select to create a new version with a ten percent discount. [pause short]
+
+If we take the result of that method and call the Count method, [pause short] that's pass number one. [pause short] If we then call the Sum method on it, [pause short] that's pass number two. [pause short] And if we then use a for each loop to print the names, [pause short] that's pass number three. [pause short] We've run that entire Where and Select chain three times. [pause short]
+
+The fix is to call To List once and store it. [pause short] Then the Count property, [pause short] the Sum method, [pause short] and the for each loop all work with the stored list. [pause short] This turns three full executions into just one. [pause short]
+
+Pitfall number two is using the Count method when you could use a property. [pause short] Different collections have different costs for finding their size. [pause short] A List of T has a dot Count property, [pause short] and an array has a dot Length property. [pause short] These are properties, [pause short] not methods. [pause short] The count is already stored inside them, [pause short] so reading it is instant, [pause short] no matter how many items there are. [pause short]
+
+Link has a Count method with brackets. [pause short] It's smart enough to check if your collection is a list or an array and use the shortcut if it can. [pause short] But that shortcut only works if link can see the concrete collection. [pause short] The moment you put an operator like Where in front of it, [pause short] the shortcut is gone. [pause short] The Count method then has to walk through every single item one by one to count them. [pause short]
+
+In the example, we have a large list of fifty thousand products. [pause short] Calling products dot Count is instant. [pause short] Calling the Count method on the products list is also instant because link finds the shortcut. [pause short] But if we write products dot Where and then call the Count method, [pause short] it becomes slow. [pause short] The result of Where isn't a list anymore, [pause short] so link has to process all fifty thousand items. [pause short] The lesson is to use the dot Count or dot Length properties whenever you already have a list or an array. [pause short]
+
+Pitfall number three is unnecessary To List calls in the middle of a chain. [pause short] We've mentioned this before, [pause short] but it's a real performance cost. [pause short] Every time you call To List, [pause short] C sharp creates a new internal array and copies every item into it. [pause short]
+
+On the page, there's a bad example where To List is called twice in one chain. [pause short] First after a Where filter for stock, [pause short] and again after a Where filter for price. [pause short] That first To List is a total waste of memory and time. [pause short] The better way is to chain both Where calls together and only call To List once at the very end. [pause short]
+
+Pitfall number four is about the order of your operators. [pause short] You should always try to filter your data before you sort it or transform it. [pause short] The Where method can shrink your data set so that the next method has less work to do. [pause short]
+
+Imagine sorting all fifty thousand products by price, [pause short] and then filtering them to find just the electronics. [pause short] Sorting is a lot of work. [pause short] If only five thousand items are electronics, [pause short] you've wasted effort sorting forty-five thousand items you didn't need. [pause short] If you put the Where filter first, [pause short] the sort only has to handle the five thousand electronics. [pause short] This is much faster. [pause short] The same rule applies to Select. [pause short] Don't transform every item if you're about to throw most of them away. [pause short] Put Where as early as possible. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Here's one more common trap. [pause short] Often, people use a Where filter and then call First to get the first match. [pause short] This builds a whole deferred filter object and then asks for the first item from it. [pause short]
+
+The better way is to pass your filter directly into the First method. [pause short] Both versions give you the same product. [pause short] But First with a predicate is implemented to stop the instant it finds a match. [pause short] It doesn't need the extra layer that Where creates. [pause short] This is a small cost on its own, [pause short] but it's a good habit to build because it shows up everywhere in real code. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at a search tool for an online catalog. [pause short] We'll see how several mistakes can stack up. [pause short]
+
+In the before version, there are five separate problems. [pause short] First, it sorts everything by price before filtering. [pause short] Second, it uses Select to create new D T O objects for every item before filtering. [pause short] Third, the Where filter runs last, [pause short] which is too late to save any work. [pause short] Fourth, it calls Any, [pause short] which is one full pass over the data. [pause short] Fifth, it calls To List, [pause short] which is a second full pass. [pause short] And finally, it calls the Count method, [pause short] which is a third full pass because the shortcut is gone. [pause short]
+
+Now look at the after version. [pause short] First, we put the Where filter at the very top. [pause short] This shrinks the data set immediately. [pause short] Then we sort and project only the items that survived the filter. [pause short] We call To List exactly once to store the result. [pause short] Finally, we get the total from the results dot Count property, [pause short] which is instant and doesn't run the query again. [pause short] This version only walks through the catalog once and does much less work. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think about sorting boxes when you're moving house. [pause short] You have a hundred boxes in your old place, [pause short] but only twenty are going to the new one. [pause short] If you sort all hundred boxes alphabetically before deciding which twenty to keep, [pause short] you've wasted a lot of energy on boxes you're leaving behind. [pause short] The smart way is to pick the twenty first, [pause short] and then sort just those. [pause short] That's why we filter before we sort. [pause short] Link doesn't know which items you'll keep until Where tells it, [pause short] so give Where the first say in the chain. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Where does the cost actually come from? [pause short] Let's look at three steps. [pause short]
+
+Step one. [pause short] Every time you use an operator like Where or Select, [pause short] C sharp creates a small iterator object. [pause short] These are state machines. [pause short] For a chain with five calls, [pause short] you get five small objects in memory. [pause short] This is tiny for most apps, [pause short] but it's a real cost that isn't there with a simple loop. [pause short]
+
+Step two. [pause short] Your lambda expressions are run through delegate calls. [pause short] This is a bit slower than a raw if statement inside a loop because there's an extra step for the processor. [pause short] Again, [pause short] it's small, [pause short] but it adds up if you have millions of items. [pause short]
+
+Step three. [pause short] Materializing operators like To List or To Array have to allocate a new array and copy data. [pause short] This is a visible cost in terms of memory and time. [pause short] This is why we avoid calling them more than once or using them when they aren't needed. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, you might hear that link is always slower than a loop. [pause short] This is a myth. [pause short] For almost all everyday code with normal collections, [pause short] the difference is so small you can't even measure it. [pause short] The traps we've talked about are about avoiding redundant work, [pause short] not about link being inherently slow. [pause short]
+
+Second, don't worry about micro-optimizing every single line. [pause short] The patterns in this lesson don't need a special reason to use them. [pause short] Filtering before sorting and avoiding running queries twice is just the right way to write the query the first time. [pause short] It doesn't make the code harder to read, [pause short] so it's not premature optimization. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake number one is using the Count method followed by greater than zero just to check if a list has items. [pause short] This forces a full count of every matching item. [pause short] If you use the Any method instead, [pause short] it stops the moment it finds the first match. [pause short] For a list with thousands of matches, [pause short] that's the difference between checking one item and checking all of them. [pause short]
+
+Mistake number two is trying to force a simple loop into a complicated link chain. [pause short] Sometimes a loop needs to do several different things, [pause short] like summing numbers and logging a message every ten items. [pause short] If you try to force that into link, [pause short] you might end up with messy code. [pause short] If the logic doesn't fit cleanly into filter, [pause short] project, [pause short] and sort, [pause short] a plain for each loop is often clearer and just as fast. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Knowing when to use link is a key skill. [pause short] Use link as your default when your logic is a clean pipeline of methods. [pause short] It's perfect when readability is more important than saving a tiny bit of speed. [pause short] And it's great for collections of ordinary sizes, [pause short] like hundreds or thousands of items. [pause short]
+
+You might choose a hand-written loop if you've measured your code and found a real bottleneck. [pause short] Never guess about speed, [pause short] always use a tool to check. [pause short] You might also use a loop if your logic needs to do several different things at once that don't map to link operators. [pause short] Or if you need to break out of the loop early using complex rules. [pause short]
+
+The practical rule is to write it in link first. [pause short] Keep it clean, [pause short] put one operator per line, [pause short] filter before you sort, [pause short] and only use To List at the very end. [pause short] Only switch to a loop if you have a proven reason to do so. [pause short]
+
+[pause long] Mental model. [pause short]
+
+The best way to think about link performance is this: [pause short] try to do the same amount of real work a loop would. [pause short] Never do more, [pause short] and never do it twice. [pause short] Remember to run your queries once and save the result with To List if you'll need it again. [pause short] Remember that properties like dot Count are instant, [pause short] but the Count method can be slow. [pause short] Filter early to shrink the data set. [pause short] And write clean link first. [pause short]
+
+[pause long] Key takeaway. [pause short]
+
+Multiple enumeration re-runs your whole query, [pause short] so use To List to save your results if you use them more than once. [pause short] Properties like dot Count are instant, [pause short] but the Count method loses its speed shortcut if you use it after a filter. [pause short] Call To List exactly once at the end of a chain, [pause short] and never in the middle. [pause short] Put your Where filters as early as possible so later methods have less data to handle. [pause short] And remember that link is the right default for almost all real-world code. [pause short]
+
+That closes out our module on link. [pause short] From Where and Select to deferred execution and performance, [pause short] you now have the complete toolkit for querying data in C sharp. [pause short]
+
+That's the end of this lesson on link performance. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

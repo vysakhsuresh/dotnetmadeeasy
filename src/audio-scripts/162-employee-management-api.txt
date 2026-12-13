@@ -1,0 +1,131 @@
+Building an Employee Management A P I. [pause short] In this lesson, you'll build a real backend project where E F Core, link, and async and await finally come together in one system. [pause short]
+
+The Task A P I from the last project kept its data in a List of T, [pause short] which vanished the moment the program stopped. [pause short] That's fine for learning dependency injection, or D I, and minimal A P Is, [pause short] but no real backend works that way. [pause short] This project fixes that. [pause short] You'll build an Employee Management A P I backed by a real database through E F Core, [pause short] with an actual relationship between two entities. [pause short] An Employee belongs to a Department, and a Department has many Employees, [pause short] queried with link and touched only through async and await. [pause short]
+
+This project is deliberately bigger than the last one. [pause short] You already know E F Core's building blocks, [pause short] like D B Context, D B Set of T, migrations, and link queries. [pause short] You also already know async, await, and cancellation tokens from the async programming lessons. [pause short] What you haven't done yet is put all of it behind a real rest A P I, [pause short] with a genuine one-to-many relationship, navigation properties, and async queries running end to end from an H T T P request down to sequel lite and back. [pause short] That's the payoff of this project. [pause short]
+
+[pause long] The project brief. [pause short]
+
+The goal is to build a rest A P I for managing employees and the departments they belong to, [pause short] backed by a real, lightweight sequel database. [pause short]
+
+Here are the requirements for what you'll build. [pause short] Departments have a name, [pause short] and employees have a name, a salary, a hire date, and belong to exactly one department. [pause short]
+
+First, H T T P get on slash employees lists all employees, including their department's name. [pause short] Second, get on slash employees slash I D returns a single employee, or a four oh four not found response if they're missing. [pause short] Third, post on slash employees hires a new employee into an existing department. [pause short] Fourth, put on slash employees slash I D updates an employee's salary, their department, or both. [pause short] Fifth, delete on slash employees slash I D removes an employee. [pause short]
+
+Sixth, get on slash departments slash I D slash employees returns every employee in one department. [pause short] Seventh, get on slash departments slash summary returns each department's name, headcount, and average salary, computed with link grouping. [pause short] Eighth, data has to survive an app restart, using a real file-based database instead of an in-memory list. [pause short] And ninth, every data-access method must be async and accept a cancellation token. [pause short]
+
+[pause long] Designing the data model. [pause short]
+
+We have two entities and one relationship. [pause short] A Department has many Employees, and an Employee belongs to exactly one Department. [pause short] That's a classic one-to-many relationship, [pause short] modeled with a foreign key and navigation properties on both sides. [pause short]
+
+In the code on the page, the Department class has three properties. [pause short] It has an integer I D, a required string Name, [pause short] and a List of Employee called Employees, starting as an empty list. [pause short] That Employees list is the navigation property on the many side. [pause short]
+
+Right below it, the Employee class holds an integer I D, a required string Name, a decimal Salary, and a Date Only Hire Date. [pause short] To connect it to a department, it has an integer Department I D, [pause short] and a nullable Department property called Department. [pause short] Those two are the foreign key and the navigation property on the one side. [pause short]
+
+Here's why both exist. [pause short] Department I D is the actual foreign key column that lands in the database. [pause short] Department is a navigation property that lets you write employee dot Department dot Name in C sharp, instead of joining tables by hand. [pause short] E F Core infers this whole relationship automatically just from the shape of those two classes. [pause short] Because Employee dot Department I D matches Department dot I D in type and naming pattern, [pause short] E F Core knows to wire up a real foreign key constraint in the database. [pause short]
+
+On the page, a small diagram lays this out visually. [pause short] On the one side sits Department, with I D and Name. [pause short] On the many side sits Employee, with I D, Name, Salary, Hire Date, and Department I D. [pause short] One department connects to many employees. [pause short] Employee dot Department I D is the foreign key, [pause short] and Department dot Employees and Employee dot Department are the two navigation properties E F Core uses to walk the relationship in either direction. [pause short]
+
+[pause long] Building it step by step. [pause short]
+
+Let's walk through the seven steps to put the whole A P I together. [pause short]
+
+Step one is project setup and packages. [pause short]
+
+The terminal commands on the page start by creating a new web project with dot net new web dash n Employee A P I, [pause short] then moving into that folder with C D Employee A P I. [pause short] Next, you add two packages using dot net add package, [pause short] Microsoft dot Entity Framework Core dot Sqlite, and Microsoft dot Entity Framework Core dot Design. [pause short] Finally, if you haven't installed the E F Core command-line tool yet, you install it once per machine with dot net tool install dash dash global dot net dash E F. [pause short]
+
+Sequel lite is the practical choice here. [pause short] It's a real, file-based relational database with proper sequel, foreign keys, and transactions, [pause short] yet it needs zero installation or separate server process. [pause short] So the project runs the same way on any machine, just like the last project's in-memory storage did, [pause short] only with real persistence this time. [pause short]
+
+Step two is creating the D B Context. [pause short]
+
+At the top of the file, we bring in Microsoft dot Entity Framework Core. [pause short] We define a class called App D B Context, using a primary constructor that accepts D B Context Options of App D B Context named options, [pause short] and passes those options straight to the base D B Context class. [pause short] Inside, it exposes two D B Set properties, Departments and Employees. [pause short]
+
+Then it overrides On Model Creating, which gives us a Model Builder. [pause short] Inside On Model Creating, we configure the Employee entity using E F Core's fluent A P I. [pause short] We state that an Employee has one Department, with many Employees, linked by the foreign key Department I D, [pause short] and we set On Delete to Delete Behavior dot Restrict. [pause short] We also configure Employee's Salary property to have a precision of ten digits total, with two decimal places. [pause short]
+
+That options parameter in the primary constructor is how the dependency injection container hands the context its connection string and database provider, [pause short] which you configure once in Program dot C S, not here. [pause short] On Model Creating is where you make the relationship and its rules explicit, instead of relying only on conventions. [pause short] Calling Has One and With Many spells out the one-to-many link, [pause short] and Delete Behavior dot Restrict tells E F Core to refuse deleting a department that still has employees, [pause short] rather than silently deleting those employees along with it. [pause short] That's a deliberate business rule, not an accident. [pause short]
+
+Step three is registering the context and connecting it to sequel lite. [pause short]
+
+In Program dot C S, we call builder dot Services dot Add D B Context for App D B Context. [pause short] Inside its options setup, we call options dot Use Sequel Lite, [pause short] reading the connection string named Default from builder dot Configuration, [pause short] and falling back to Data Source equals employees dot D B if none is set. [pause short]
+
+Then in app settings dot jason, we add a Connection Strings object with a Default entry pointing to Data Source equals employees dot D B. [pause short]
+
+Add D B Context registers App D B Context as a scoped service, [pause short] meaning a fresh instance and underlying database connection per H T T P request. [pause short] That's exactly what we want. [pause short] E F Core's D B Context tracks changes for one unit of work at a time, [pause short] and sharing a single context across overlapping requests would cause the same kind of state mix-up that forced the last project's in-memory repository to need a manual lock. [pause short] With E F Core, connection pooling and per-request scoping handle that safety for you. [pause short]
+
+Step four is creating and applying a migration. [pause short]
+
+In the terminal, you run two commands. [pause short] Dot net E F migrations add Initial Create, [pause short] followed by dot net E F database update. [pause short]
+
+The migrations add command inspects your D B Context and entity classes, [pause short] and generates C sharp code describing the database schema, [pause short] including tables, columns, the foreign key, and the salary precision setting. [pause short] It saves this as a versioned, reviewable file inside a new Migrations folder. [pause short] Then database update runs that migration against employees dot D B, [pause short] creating the real sequel lite file with real tables. [pause short] From here on, any change to Employee or Department gets its own new migration, [pause short] so the database schema evolves in step with your code, [pause short] with a full history you can read, compare, and even roll back. [pause short]
+
+Step five is seeding some starting data. [pause short]
+
+In Program dot C S, right after builder dot Build and before app dot Run, we add a small startup block. [pause short] It creates a manual service scope using app dot Services dot Create Scope. [pause short] From that scope, it gets App D B Context, [pause short] and awaits db dot Database dot Migrate Async so any pending migrations are applied. [pause short]
+
+Next, it checks whether db dot Departments dot Any Async returns false. [pause short] If the table is empty, it creates two Department objects, Engineering and Sales, and adds them with db dot Departments dot Add Range. [pause short] Then it uses db dot Employees dot Add Range to add three employees. [pause short] Ada Lovelace earns ninety-five thousand, hired March first, twenty twenty-two, in Engineering. [pause short] Grace Hopper earns ninety-eight thousand, hired November fifteenth, twenty twenty-one, also in Engineering. [pause short] And Sam Reyes earns seventy-two thousand, hired June twentieth, twenty twenty-three, in Sales. [pause short] Finally, it awaits db dot Save Changes Async. [pause short]
+
+Why do we call Create Scope here? [pause short] Because this startup code runs once outside any H T T P request, [pause short] so it needs a manual scope to resolve the scoped App D B Context, just like a request would. [pause short] Also notice that we set the Department navigation property directly on each employee, rather than setting a raw Department I D. [pause short] That lets E F Core's change tracker fill in the right foreign key value automatically, [pause short] once Engineering and Sales receive their database-generated I Ds during Save Changes Async. [pause short]
+
+Step six is writing async link queries against the database. [pause short]
+
+The code block defines four get endpoints, each taking App D B Context db and a Cancellation Token ct, [pause short] along with two response record types at the bottom. [pause short]
+
+The first endpoint handles get on slash employees. [pause short] It starts from db dot Employees, calls Include for Department, [pause short] uses Select to shape each row into an Employee Response containing I D, Name, Salary, Hire Date, and the department's Name, [pause short] and finishes with await To List Async, passing ct. [pause short]
+
+The second endpoint handles get on slash employees slash I D, constrained to an integer. [pause short] It queries db dot Employees with Include for Department, and calls First Or Default Async matching the I D, passing ct. [pause short] If the employee is null, it returns Results dot Not Found, sending a four oh four. [pause short] Otherwise, it returns Results dot Ok with an Employee Response. [pause short]
+
+The third endpoint handles get on slash departments slash I D slash employees. [pause short] It filters db dot Employees using Where to match Department I D to the route I D, [pause short] projects into Employee Response with Select, [pause short] and awaits To List Async with ct. [pause short]
+
+The fourth endpoint handles get on slash departments slash summary. [pause short] It groups db dot Employees using Group By on the department's Name. [pause short] For each group, Select builds a Department Summary record with the group's key as the department name, [pause short] the count of employees as the headcount, [pause short] and the average of their salaries as the average salary, [pause short] then awaits To List Async with ct. [pause short]
+
+Right beneath those endpoints, we declare the two records. [pause short] Employee Response holds I D, Name, Salary, Hire Date, and Department. [pause short] Department Summary holds Department, Headcount, and Average Salary. [pause short]
+
+Three ideas from earlier in the course come together right here. [pause short] First is Include. [pause short] Navigation properties aren't loaded automatically, [pause short] so without Include, employee dot Department would be null, because E F Core only fetches what you ask for. [pause short] Second, every query ends with To List Async or First Or Default Async, and passes the endpoint's Cancellation Token straight through. [pause short] If the client disconnects mid-request, the database query itself gets cancelled instead of running to completion for nobody. [pause short] Third, Group By and Average in the summary endpoint are the same link operators you've learned before, [pause short] except here E F Core translates the entire query into a single sequel group by statement. [pause short] The grouping and averaging happen inside the database, [pause short] rather than pulling every row into memory first. [pause short]
+
+You might wonder why we project into a response record with Select instead of returning Employee entities directly. [pause short] That solves two problems at once. [pause short] First, it stops a circular jason serialization loop, [pause short] where Employee points to Department, which points back to Employees, over and over. [pause short] Second, just like the request records from the last project, it keeps the wire format under your control, [pause short] separate from how your entity classes are shaped internally. [pause short]
+
+Step seven is writing data, including creating, updating, and deleting employees. [pause short]
+
+The code block defines three endpoints and two request records. [pause short]
+
+First, Map Post on slash employees takes a Create Employee Request, App D B Context db, and Cancellation Token ct. [pause short] It checks whether the requested department exists using await db dot Departments dot Any Async with ct. [pause short] If not, it returns Results dot Bad Request with a message saying that department doesn't exist. [pause short] Otherwise, it creates a new Employee using the request's Name, Salary, and Department I D, [pause short] setting Hire Date to today's U T C date with Date Only dot From Date Time. [pause short] It calls db dot Employees dot Add, awaits db dot Save Changes Async with ct, [pause short] and returns Results dot Created pointing to the new employee's location. [pause short]
+
+Second, Map Put on slash employees slash I D looks up the employee using await db dot Employees dot Find Async, passing the I D and ct. [pause short] If the employee is missing, it returns Results dot Not Found. [pause short] Otherwise, it updates Salary and Department I D from the Update Employee Request, [pause short] awaits db dot Save Changes Async with ct, and returns Results dot No Content. [pause short]
+
+Third, Map Delete on slash employees slash I D also looks up the employee with Find Async and ct. [pause short] If missing, it returns Results dot Not Found. [pause short] Otherwise, it calls db dot Employees dot Remove, awaits db dot Save Changes Async with ct, and returns Results dot No Content. [pause short]
+
+At the bottom, Create Employee Request holds Name, Salary, and Department I D, [pause short] and Update Employee Request holds Salary and Department I D. [pause short]
+
+Notice there's no manual sequel anywhere, and no manual locking either. [pause short] Calling db dot Employees dot Add only stages the change in memory. [pause short] Nothing touches the database until await db dot Save Changes Async commits it inside E F Core's own transaction. [pause short] Also notice Find Async, which is a neat helper for looking up a row by its primary key. [pause short] It checks the context's in-memory change tracker before ever hitting the database, [pause short] so updating and then deleting the same employee within one request wouldn't make two redundant trips to the database. [pause short]
+
+[pause long] The complete solution. [pause short]
+
+The page brings all of this together into one complete Program dot C S listing, [pause short] with the records, entity classes, and App D B Context shown alongside it, [pause short] though in a real project each class would live in its own file. [pause short]
+
+Let's trace the full file from top to bottom. [pause short] It starts by creating the web application builder and registering App D B Context with sequel lite, [pause short] reading the Default connection string or falling back to employees dot D B. [pause short] After building the app, a startup scope runs Migrate Async and seeds Engineering, Sales, and the three starting employees if no departments exist yet. [pause short]
+
+Next come all seven minimal A P I endpoints, [pause short] starting with the four get endpoints for all employees, a single employee, a department's employees, and the department summary, [pause short] followed by the post, put, and delete endpoints for hiring, updating, and removing employees. [pause short] Then app dot Run starts the server. [pause short]
+
+At the bottom of the file sit the four records, [pause short] Employee Response, Department Summary, Create Employee Request, and Update Employee Request, [pause short] followed by the Department and Employee entity classes, [pause short] and finally App D B Context with its On Model Creating rules for restricted deletes and salary precision. [pause short]
+
+To run it, execute dot net E F database update, and then dot net run. [pause short] Send a get request to slash departments slash summary, [pause short] and you'll see the headcount and average salary computed straight from sequel. [pause short] Stop the app, start it up again, and query it once more. [pause short] Your data is still there, because it now lives in employees dot D B on disk, not in process memory. [pause short]
+
+[pause long] Try it yourself. [pause short]
+
+Once you've got the base A P I running, there's an extension challenges section on the page where you can try pushing the project further on your own. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A one-to-many relationship is modeled with a foreign key property plus navigation properties on both sides. [pause short] E F Core infers the mapping from the shape of your classes, [pause short] and you refine it with the fluent A P I whenever the defaults aren't enough. [pause short]
+
+Migrations turn schema changes into versioned, reviewable code that stays in lockstep with your entity classes. [pause short]
+
+D B Context is registered as a scoped service, one per request, [pause short] which keeps it safe to use without the manual locking that the earlier in-memory repository needed. [pause short]
+
+Every data-access call is async and passes a cancellation token through, just as the async lessons taught, [pause short] and the database layer is where that habit pays off the most. [pause short]
+
+Finally, Include for eager loading, Select for projecting into response shapes, and Group By for aggregation all translate into real sequel. [pause short] Link isn't just for in-memory collections. [pause short] It's the query language for your database too. [pause short]
+
+You've now connected a real A S P dot net Core A P I to a real, persistent, relational database, [pause short] with async data access and link queries running all the way down to sequel. [pause short] Next, you'll go even deeper on the data layer itself. [pause short]
+
+That's the end of this lesson on the Employee Management A P I.

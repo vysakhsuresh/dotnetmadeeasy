@@ -1,0 +1,147 @@
+Custom collections. [pause short] In this lesson, you'll learn how to build your own working generic collection from scratch using yield return, [pause short] and understand when it's worth implementing the built-in collection interfaces. [pause short]
+
+Every generic collection you've used in this module was built from the exact same handful of tools you now know. [pause short] Think back to everything you've learned: generic classes, constraints, variance, hash tables, equality, hashing, and natural ordering. [pause short] Up until now, you've been using finished products like List of T and Dictionary of T Key T Value. [pause short] Now, you're going to build one yourself from scratch. [pause short]
+
+Our goal is to build a Circular Buffer of T. [pause short] That's a fixed-capacity buffer where adding a new item once it's full silently overwrites the oldest item. [pause short] It's genuinely useful for things like recent activity logs, rolling metrics, and last N readings buffers. [pause short] Along the way, you'll implement I Enumerable of T using yield return, [pause short] see when implementing I Collection of T is worth the extra effort, [pause short] and tie together everything this module has taught you. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] A custom collection is a generic type you write yourself that behaves just like the built-in ones. [pause short] You can for each over it, [pause short] and depending on which interfaces you implement, [pause short] you can count its items, add to it, or check if it contains something. [pause short] Building one isn't about reinventing List of T. [pause short] It's about giving a unique storage shape, like a fixed-size ring, the same familiar surface every dot net collection has. [pause short]
+
+Now for the technical definition. [pause short] At minimum, a custom collection implements I Enumerable of T. [pause short] That's the single-method contract that unlocks for each. [pause short] Optionally, it can implement I Collection of T, [pause short] which extends I Enumerable of T with Count, Add, Remove, Contains, Clear, and a few more members. [pause short] That fuller contract lets your type plug into code expecting a real, mutable collection. [pause short] The most practical way to implement the iteration part is yield return. [pause short] That's a C sharp keyword that lets you write loop logic as ordinary code [pause short] while the compiler generates the entire enumerator class behind the scenes. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem it solves. [pause short] In an earlier lesson, you hand-wrote an I Enumerator of T class to make a custom list enumerable. [pause short] That required a separate class tracking its own position field, [pause short] with Move Next, Current, and Reset all written out by hand. [pause short] That works, but it's very verbose for simple iteration. [pause short] For a non-trivial iteration order, like a circular buffer that must start reading from wherever the oldest item sits, [pause short] hand-writing that enumerator class gets tricky fast, with plenty of room for off-by-one errors. [pause short]
+
+Here's the solution. [pause short] yield return lets you write iteration logic as a normal-looking method with a loop. [pause short] There's no manual position field and no hand-written Move Next. [pause short] The C sharp compiler transforms your method into a complete, correct enumerator class automatically. [pause short] This pays off the promise made in that earlier lesson. [pause short]
+
+[pause long] The big picture. [pause short]
+
+How much of the collection interface hierarchy do you actually need to implement? [pause short]
+
+If you only implement I Enumerable of T, [pause short] your collection can be walked through using for each, but nothing else is promised. [pause short] There's no Count property, no Add method, and no Contains method. [pause short]
+
+If you implement I Collection of T, [pause short] you get everything I Enumerable of T gives, plus Count, Add, Remove, Contains, and Clear. [pause short] That provides a genuine, mutable collection contract. [pause short]
+
+Our Circular Buffer of T implements both: [pause short] I Enumerable of T using yield return, [pause short] and enough of I Collection of T to feel like a first-class dot net collection. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's break down how yield return works, step by step. [pause short]
+
+Step one: Write a method returning I Enumerable of T or I Enumerator of T. [pause short] The moment a method body contains yield return, the compiler treats it as an iterator method. [pause short] It stops compiling it as ordinary code, [pause short] and instead creates a hidden enumerator class behind the scenes. [pause short]
+
+Step two: Each yield return produces one item, then pauses. [pause short] When a for each loop calls Move Next on the generated enumerator, execution runs from wherever it last left off up to the next yield return. [pause short] It hands back that value as Current, [pause short] and then genuinely pauses mid-method with all local state intact until Move Next is called again. [pause short]
+
+Step three: Ordinary control flow works inside an iterator. [pause short] Loops, if statements, and even an early yield break to stop iteration entirely all work as normal. [pause short] That makes it much easier to reason about than a hand-written enumerator with manual position tracking. [pause short]
+
+Step four: I Enumerable of T calls this iterator method. [pause short] The non-generic I Enumerable dot Get Enumerator method, [pause short] which is required because I Enumerable of T extends non-generic I Enumerable, [pause short] forwards to the generic Get Enumerator method. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the smallest possible version using yield return alone with no extra state. [pause short]
+
+On the page, there's a method named Count Up To that takes a maximum number and returns I Enumerable of int. [pause short] Inside a for loop running from 1 up to max, it says yield return i. [pause short] Calling for each over Count Up To with a maximum of 5 prints 1, 2, 3, 4, 5. [pause short]
+
+Here's what that means. [pause short] Count Up To looks like an ordinary method with a loop. [pause short] Behind the scenes, the compiler generated a full I Enumerator of int implementation [pause short] that remembers exactly where i was between calls to Move Next. [pause short] This single method works seamlessly with for each, [pause short] and it works with link methods too. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's examine our full capstone example: a Circular Buffer of T that holds the last N readings from a sensor or log. [pause short]
+
+The Circular Buffer of T class implements I Collection of T. [pause short] It uses a private backing array, [pause short] a start field to track the index of the oldest item, [pause short] and a count field to track how many slots are filled. [pause short] The constructor takes a capacity and allocates the internal array. [pause short]
+
+Let's walk through its key members. [pause short]
+
+Count returns the internal count field, and Is Read Only returns false. [pause short]
+
+The Add method calculates the write index using start plus count modulo array length, [pause short] and places the new item there. [pause short] If the buffer isn't full yet, it increments count. [pause short] If the buffer is full, the oldest item is overwritten, [pause short] so it advances start using start plus 1 modulo array length. [pause short]
+
+Clear wipes the internal array using Array dot Clear, [pause short] and resets start and count back to zero. [pause short]
+
+Contains uses link's this dot Any method combined with Equality Comparer of T dot Default dot Equals to check if an item exists. [pause short]
+
+Copy To loops over items using for each and writes them into the destination array. [pause short]
+
+Remove throws a Not Supported Exception, stating that a circular buffer doesn't support removing individual items. [pause short]
+
+Get Enumerator loops from 0 up to count, [pause short] using yield return to hand back items at start plus i modulo array length. [pause short]
+
+Finally, non-generic Get Enumerator explicitly forwards to generic Get Enumerator. [pause short]
+
+Here's how you use it. [pause short] Create a Circular Buffer of double with a capacity of 3. [pause short] Add 21.5, 21.7, 21.6, and 22.1. [pause short] Because the buffer was full when adding 22.1, 21.5 is silently overwritten. [pause short]
+
+Iterating with for each prints 21.7, 21.6, 22.1: [pause short] oldest to newest, always returning exactly the last 3 readings. [pause short] Count returns 3, and checking Contains for 22.1 returns True. [pause short]
+
+Notice how Contains uses link's Any method because Circular Buffer implements I Enumerable of T. [pause short] And notice it uses Equality Comparer of T dot Default dot Equals instead of equals equals, [pause short] automatically preferring I Equatable of T when the element type provides it. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a movie you can pause and resume. [pause short]
+
+A normal method is like a movie you have to watch start to finish in one sitting. [pause short] You call it, and it runs to completion before handing anything back. [pause short]
+
+An iterator method using yield return is like a movie with a pause button. [pause short] Each Move Next call presses play. [pause short] The method runs until it hits the next yield return, [pause short] hands you that one frame, and then truly pauses, [pause short] remembering where every local variable stood until you press play again. [pause short]
+
+That pause-and-resume capability is why yield return is so much simpler than a hand-written enumerator: [pause short] the compiler remembers where you paused for you. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what happens inside the compiler when you use yield return. [pause short]
+
+Step one: The compiler generates a state machine. [pause short] An iterator method doesn't run top-to-bottom on a normal call stack. [pause short] Instead, the compiler rewrites it into a hidden class implementing I Enumerator of T. [pause short] Its Move Next method tracks an internal state number recording which yield return execution last stopped at. [pause short] This state machine is the exact same kind of machinery used for async and await. [pause short]
+
+Step two: Local variables become fields on the generated class. [pause short] Because execution must survive being paused and resumed, [pause short] any local variable across yield return, like loop counter i, [pause short] is moved into a field on the hidden class instead of staying on the call stack. [pause short]
+
+Step three: The method body doesn't run until Move Next is called. [pause short] Calling Get Enumerator doesn't execute any code yet. [pause short] It just constructs the state machine object. [pause short] That's why exceptions or side effects inside an iterator method only happen when for each starts pulling items via Move Next. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First: yield return doesn't return in the normal sense. [pause short] An ordinary return exits a method immediately and permanently. [pause short] yield return hands back one value and pauses in place. [pause short] The very next line runs the next time Move Next is called. [pause short] Think pause and hand over a value, not return and stop. [pause short]
+
+Second: You don't need I Enumerator of T to already exist somewhere. [pause short] I Enumerable of T is what the collection type implements to promise walkability. [pause short] I Enumerator of T is what Get Enumerator returns. [pause short] With yield return, you never write that enumerator class by hand, [pause short] the compiler generates it entirely for you. [pause short]
+
+Third: Implementing I Collection of T is a real commitment. [pause short] Every member has to behave sensibly, even if that means throwing. [pause short] I Collection of T requires a Remove method, [pause short] but removing an arbitrary item from a circular buffer breaks its fixed ring structure. [pause short] Throwing Not Supported Exception is a legitimate, clear choice, [pause short] just as dot net's built-in read-only collections do for mutating members. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forgetting the non-generic I Enumerable dot Get Enumerator forwarding. [pause short] Because I Enumerable of T extends non-generic I Enumerable, leaving out non-generic Get Enumerator causes a compile error. [pause short] Always include the explicit interface implementation that forwards to the generic version. [pause short]
+
+The second mistake is getting the wraparound math wrong in a ring structure. [pause short] Using plain addition like start plus i instead of start plus i modulo array length [pause short] walks off the end of the array once start moves past zero, throwing an Index Out Of Range Exception. [pause short] Every index calculation in a circular buffer needs the modulo operator. [pause short]
+
+The third mistake is using equals equals instead of Equality Comparer of T dot Default inside comparison logic. [pause short] Using equals equals on an unconstrained generic T won't compile because equals equals isn't guaranteed for all types. [pause short] Using Equality Comparer of T dot Default dot Equals works for any T [pause short] and automatically uses I Equatable of T when available. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Build a custom collection when you have a genuinely distinct storage shape or access pattern that no built-in collection offers, [pause short] such as a fixed-capacity ring buffer, a domain-specific priority queue, or a specialized cache. [pause short] Also build one when you want to hide internal storage details behind a clean, for eachable surface. [pause short]
+
+Don't build a custom collection if an existing type like List of T, Queue of T, or Sorted Set of T already does what you need. [pause short] And don't build one if you only need to expose an existing collection field directly or through I Read Only List of T. [pause short]
+
+As a rule of thumb, implement I Enumerable of T using yield return as your default approach for custom iteration. [pause short] Reach for I Collection of T only when callers genuinely need to add, remove, count, or check containment through a standard interface. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+yield return means hand back this one value, then pause right here until asked to continue. [pause short]
+
+I Enumerable of T means I can be walked through. [pause short]
+
+I Collection of T means everything I Enumerable of T gives, plus Count, Add, Remove, Contains, and Clear. [pause short]
+
+Remember that yield return pauses execution mid-method, [pause short] the compiler generates a full state machine class for you, [pause short] and all the concepts from this module work together to build real collections. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+yield return lets you write iteration logic as ordinary code with a loop, [pause short] while the compiler generates a full, correct enumerator state machine behind the scenes. [pause short]
+
+Implementing I Enumerable of T is the minimum to make a custom type work with for each and link. [pause short] I Collection of T adds a fuller, mutable collection contract when your type needs it. [pause short]
+
+A real custom collection, like Circular Buffer of T, uses generics, yield return iteration, [pause short] and Equality Comparer of T dot Default comparison all at once. [pause short]
+
+Throwing Not Supported Exception for members that don't fit your collection shape is a deliberate, valid design choice. [pause short]
+
+Only build a custom collection when you need a distinct storage shape that built-in collections don't provide. [pause short]
+
+That's the end of this lesson on custom collections. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

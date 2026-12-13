@@ -1,0 +1,167 @@
+The Interface Segregation Principle. [pause short] In this lesson, you'll learn the letter I in the S O L I D design principles, [pause short] and discover why no class should ever be forced to depend on methods it doesn't use. [pause short]
+
+Somewhere in almost every real codebase, there's an interface that started small, [pause short] but grew one quick decision at a time over several years. [pause short]
+
+Picture a generic repository interface called I Repository of T. [pause short] Over time, people added ten different methods to it. [pause short] It has methods to get an item by its goo id, [pause short] get all items, [pause short] add an item, [pause short] update an item, [pause short] and delete an item. [pause short] Then someone added search, [pause short] bulk import, [pause short] a count method, [pause short] an archive method, [pause short] and a method to restore items from the archive. [pause short]
+
+Now imagine you're building a simple, read-only screen that just displays a list of customers. [pause short] Its view model asks for that I Repository of Customer in its constructor, [pause short] and only ever calls Get All. [pause short]
+
+The code compiles without any complaints. [pause short] But that reporting screen is now tied to all ten methods. [pause short] It's coupled to Add, Update, Delete, Bulk Import, Archive, and Restore, [pause short] even though it will never touch any of them. [pause short] When you write a fake test version of the repository for that screen, [pause short] you have to write code for all ten methods just to keep the compiler happy. [pause short]
+
+This is the hidden cost of what developers call a fat interface. [pause short] In this lesson, you'll see why fat interfaces hurt, [pause short] how to break them apart into clean, focused pieces, [pause short] and how to apply this to real-world code. [pause short]
+
+[pause long] What is the Interface Segregation Principle? [pause short]
+
+The Interface Segregation Principle, or I S P for short, [pause short] says that no client should be forced to depend on methods it doesn't use. [pause short]
+
+In everyday coding, this means choosing several small, focused interfaces [pause short] instead of one giant interface that tries to do everything for everyone. [pause short]
+
+You actually saw this idea in action in an earlier lesson. [pause short] When designing plugins, we kept things like notification channels, configuration settings, and health checks on separate interfaces. [pause short] That way, a plugin only had to implement the capabilities it genuinely supported. [pause short] The Interface Segregation Principle is that good instinct turned into an official design rule. [pause short]
+
+[pause long] Why fat interfaces hurt. [pause short]
+
+An interface with too many members isn't just slightly untidy. [pause short] It causes real problems that get worse as your project grows. [pause short]
+
+First, it creates unnecessary coupling. [pause short] Every piece of code that uses I Repository is tied to all ten methods. [pause short] If someone changes the signature of Bulk Import, [pause short] your read-only screen might have to be recompiled, [pause short] even though it never uses bulk import. [pause short]
+
+Second, it makes testing painful. [pause short] When you create a fake repository for your unit tests, [pause short] you still have to supply dummy implementations for Add, Delete, Archive, and everything else. [pause short] Programmers often write those dummy methods so they throw a Not Supported Exception. [pause short] But throwing exceptions for methods an interface promises you can call [pause short] violates the Liskov Substitution Principle you learned about earlier. [pause short]
+
+Third, it hides what code is actually allowed to do. [pause short] If a method only reads data, but asks for the full repository, [pause short] anyone reading that code might worry it could delete or archive records. [pause short] The method signature lies about what the code really needs. [pause short]
+
+And fourth, some classes can't honestly support every method on a big interface. [pause short] Think of an audit log where records can only ever be added, never deleted. [pause short] If that audit store is forced to implement a fat repository interface, [pause short] it has no sensible way to handle Delete. [pause short] It's forced to fake the method or crash on purpose, [pause short] just to satisfy a contract it shouldn't have been given in the first place. [pause short]
+
+[pause long] The big picture: splitting a bloated repository. [pause short]
+
+Let's look at how we can fix our ten-method repository. [pause short]
+
+Before, we had one fat interface called I Repository of T. [pause short] It held all ten methods: [pause short] Get By Id, Get All, Add, Update, Delete, Search, Bulk Import, Count, Archive, and Restore From Archive. [pause short] Every consumer, whether it was a reporting screen, an import job, or an admin panel, [pause short] had to depend on all ten members. [pause short]
+
+After applying the principle, we split those ten methods into smaller, focused interfaces. [pause short]
+
+We create I Readable Repository of T with three methods: [pause short] Get By Id, Get All, and Count. [pause short]
+
+We create I Writable Repository of T with three methods: [pause short] Add, Update, and Delete. [pause short]
+
+We create I Searchable Repository of T with just one method: [pause short] Search. [pause short]
+
+And we create I Archivable Repository of T with two methods: [pause short] Archive, and Restore From Archive. [pause short]
+
+Now, our customer reporting screen only depends on I Readable Repository of Customer. [pause short] It sees three methods instead of ten. [pause short] Its dependencies now honestly reflect what it actually does. [pause short]
+
+[pause long] Splitting a bloated interface: the steps. [pause short]
+
+When you want to clean up an existing fat interface in your own projects, [pause short] follow these four steps. [pause short]
+
+Step one: group members by who actually calls them. [pause short] Look at every consumer of the interface and note which methods each one touches. [pause short] Natural groups will almost always show up, [pause short] such as read-only callers, write-heavy callers, and admin tools. [pause short]
+
+Step two: extract each group into its own focused interface. [pause short] Give each new interface a clear name that describes what it promises, [pause short] like I Readable Repository, rather than a vague name. [pause short]
+
+Step three: have your concrete classes implement all the focused interfaces they genuinely support. [pause short] A full database repository can easily implement all four interfaces at once. [pause short] Nothing is lost for the class that truly does everything. [pause short]
+
+And step four: update each consumer to ask for the narrowest interface it needs. [pause short] Your reporting screen changes its constructor parameter from the big I Repository [pause short] to I Readable Repository. [pause short] Nothing else inside that screen has to change. [pause short]
+
+[pause long] A simple example. [pause short]
+
+To see how this works in a simple setting, [pause short] think about workers. [pause short]
+
+Imagine a single interface called I Worker, with three methods: [pause short] Work, Eat, and Sleep. [pause short]
+
+Now we create a Robot Worker class that implements I Worker. [pause short] The robot can do the Work method by welding parts. [pause short] But what about Eat and Sleep? [pause short] Robots don't eat or sleep. [pause short] The class is forced to throw a Not Supported Exception for both. [pause short] That's a clear design flaw. [pause short]
+
+Here's the clean version using interface segregation. [pause short] We break the big interface into three small ones: [pause short] I Workable with a Work method, [pause short] I Feedable with an Eat method, [pause short] and I Restable with a Sleep method. [pause short]
+
+Now, Robot Worker only implements I Workable. [pause short] It does its welding, and doesn't mention eating or sleeping at all. [pause short]
+
+A Human Worker class implements all three: [pause short] I Workable, I Feedable, and I Restable. [pause short] Humans write code, take a lunch break, and go home to sleep. [pause short]
+
+Because the interfaces are segregated, [pause short] the robot never has to lie about capabilities it doesn't have. [pause short] Any part of your program that just needs something capable of working [pause short] depends only on I Workable. [pause short] Both robots and humans can be passed into it safely, [pause short] with zero surprise errors. [pause short]
+
+[pause long] A real-world example: segregating repository interfaces in full. [pause short]
+
+Now let's look at the complete C sharp code for segregating our repository. [pause short]
+
+First, we define three focused interfaces. [pause short] Each method takes a cancellation token with a default value, [pause short] so operations can be cancelled cleanly. [pause short]
+
+I Readable Repository of T has Get By Id Async, GetAllAsync, and Count Async. [pause short]
+
+I Writable Repository of T has Add Async, Update Async, and Delete Async. [pause short]
+
+I Archivable Repository of T has Archive Async, and Restore From Archive Async. [pause short]
+
+Next comes our full database implementation, called Sql Customer Repository. [pause short] It connects to a database, [pause short] and it implements all three interfaces: [pause short] I Readable Repository, I Writable Repository, and I Archivable Repository. [pause short] For a normal customer table in a database, [pause short] supporting reading, writing, and archiving makes complete sense. [pause short]
+
+Then we look at the Customer List View Model. [pause short] Its primary constructor asks only for an I Readable Repository of Customer. [pause short] Its Load Async method calls GetAllAsync and returns the list. [pause short]
+
+Finally, look at an append-only store, called Sql Audit Log Repository. [pause short] Audit records track important events, and company rules say audit logs must never be deleted or modified. [pause short] This class implements I Readable Repository of Audit Entry, [pause short] and I Writable Repository of Audit Entry. [pause short] It does not implement I Archivable Repository at all. [pause short]
+
+Notice how this design pays off in four specific ways. [pause short]
+
+First, writing a test fake for Customer List View Model is now simple. [pause short] The fake only has to supply three readable methods, [pause short] instead of ten methods full of dummy code. [pause short]
+
+Second, the audit log never has to implement Archive or Restore From Archive. [pause short] Those methods don't exist on its contract, [pause short] so nobody can ever mistakenly try to call them. [pause short]
+
+Third, anyone reviewing the code can look at the view model's constructor [pause short] and instantly know it only has permission to read data. [pause short] It couldn't delete a customer even by accident. [pause short]
+
+And fourth, notice that Update and Delete on the audit log class still throw an Invalid Operation Exception. [pause short] That's because audit entries can't be changed. [pause short] That tells us something interesting: [pause short] we could apply the Interface Segregation Principle one more time, [pause short] splitting I Writable Repository into an even narrower I Insert Only Repository. [pause short] That's the beauty of this principle: [pause short] whenever you see a method that has to throw because it can't be supported, [pause short] it's showing you where the next clean boundary lies. [pause short]
+
+[pause long] Under the hood: why this costs nothing at runtime. [pause short]
+
+You might wonder if creating more interfaces slows down your application. [pause short] The answer is no, it has zero runtime performance cost. [pause short]
+
+First, splitting an interface doesn't change how a class is laid out in memory. [pause short] Sql Customer Repository has the exact same compiled methods, [pause short] whether they're grouped under one big interface or four small ones. [pause short] The segregation only changes which references your calling code uses. [pause short]
+
+Second, the runtime's internal interface map gets a few more entries. [pause short] A class that implements four small interfaces instead of one big one [pause short] has the exact same total number of method connections as before. [pause short] The runtime does the exact same dispatch work. [pause short]
+
+All the real work happens at design time and compile time. [pause short] The processor doesn't run any slower, [pause short] but you gain less coupling, simpler tests, and much clearer code. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two ideas that often confuse beginners. [pause short]
+
+First, what's the difference between this principle [pause short] and the lesson on implementing multiple interfaces on one class? [pause short]
+
+That earlier lesson showed you how a class can implement several well-sized interfaces at the same time. [pause short] The Interface Segregation Principle is the earlier design question: [pause short] how big should those interfaces be in the first place? [pause short] They work hand in hand. [pause short] Interface segregation tells you how to shape individual interfaces, [pause short] and implementing multiple interfaces is how your concrete classes combine them. [pause short]
+
+Second, does having small interfaces mean every interface should have only one method? [pause short]
+
+Definitely not. [pause short] The principle is about grouping methods based on who actually needs them together. [pause short] Our I Readable Repository has three methods: [pause short] Get By Id, Get All, and Count. [pause short] That's perfectly fine, because any code that reads data frequently uses all three of those methods together. [pause short] Splitting them into three separate interfaces would just add clutter without solving any real coupling problems. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is adding just one more method to an existing interface over and over again. [pause short] That's exactly how repository interfaces end up with ten or fifteen methods. [pause short] Each individual method seems harmless, [pause short] but nobody steps back to ask whether it belongs with the rest. [pause short] Before adding a method, [pause short] ask yourself who will call it, [pause short] and whether it belongs on its own focused interface instead. [pause short]
+
+The second mistake is over-segregating into single-method interfaces everywhere. [pause short] If you split readable repositories into separate interfaces for getting by id, getting all, and counting, [pause short] you make life harder for no reason. [pause short] If all your read-only consumers always need those three together, [pause short] keep them together. [pause short]
+
+The third mistake is keeping old habits after creating the smaller interfaces. [pause short] Sometimes developers create clean, focused interfaces, [pause short] but then write a new reporting class that still asks for the big fat repository in its constructor. [pause short] You only get the benefits of segregation [pause short] when your classes actually start asking for the narrowest interface they need. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Look for these signs that an interface needs splitting. [pause short]
+
+Use it when an existing interface has grown too large, [pause short] and different parts of your app only use different, separate subsets of it. [pause short]
+
+Use it when a class has to throw an exception or write an empty dummy method [pause short] because it genuinely cannot support part of an interface. [pause short]
+
+And use it when writing test doubles has become a chore [pause short] because you're forced to mock methods your class never even calls. [pause short]
+
+Here's the best rule of thumb to remember: [pause short] if an implementation ever has to throw a Not Supported Exception from an interface method, [pause short] that's the loudest possible signal that the interface needs to be broken apart. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of a fat interface like a giant restaurant menu forced on everyone, [pause short] whether they're hungry for all of it or not. [pause short] A segregated interface means you order only the dishes you're actually going to eat. [pause short]
+
+No class should depend on methods it doesn't call, [pause short] because that dependency gives a false picture of what the class actually does. [pause short] Throwing exceptions inside interface methods is a clear sign that a method belongs somewhere else. [pause short] And segregating interfaces costs nothing at runtime, [pause short] while paying huge dividends in testability and clean code. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The Interface Segregation Principle states that no client should be forced to depend on methods it does not use. [pause short]
+
+Fat interfaces lead to unnecessary coupling, painful test doubles, [pause short] and classes that are forced to fake methods they can't genuinely support. [pause short]
+
+Split your interfaces by grouping methods according to how callers actually use them together, [pause short] rather than arbitrarily shrinking everything down to a single method. [pause short]
+
+Classes can implement several focused interfaces at once [pause short] to combine full functionality wherever it's truly needed. [pause short]
+
+And remember, interface segregation is a compile-time design decision with zero performance penalty at runtime. [pause short]
+
+That's the end of this lesson on interface segregation. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

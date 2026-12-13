@@ -1,0 +1,137 @@
+A D O dot net fundamentals. [pause short] In this lesson, you'll learn what A D O dot net is, [pause short] the small set of building blocks it's made from, [pause short] and why knowing this layer under the floorboards will make you a much better E F Core developer. [pause short]
+
+Over the last several lessons, you've been building on dependency injection, configuration, and logging. [pause short] Now it's time to make your app actually talk to a database, [pause short] to store an order, look up a customer, or update stock counts. [pause short] Almost every real dot net app does this. [pause short]
+
+In a few lessons, you'll be using Entity Framework Core to do all of this with C sharp objects and link, barely thinking about sequel at all. [pause short] That's great for getting work done quickly. [pause short] But E F Core isn't magic. [pause short] Underneath every query it runs and every row it saves, there's an older, lower-level piece of dot net quietly doing the real work, [pause short] and it's called A D O dot net. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short version. [pause short] A D O dot net is the part of dot net whose whole job is to open a connection to a database, [pause short] send it a command written in that database's own language, called sequel, [pause short] and hand back whatever comes back as raw rows and columns. [pause short] It doesn't return C sharp objects. [pause short] It doesn't know what a Product class is. [pause short] It only knows connections, commands, and rows of data. [pause short]
+
+Now let's look at the technical side. [pause short] A D O dot net is a set of classes, mostly in the System dot Data and System dot Data dot Common namespaces. [pause short] Together, they give you a standard way to talk to relational databases that isn't tied to any one database brand. [pause short] At its heart is a small family of base types, [pause short] and each database maker ships a provider that implements those types for their own database engine. [pause short]
+
+For Sequel Server, that provider is the Microsoft dot Data dot Sequel Client new get package. [pause short] That's the modern, actively maintained one, not the older legacy System dot Data dot Sequel Client you might still spot in old tutorials. [pause short] It gives you concrete types built on top of those shared base types. [pause short]
+
+Let's walk through the five main pairs side by side. [pause short] D B Connection, which for Sequel Server is Sequel Connection, represents an open line to a specific database. [pause short] D B Command, implemented as Sequel Command, represents one sequel statement you want to run. [pause short] D B Data Reader, implemented as Sequel Data Reader, is a fast, forward-only stream of result rows. [pause short] D B Parameter, implemented as Sequel Parameter, is a single, safely typed value passed into a command. [pause short] And D B Transaction, implemented as Sequel Transaction, is a group of statements that must all succeed together, or all fail together. [pause short]
+
+Every one of these five pieces gets its own dedicated lesson right after this one. [pause short] Today is about seeing how they fit together as a system, before we zoom into each piece. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why A D O dot net was built, start with a basic mismatch. [pause short] Databases speak sequel, while dot net speaks objects. [pause short]
+
+A relational database like Sequel Server, Postgre Sequel, or Sequel Lite doesn't understand C sharp classes, properties, or objects. [pause short] It understands text queries written in sequel, sent over a network connection. [pause short] And it replies with rows and columns of raw data, like text, numbers, and dates. [pause short] Types like Product or Customer don't exist on the database side at all. [pause short]
+
+So something in the middle has to do four jobs. [pause short] It has to open a network connection to the database server. [pause short] It has to send a sequel string safely, without corrupting it or letting bad input trick the database. [pause short] It has to read back the rows one at a time, so huge results don't all get loaded into memory at once. [pause short] And it has to close the connection cleanly every single time, even when something goes wrong. [pause short]
+
+Before there was a standard, every database maker did this in its own custom way from dot net. [pause short] Code talking to Sequel Server looked nothing like code talking to Oracle. [pause short] Switching databases meant throwing out your data-access code and rewriting it from scratch. [pause short]
+
+A D O dot net solved this by defining one shared shape, with D B Connection, D B Command, D B Data Reader, and the rest, that every database provider agrees to follow. [pause short] Your code looks pretty much the same whether you're talking to Sequel Server, Postgre Sequel, or Sequel Lite. [pause short] Only the provider types and the connection string change. [pause short]
+
+Think about the difference that makes. [pause short] Without a shared layer, every vendor had its own A P I shape, switching databases meant a full rewrite, developers had no shared mental model across projects, and higher-level tools like E F Core couldn't build one common layer on top. [pause short] With A D O dot net, there's one consistent set of base types, each vendor supplies a provider that implements them, your code's shape barely changes across databases, and tools like E F Core can be built once on top of it all. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's see where A D O dot net actually sits, from your app all the way down to the database server. [pause short]
+
+At the top is your application code, holding your business logic, like placing an order. [pause short] Right below that sits Entity Framework Core, which you'll learn in the upcoming lessons. [pause short] It's an object-relational mapper, or O R M, built on top of A D O dot net, and it translates link and C sharp objects into sequel and back. [pause short]
+
+Below E F Core is A D O dot net, the layer we're looking at today. [pause short] Here, a D B Connection goes to a D B Command, which goes to a D B Data Reader, taking raw sequel in and handing raw rows out. [pause short] Below A D O dot net sits the database provider, such as Microsoft dot Data dot Sequel Client, or N P G Sequel for Postgre Sequel, which speaks the actual network protocol of that specific database. [pause short] And at the very bottom is the database server itself, like Sequel Server, Postgre Sequel, or Sequel Lite, storing and returning your data. [pause short]
+
+Notice that E F Core doesn't skip A D O dot net. [pause short] It uses it. [pause short] Every query E F Core runs still becomes a D B Command sent over a D B Connection, with results coming back through a D B Data Reader. [pause short] E F Core's real job is generating that sequel for you, and turning the reader's rows back into C sharp objects automatically. [pause short]
+
+[pause long] How it works. [pause short]
+
+Every A D O dot net interaction follows the same four-step pattern. [pause short]
+
+Step one is opening a connection. [pause short] You create a D B Connection, such as a Sequel Connection, give it a connection string, and open it. [pause short]
+
+Step two is building a command. [pause short] You create a D B Command holding the sequel text and any parameters you want to run on that connection. [pause short]
+
+Step three is executing and reading. [pause short] You run the command, and if it sends back rows, you read them one at a time from a D B Data Reader. [pause short]
+
+Step four is disposing everything. [pause short] You close and clean up both the reader and the connection, always, even if an error happened along the way. [pause short]
+
+Connect, command, execute and read, and dispose. [pause short] That four-step shape is the backbone of every A D O dot net call, and it's the exact routine E F Core automates for you behind the scenes. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's walk through a short code example that reads a list of product prices straight from a database using A D O dot net, with no E F Core at all. [pause short]
+
+The code starts by bringing in the Microsoft dot Data dot Sequel Client namespace. [pause short] Next, it sets a connection string pointing to a local database called Shop D B, using a trusted Windows login. [pause short] Then it creates a Sequel Connection with that string inside a using statement, and calls Open to connect. [pause short]
+
+From there, it asks the connection to create a Sequel Command, and sets its Command Text property to a sequel query that selects the id, name, and price from the Products table where the price is above a placeholder called at min Price. [pause short] Instead of gluing the number twenty straight into the sequel text, it passes twenty through the command's Parameters collection using Add With Value. [pause short] You'll see why that safety step matters so much in the lesson on parameters. [pause short]
+
+Next, it calls Execute Reader on the command, which runs the query and returns a Sequel Data Reader, a forward-only cursor over the matching rows. [pause short] A while loop keeps calling reader dot Read, which moves to the next row and returns false when there are no rows left. [pause short] Inside the loop, the code pulls each column out by its position number and exact type, [pause short] calling Get Int thirty-two at position zero for the id, Get String at position one for the name, and Get Decimal at position two for the price, [pause short] then prints them with Console dot Write Line. [pause short]
+
+When the block ends, the using statements dispose the reader and connection automatically. [pause short] Notice one big thing here. [pause short] There's no automatic conversion into a Product class. [pause short] You'd have to write that column-by-column mapping code yourself, by hand, for every single query. [pause short] Imagine doing that for every property on every type across a whole app. [pause short] That repetitive, easy-to-break boilerplate is the biggest reason tools like E F Core exist, as you'll see in the next lesson. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Even in an app built mostly with E F Core, A D O dot net still comes in handy. [pause short] Imagine a nightly reporting job that needs to run a carefully tuned summary query, [pause short] adding up total revenue per region for the last quarter. [pause short] Here, every millisecond and every detail of the sequel matters, and the team wants total control over the query. [pause short]
+
+In the code on the page, an async method called Get Quarterly Revenue By Region Async takes a connection string and returns a list of Region Revenue records, where each record holds a Region name and a decimal Revenue. [pause short] It starts with an empty list, then creates a Sequel Connection with await using and calls Open Async. [pause short]
+
+It creates a Sequel Command and sets Command Text to a multi-line sequel query that sums the total amount from the Orders table for the past three months, grouped by region and sorted from highest revenue to lowest. [pause short] It passes the cutoff date, three months before the current U T C time, using a parameter called at quarter Start. [pause short]
+
+Then it awaits Execute Reader Async to get a Sequel Data Reader, loops with await reader dot Read Async, and for each row adds a new Region Revenue record built from column zero as a string and column one as a decimal. [pause short] Finally, it returns the list. [pause short]
+
+This is a very common pattern in real dot net systems. [pause short] You use E F Core for the vast majority of everyday creating, reading, updating, and deleting, [pause short] and reach for raw A D O dot net, or E F Core's raw-sequel options, for the rare queries where hand-tuned sequel matters more than convenience. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of making a phone call yourself versus hiring a personal assistant. [pause short]
+
+A D O dot net is like making the phone call yourself. [pause short] You dial the number, which is opening the connection. [pause short] You read out what you want, which is the sequel command. [pause short] And you personally jot down every word of the answer, which is reading from the data reader. [pause short]
+
+E F Core is like having a personal assistant. [pause short] You say, get me last quarter's top customers. [pause short] They make the call, take the notes, and hand you a tidy report, which is your C sharp objects. [pause short] Underneath, though, they're still making the exact same kind of phone call you would have made. [pause short] Knowing how to make the call yourself helps you understand what your assistant is doing, [pause short] and lets you step in and make the call personally whenever you need extra control. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's be crystal clear about how E F Core connects to all of this, because it's the best mental model you can carry into the database lessons ahead. [pause short] At its core, E F Core is a very smart generator of A D O dot net calls. [pause short]
+
+Look at a short three-line link query on the page, [pause short] where you ask a database context's Products table for items with a price greater than twenty, and call To List Async. [pause short] Behind those three lines, E F Core runs through five steps. [pause short]
+
+First, it translates your link query into a sequel string. [pause short] Second, it grabs an open D B Connection from the connection pool. [pause short] Third, it builds a D B Command with that sequel text and D B Parameters for values like twenty. [pause short] Fourth, it calls Execute Reader Async and gets back a D B Data Reader. [pause short] Fifth, it loops through that reader and builds a Product object for each row, automating the exact manual mapping you saw earlier. [pause short]
+
+Every mystery you ever run into with E F Core, like a slow query, unexpected sequel, or running out of pooled connections, traces straight back down to this A D O dot net layer. [pause short] That's why we start here before jumping into D B Context. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion before they trip you up. [pause short]
+
+First, some people think A D O dot net is old and outdated, and that E F Core replaced it. [pause short] That's not true. [pause short] A D O dot net isn't a rival to E F Core. [pause short] It's the foundation E F Core is built on. [pause short] Even in the newest dot net eleven apps using E F Core everywhere, A D O dot net types are running underneath every single query. [pause short]
+
+Second, does it matter whether you use Microsoft dot Data dot Sequel Client or System dot Data dot Sequel Client? [pause short] Yes, it matters. [pause short] System dot Data dot Sequel Client is the legacy library from the old dot net Framework days, and it's only kept around for maintenance. [pause short] Microsoft dot Data dot Sequel Client is the modern, actively developed replacement. [pause short] It's what E F Core uses under the hood for Sequel Server, and it's what you should use in any new dot net code. [pause short]
+
+Third, people ask if they ever need to know A D O dot net when using E F Core. [pause short] You can get plenty done in E F Core without writing raw A D O dot net. [pause short] Still, when a query behaves strangely, when you need to understand connection pooling, or when you drop into raw sequel inside E F Core, knowing this layer turns confusion into clear answers. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three mistakes to watch out for. [pause short]
+
+Mistake one is treating A D O dot net types as trivia you'll never touch. [pause short] Learners sometimes skip straight to E F Core, only to run straight back into A D O dot net when fixing connection strings, tracking down timeouts, reading logged sequel, or writing a fast raw query. [pause short] A solid grasp of this layer pays off again and again. [pause short]
+
+Mistake two is referencing the legacy System dot Data dot Sequel Client in a brand-new dot net eleven project. [pause short] It still compiles, but it's effectively frozen and only gets critical security patches. [pause short] Use the Microsoft dot Data dot Sequel Client new get package instead. [pause short] It works almost the exact same way, with active updates, better speed, and support for newer Sequel Server features. [pause short]
+
+Mistake three is assuming E F Core is just slower A D O dot net, and writing raw queries everywhere before measuring anything. [pause short] For almost all everyday queries, the sequel E F Core writes is plenty fast, and the time you save plus the cleaner code is huge. [pause short] Stick with E F Core as your default, and only drop down to raw A D O dot net or raw sequel for specific cases where measurements prove it matters. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Raw A D O dot net shines in a few specific situations. [pause short] Use it for hand-tuned, critical queries, like a reporting job or a busy code path where you need total control over the exact sequel. [pause short] You'll also meet it in older codebases written before E F Core existed. [pause short] And learning it gives you the foundation to debug E F Core with confidence. [pause short]
+
+For everyday application code, though, prefer E F Core. [pause short] That's what the rest of these database lessons build toward. [pause short] As a rule of thumb, learn A D O dot net so you understand what's happening underneath, [pause short] and lean on E F Core day to day for its speed of development, built-in parameter safety, and cleaner code. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Picture three pieces working together. [pause short] D B Connection is the open line to the database. [pause short] D B Command is the sequel statement you send down that line. [pause short] And D B Data Reader is the stream of raw rows coming back. [pause short]
+
+Keep three facts in mind. [pause short] Every database provider, whether for Sequel Server, Postgre Sequel, or Sequel Lite, follows this same A D O dot net shape. [pause short] E F Core doesn't replace A D O dot net, it generates those calls for you automatically. [pause short] And copying rows from a reader into objects by hand is the exact boilerplate E F Core exists to remove. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A D O dot net is dot net's low-level data-access layer, built around D B Connection, D B Command, D B Data Reader, and their companions. [pause short] Every database vendor supplies a provider, like Microsoft dot Data dot Sequel Client for Sequel Server, that implements those shared base types. [pause short]
+
+The core pattern is always the same four steps. [pause short] Open a connection, build a command, execute and read, then dispose. [pause short] Entity Framework Core builds directly on top of this layer, generating the sequel, managing connections and commands, and mapping rows into C sharp objects for you. [pause short] Understanding what's happening down here makes you far better at reasoning about and debugging E F Core, even if you rarely write raw A D O dot net yourself. [pause short]
+
+That's the end of this lesson on A D O dot net fundamentals. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

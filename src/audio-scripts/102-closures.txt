@@ -1,0 +1,147 @@
+Closures in C sharp. [pause short] By the end of this lesson, you'll know what happens when a lambda uses a variable from outside itself, [pause short] how closures keep variables alive, [pause short] and how to avoid the single most famous trap in loop code. [pause short]
+
+Every lambda we've seen so far has been self-contained, [pause short] taking inputs only from its own parameters. [pause short] But what happens when a lambda uses a variable that isn't one of its parameters, [pause short] one that belongs to the surrounding method? [pause short]
+
+Imagine setting an integer threshold variable to one hundred, [pause short] then creating a Func delegate that takes a price integer and returns whether the price is greater than threshold. [pause short] Threshold isn't a parameter of that lambda. [pause short] It's a local variable in the method around it. [pause short] Yet somehow, the lambda can still see it, [pause short] even later, after the method that declared threshold has already finished running. [pause short] That mechanism is called a closure, [pause short] and understanding exactly how it works, including one classic trap, is essential before you touch link. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation of what a closure is. [pause short]
+
+A closure is a lambda, [pause short] or an anonymous method, [pause short] that closes over, [pause short] meaning it captures and remembers, [pause short] one or more variables from the place where it was created. [pause short] That lets it keep using those variables even after that surrounding scope has technically finished running. [pause short]
+
+Now for the technical definition. [pause short]
+
+When a lambda uses a variable declared outside its own parameter list, [pause short] that variable is called a captured variable. [pause short] The lambda, together with the captured variables it needs, forms a closure. [pause short] That bundle combines the lambda's code with the environment it depends on, [pause short] so it keeps working no matter where the resulting delegate ends up being called from. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+First, let's look at the problem closures solve. [pause short]
+
+A callback function rarely operates in complete isolation. [pause short] A validation rule needs a configured threshold to compare against. [pause short] A retry handler needs a counter to track how many attempts have happened so far. [pause short] An event handler needs to know which order it belongs to. [pause short] If lambdas could only see their own parameters, [pause short] you'd be forced to pass every bit of outside context through extra parameters or global state. [pause short] That's clumsy, and it ruins the point of writing small, inline logic. [pause short]
+
+Here's how C sharp solves that problem. [pause short]
+
+C sharp lets a lambda reference any variable that's currently in scope where you write it. [pause short] That includes local variables, method parameters, and even the keyword this inside an instance method. [pause short] The compiler automatically makes sure that variable survives as long as the lambda and any delegate built from it survives. [pause short] You don't write any special code to turn this on. [pause short] It happens the moment you reference an outer variable inside a lambda. [pause short]
+
+Here's the key insight. [pause short] Closures are what make lambdas truly useful as callbacks and deferred logic that you hand off to run later, [pause short] possibly much later, and possibly on a completely different call stack. [pause short] Without closures, a huge number of delegate patterns from earlier lessons wouldn't work. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how a variable becomes captured, step by step. [pause short]
+
+First, in the enclosing method scope, you declare an ordinary local variable, like an integer called threshold set to one hundred. [pause short]
+
+Second, a lambda references it, like price arrow price greater than threshold. [pause short] Because threshold isn't a parameter, the compiler must capture it. [pause short]
+
+Third, a closure is formed. [pause short] The lambda and threshold are bundled together, so they keep working even after the enclosing method returns. [pause short]
+
+[pause long] How it works. [pause short]
+
+The most vital concept to grasp is that capture happens by reference, not by value. [pause short]
+
+Step one. [pause short] The variable itself is captured, not its current value. [pause short] The lambda doesn't take a snapshot of threshold when it's written. [pause short] It keeps a live link to the actual variable. [pause short]
+
+Step two. [pause short] Later changes to the variable are visible inside the lambda. [pause short] For example, if you declare an integer count starting at zero, [pause short] and an Action delegate named increment that runs count plus plus, [pause short] calling increment twice and then printing count with Console dot Write Line outputs two. [pause short] The outer variable itself changed. [pause short] If count were captured by value as a copy, printing count would produce zero. [pause short] But closures capture the variable's storage location. [pause short]
+
+Step three. [pause short] The variable's lifetime extends to match the closure. [pause short] Normally, a local variable dies when its method returns. [pause short] A captured variable lives as long as any delegate referencing it is still reachable, [pause short] which can be far longer than the method that created it. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's trace a code example that shows a captured variable living on after its method finishes. [pause short]
+
+In this code, a method named Create Counter declares a local count variable set to zero, [pause short] and returns a lambda that pre-increments count and returns it. [pause short] Notice that count is local to Create Counter. [pause short] Once Create Counter finishes, its stack frame ends, [pause short] but count lives on inside the closure. [pause short]
+
+In Main, we call Create Counter twice to create counter one and counter two. [pause short] Calling counter one three times prints one, then two, then three. [pause short] Then calling counter two prints one. [pause short]
+
+The takeaway is that count keeps incrementing across calls to counter one long after Create Counter has returned. [pause short] Also, each call to Create Counter creates a fresh count variable, [pause short] so counter one and counter two track entirely separate states. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's see how closures power a real-world retry helper, similar to what we built in earlier lessons. [pause short]
+
+In a method named Process Order, we have a local integer called attemptsUsed starting at zero, and an order ID string passed in as a parameter. [pause short] We call Run With Retry, passing two lambdas. [pause short] The operation lambda increments attemptsUsed, prints a processing message with the order ID and attemptsUsed, [pause short] and throws a simulated failure on the first two attempts. [pause short] The on attempt failed lambda prints a failure message including the order ID. [pause short]
+
+Both lambdas capture variables from Process Order's scope: order ID and attemptsUsed. [pause short] Because attemptsUsed is captured by reference, the final Console dot Write Line at the bottom of Process Order sees the true, updated attempt count of three, [pause short] even though all the increments happened inside a lambda passed deep into another method. [pause short]
+
+[pause long] The classic trap — capturing a loop variable. [pause short]
+
+Now let's talk about the classic trap: capturing a loop variable. [pause short] Because closures capture the variable itself, not a snapshot of its value at that instant, capturing a loop counter is where beginners get tripped up. [pause short] The behavior depends entirely on which kind of loop you use, [pause short] and modern C sharp has changed this for the better. [pause short]
+
+With a classic for loop, it remains a real trap. [pause short] Only one single, mutable loop counter variable exists for the entire loop. [pause short] Every lambda created inside the loop captures that exact same variable. [pause short] By the time any lambda actually runs later, the loop has already finished, [pause short] and the counter variable has reached its final value. [pause short]
+
+With a modern foreach loop, it's been safe since C sharp five. [pause short] Each iteration gets its own fresh loop variable. [pause short] Every lambda created inside the loop captures a different variable, [pause short] so each lambda sees the exact value you'd expect. [pause short]
+
+Let's look at the three examples on the page. [pause short]
+
+In the broken for loop example, we loop with an integer i from zero to two, [pause short] adding a lambda that prints i to a list of Action delegates. [pause short] When we run those actions afterward, every single one prints three. [pause short] That's because all three lambdas captured the exact same i variable, [pause short] and by the time they ran, the loop had already finished at i equals three. [pause short]
+
+To fix a classic for loop, you copy the counter into a fresh local variable inside the loop body, [pause short] writing int local equals i. [pause short] Because local is created fresh on every iteration, each lambda captures a separate variable. [pause short] Running those actions prints zero, then one, then two. [pause short]
+
+Finally, in a foreach loop over zero, one, and two, each lambda captures the iteration variable n. [pause short] Running those actions prints zero, one, and two straight out of the box, with no fix required. [pause short]
+
+Be precise about why this happens. [pause short] It's not that loops and closures don't mix. [pause short] It's that a classic for loop declares exactly one variable and mutates it every time around, [pause short] so every lambda shares that single variable. [pause short] A foreach loop, ever since C sharp five released in twenty twelve, creates a brand-new variable on every pass. [pause short] Older tutorials from before C sharp five might claim foreach has the same bug, [pause short] but that is no longer true for any C sharp version you write today. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of capturing a variable as setting up a live video feed, not taking a printed photograph. [pause short]
+
+A photograph, which is capture by value, freezes what the variable looked like at that exact moment forever. [pause short] A live video feed, which is capture by reference, shows whatever is happening at that location right now, [pause short] including any changes made later. [pause short] That's why the broken for loop example prints three every time. [pause short] Every lambda is watching the same live video feed of i, [pause short] and by the time anyone checks the feed, the loop has already moved i to three. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what the compiler actually does when a lambda captures outer variables. [pause short]
+
+Normally, local variables live on the stack, which disappears as soon as a method returns. [pause short] But a closure might need to outlive that stack frame. [pause short] So when the compiler sees captured variables, [pause short] it automatically creates a hidden class behind the scenes, often called a display class. [pause short]
+
+This hidden class gets a field for every captured variable. [pause short] The enclosing method's references to those variables are silently rewritten to use the hidden class object on the heap, [pause short] and the lambda itself becomes a method on that hidden class. [pause short] That's why captured variables live on the heap and stay alive as long as any delegate referencing them exists. [pause short]
+
+This also explains the loop trap perfectly. [pause short] For a classic for loop, the compiler creates just one display class object for the entire loop, [pause short] because there's only one counter variable. [pause short] For a foreach loop, or a for loop with a local variable declared inside, [pause short] the compiler creates a new display class object on every pass. [pause short] And when multiple lambdas capture variables from the same method call, [pause short] like our retry helper example, [pause short] they share the same display class instance, [pause short] which is why mutating a variable in one lambda is instantly seen by the other. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, many developers coming from other languages assume lambdas take a snapshot of a variable's value. [pause short] In C sharp, they don't. [pause short] They capture the variable itself by reference. [pause short] If you genuinely want a frozen snapshot, you must explicitly copy the value into a new local variable before the lambda captures it. [pause short]
+
+Second, people often believe foreach still suffers from the loop variable trap. [pause short] That was true before C sharp five in twenty twelve. [pause short] Since C sharp five, every iteration of a foreach loop gets a fresh variable. [pause short] On any modern dot net project, foreach captures behave intuitively. [pause short] The trap only applies to classic for loops with a single mutable counter. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Now for two common mistakes to avoid. [pause short]
+
+The first mistake is capturing a for loop's counter directly inside the loop. [pause short] Every lambda ends up seeing the final counter value. [pause short] The fix is to copy the counter into a local variable inside the loop body first, or switch to a foreach loop instead. [pause short]
+
+The second mistake is unintentionally keeping large objects alive in memory. [pause short] If a lambda reads just one small field from a large object or from the keyword this, [pause short] and that lambda is stored somewhere long-lived like an event or a cache, [pause short] the entire containing object is kept in memory. [pause short] That's because the closure holds a reference to the object, not just a copy of the field. [pause short] If you only need one field for a long-lived lambda, copy that field into a small local variable first, [pause short] so the closure captures only that small value. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here is when to keep closures in mind. [pause short]
+
+Closures aren't something you turn on manually. [pause short] They happen automatically whenever a lambda uses outer variables. [pause short] Recognize when you're relying on one, especially for callbacks that run later, such as event handlers, retry logic, or deferred link queries. [pause short]
+
+Be intentional when a captured variable needs to accumulate state across calls, like a counter or a cache. [pause short] That's a very common, valid use of closures. [pause short]
+
+And be careful inside loops that build up collections of lambdas. [pause short] Always double check whether each lambda should share one mutating variable or have its own independent value. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Here's a simple mental model to keep in mind. [pause short]
+
+A closure is a lambda carrying a backpack of outer variables by reference. [pause short] If the variable changes later, the lambda sees the change, because it's looking at the same variable, not a copy. [pause short] A classic for loop shares one backpack across every iteration, [pause short] while a foreach loop gives every iteration its own fresh backpack. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Let's recap the key points from this lesson. [pause short]
+
+First, a closure is a lambda that captures variables from its enclosing scope, [pause short] keeping them alive beyond the normal lifetime of that scope. [pause short]
+
+Second, captured variables are captured by reference, meaning a live link to their memory storage, not a frozen snapshot of their values. [pause short]
+
+Third, a classic for loop shares one mutable counter variable across all iterations. [pause short] Capturing that counter directly means every lambda sees its final value. [pause short] Copy it to a fresh local variable inside the loop body to fix it. [pause short]
+
+Fourth, since C sharp five, a foreach loop creates a fresh iteration variable on every pass, so closures over it work safely out of the box. [pause short]
+
+And fifth, under the hood, the compiler moves captured variables off the stack and into a generated display class on the heap, [pause short] allowing them to outlive the method where they were declared. [pause short]
+
+That's the end of this lesson on closures. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

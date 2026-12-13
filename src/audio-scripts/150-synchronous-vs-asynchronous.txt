@@ -1,0 +1,145 @@
+Synchronous versus asynchronous execution. [pause short] In this lesson, you'll build the core mental model behind asynchronous programming, [pause short] with no new syntax to learn just yet. [pause short]
+
+Here's the big idea. [pause short] Blocking means your thread just stands there doing nothing while it waits. [pause short] Asynchronous means it goes and does something useful instead, [pause short] and comes back when the answer is ready. [pause short]
+
+Imagine opening a weather app on your phone and tapping refresh. [pause short] Somewhere behind the scenes, that app sends a request over the network to a weather service, [pause short] and has to wait for a response to come back. [pause short] That wait might take fifty milliseconds, or two full seconds if the connection is slow. [pause short] So what's your phone's processor doing during that wait? [pause short]
+
+If the app is written badly, the answer is nothing. [pause short] The screen freezes. [pause short] You can't scroll, you can't tap the back button, and the whole app locks up. [pause short] That isn't because the processor is busy doing heavy math. [pause short] It's because it's sitting there doing nothing at all, waiting for data to arrive over the network. [pause short] Meanwhile, in that exact same time, it could've redrawn the screen, responded to your tap, or updated an animation a thousand times over. [pause short] That wasted waiting is the exact problem asynchronous programming exists to solve. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the plain-English version. [pause short] Synchronous code runs one step at a time, in order. [pause short] Each step waits for the step before it to completely finish before it starts. [pause short] If a step needs to wait for something outside your program, like a network reply, a disk read, or a database query, [pause short] the thread running your code just sits there, blocked, until that job is done. [pause short]
+
+Asynchronous code also runs in order from the reader's point of view. [pause short] The difference is what happens when it hits a step that has to wait on something external. [pause short] Instead of blocking, it starts that operation, and frees up the thread to go do other useful work. [pause short] When the result finally becomes available, the rest of the operation picks right back up where it left off, [pause short] even if a different thread finishes the job. [pause short]
+
+Now let's look a little closer at what's happening technically. [pause short] A thread is the worker that actually runs your code, [pause short] and it's what the C P U schedules and executes. [pause short] When a thread makes a blocking, synchronous call, like reading a file, querying a database, or calling a web A P I, [pause short] the operating system pauses that thread until the work finishes. [pause short] The thread isn't destroyed, [pause short] it's just sitting idle, holding onto memory and a slot in the operating system's scheduler while contributing nothing. [pause short]
+
+An asynchronous operation works differently. [pause short] The calling thread doesn't wait around idly. [pause short] It starts the operation and returns right away, [pause short] so it's free to do other work, or go back to a shared group of threads called a thread pool to be reused elsewhere. [pause short] Later, when the operating system signals that the network response arrived or the disk read finished, [pause short] the rest of the code runs from right where it stopped. [pause short]
+
+Here's the one sentence that matters most. [pause short] Synchronous says, wait here until it's done. [pause short] Asynchronous says, start it, go be useful elsewhere, and come back when it's ready. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+So why not fix a frozen app by just adding more threads? [pause short] Let one thread sit and wait, while another keeps the screen moving. [pause short] That works up to a point, [pause short] because threads are a genuinely limited and expensive resource. [pause short]
+
+First, there's the memory cost. [pause short] Every thread reserves its own slice of memory, called a stack, which is roughly one megabyte by default on dot net on Windows. [pause short] A thousand blocked threads means a thousand megabytes of memory doing nothing but waiting. [pause short]
+
+Second, there's the cost of switching between threads, called context switching. [pause short] The operating system has to keep swapping which thread gets to run on the C P U. [pause short] More live threads means more time spent juggling them instead of doing real work. [pause short]
+
+Third, you hit a scalability ceiling. [pause short] A web server has a limited pool of threads. [pause short] If every incoming request blocks a thread while waiting on a slow database query, [pause short] the server runs out of threads under real traffic. [pause short] It starts rejecting or queuing new requests long before the C P U itself is actually busy. [pause short]
+
+And here's the key point. [pause short] While a thread is blocked waiting on the network or a disk, the C P U isn't doing anything for it at all. [pause short] The processor isn't helping it wait. [pause short] It's pure idle time, wasted, that could've gone to any other task. [pause short]
+
+What we actually need is a way to start an operation that involves waiting, [pause short] without holding a thread hostage for the whole wait. [pause short] We want to let that thread go do something else, [pause short] and only pick the work back up once there's actually something left to do. [pause short]
+
+That's what asynchronous execution gives you. [pause short] You kick off a wait-heavy operation, immediately free the thread that started it, [pause short] and get notified with the result when it finishes. [pause short] No thread sits around doing nothing. [pause short] One thread can be involved in thousands of waiting operations, because it isn't stuck babysitting any of them. [pause short]
+
+Let's compare synchronous, blocking code with asynchronous, non-blocking code side by side. [pause short] In synchronous code, the thread waits idly, and one blocked call ties up one whole thread. [pause short] It's easy to read, but it doesn't scale under load. [pause short] If a user interface thread, or U I thread, blocks, the screen freezes. [pause short] If a server thread blocks, the server can handle fewer requests at once. [pause short]
+
+In asynchronous code, the thread is freed while the operation is in flight, [pause short] so one thread can juggle many waiting operations. [pause short] It takes a tiny bit more thought to follow, [pause short] but it scales far better. [pause short] The U I stays smooth and responsive while data loads, [pause short] and a server can handle vastly more requests at the same time using the same threads. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Picture a single thread trying to fetch data from three slow web A P Is, one after another. [pause short]
+
+In the synchronous version, the thread calls A P I number one and blocks for two seconds, doing nothing else. [pause short] Only after number one finishes does it call A P I number two and block for another two seconds. [pause short] Then it calls A P I number three and blocks for two more seconds. [pause short] In total, that takes about six seconds, and the thread sat idle almost the entire time. [pause short]
+
+Now look at the asynchronous version. [pause short] The thread starts A P I number one, and it's released right away instead of blocking. [pause short] The network request is now in flight, handled by the operating system, with no thread dedicated to babysitting it. [pause short] Meanwhile, that freed thread can handle a button click, serve a different web request, or even start A P I number two at the same time, [pause short] which you'll see how to do in the lesson on Task dot When All. [pause short] Later, when A P I number one's response arrives, its remaining code resumes on a thread from the thread pool, [pause short] which might not even be the same thread that started it. [pause short]
+
+Notice that this lesson focuses on running one wait-heavy operation without freezing everything else. [pause short] Running several at once for even bigger time savings is what Task dot When All is for, later in this module. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace the five steps of an asynchronous wait from start to finish. [pause short]
+
+Step one, your code asks for something that takes time. [pause short] That could be requesting data over the network, reading a large file, or querying a database, [pause short] anything where the answer isn't ready right away. [pause short]
+
+Step two, the operation is handed off to the operating system. [pause short] The operating system, often through the network card or the disk controller, takes over doing the actual work. [pause short] This waiting happens outside of any dot net thread. [pause short]
+
+Step three, the thread that started the work is released. [pause short] It doesn't sit around waiting. [pause short] It's free to run other code, and that's the whole point. [pause short]
+
+Step four, the operating system signals that the result is ready. [pause short] The network reply arrived, or the file read finished. [pause short]
+
+Step five, a thread resumes the rest of the operation. [pause short] Usually it's a thread-pool thread grabbed on demand, not reserved the whole time, [pause short] and it continues right where your code left off with the result in hand. [pause short]
+
+[pause long] A simple example. [pause short]
+
+You don't need async and await syntax yet to see the difference. [pause short] On the page, there are two short code examples that both read a file called large report dot C S V. [pause short]
+
+The first snippet is synchronous. [pause short] It calls File dot Read All Text with large report dot C S V and saves the text in a variable called contents. [pause short] On the next line, it calls Console dot Write Line to print File loaded. [pause short] That first line doesn't move on until the whole file is read from disk, [pause short] so the thread can't do anything else while it waits. [pause short]
+
+The second snippet is asynchronous, and we'll cover the full syntax in the next lesson. [pause short] It uses the word await with File dot Read All Text Async on large report dot C S V, saving the text in contents, [pause short] and then calls Console dot Write Line to print File loaded. [pause short] The moment the read is handed off to the operating system, the thread is freed up, [pause short] and work only resumes once the file data has actually arrived. [pause short]
+
+Here's the important detail. [pause short] Both versions produce the exact same result, in the exact same order. [pause short] The difference isn't what happens, [pause short] it's whether the thread was wasted while it happened. [pause short] That's the core idea to hold onto before any new syntax shows up. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's see why this matters on a real A S P dot net Core web server. [pause short] Imagine a server handling incoming H T T P requests, where each request needs to query a database. [pause short] The server has a limited thread pool, say a few hundred threads ready to work. [pause short]
+
+If every request blocks while waiting on the database query, each request ties up one thread for the whole query, say a hundred milliseconds. [pause short] With three hundred threads, the server can only handle about three hundred requests in flight at once. [pause short] Request three hundred and one has to wait in line, even though the C P U itself is barely working. [pause short] Under heavy traffic, the server looks slow, even though it's mostly just waiting. [pause short]
+
+Now suppose every request awaits the database query asynchronously. [pause short] The thread handling the request returns to the thread pool the moment the query is sent, [pause short] so that same thread can start serving a completely different request right away. [pause short] Thousands of queries can be in flight at the same time using only a small handful of threads. [pause short] The server scales to far more users at once on the exact same hardware. [pause short]
+
+That's why A S P dot net Core, Entity Framework Core, and most modern dot net I O A P Is are built around asynchronous methods by default. [pause short] Here, I O means input and output, like talking to disks, databases, or networks. [pause short] Using async isn't just a style preference. [pause short] It's what lets a modest server handle thousands of concurrent users instead of a few hundred. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Here's an everyday picture to lock this in. [pause short] Think of standing at a food counter versus getting a buzzer. [pause short]
+
+Synchronous is like ordering food at a counter where you have to stand right in front of the register until your meal is cooked. [pause short] You're blocking the whole line behind you. [pause short] You can't step away or you'll lose your spot, and nobody else can be served at that register until you're done. [pause short]
+
+Asynchronous is like ordering food and getting handed a buzzer. [pause short] You place the order, which starts the work, [pause short] and then you're completely free. [pause short] You can go sit down, check your phone, or chat with a friend while the kitchen cooks your food in the background. [pause short] When the buzzer goes off, the food is ready and you go pick it up, which is your code resuming. [pause short] Meanwhile, the register was freed right away to take the next person's order. [pause short]
+
+Notice one thing. [pause short] The kitchen still takes just as long to cook your food either way. [pause short] Asynchronous programming doesn't make the wait itself shorter. [pause short] What it changes is whether you, the thread, had to stand there uselessly for the whole wait, [pause short] or were free to do something else in the meantime. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+At a high level, here's what happens from your code down to the operating system. [pause short] We'll save the exact compiler details for the next lesson. [pause short]
+
+Step one, your code starts an I O operation. [pause short]
+
+Step two, dot net hands it to the operating system's async I O system. [pause short] On most platforms, this uses built-in operating system support, so the C P U isn't spinning a thread just to wait. [pause short]
+
+Step three, the calling thread goes back to the dot net thread pool, free to pick up other work. [pause short]
+
+Step four, the operating system notifies dot net once the operation finishes. [pause short]
+
+Step five, a thread-pool thread picks the remaining work back up. [pause short] It doesn't have to be the same thread that started it, [pause short] and that's fine because nothing about the operation depended on which thread ran it. [pause short]
+
+In the next lesson, you'll see how the compiler actually pulls this off using something called a state machine behind async and await. [pause short] For now, keep the shape of the idea in mind: [pause short] waiting doesn't have to mean blocking. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+There are two big mix-ups that trip beginners up here. [pause short]
+
+The first is thinking that asynchronous means the same thing as multithreaded. [pause short] That's the single biggest misconception. [pause short] It's really tempting to think, asynchronous code runs on another thread. [pause short] For I O-bound work like network calls, file access, or database queries, that's usually not what happens. [pause short] The whole point of async I O is that no thread at all is dedicated to the waiting part. [pause short] There isn't a second thread quietly blocked on your behalf. [pause short] There's no thread involved during the wait itself, [pause short] and a thread only gets involved again once there's real work to resume. [pause short]
+
+Where a genuinely new thread does come in is for C P U-bound work, [pause short] like a heavy calculation, image processing, or compressing a large file. [pause short] For that kind of work, you deliberately send it to the thread pool using Task dot Run. [pause short] That's a different tool for a different problem, which we'll cover in the next lesson. [pause short] So don't let async and runs on another thread become the same thing in your head. [pause short] They overlap sometimes, but they aren't the same idea. [pause short]
+
+The second point of confusion is thinking asynchronous code makes each individual operation faster. [pause short] It doesn't. [pause short] A network call that takes five hundred milliseconds still takes five hundred milliseconds whether you call it synchronously or asynchronously. [pause short] The data still has to travel over the wire at the same speed either way. [pause short] What asynchronous programming improves is how much else your program or your server can get done while those five hundred milliseconds pass, [pause short] not the five hundred milliseconds itself. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let's look at two common mistakes people make with this. [pause short]
+
+The first mistake is assuming every slow operation needs more threads to fix it. [pause short] For instance, spinning up a new thread manually, or wrapping I O work in Task dot Run, to fix a frozen screen caused by a blocking network call. [pause short] For I O-bound waiting, the fix is asynchronous I O, not more threads. [pause short] Adding another thread just to have it block instead of the original one doesn't solve the waste, [pause short] it just moves it. [pause short]
+
+The second mistake is thinking asynchronous code always runs in parallel with the rest of your program. [pause short] People sometimes assume that starting an async operation automatically means two things happen at the exact same time on two different C P U cores. [pause short] Asynchronous just means not blocking. [pause short] Whether things actually run in true parallel depends on what kind of work it is and how you structure it, [pause short] which we'll cover later with Task dot When All. [pause short] A single async operation on its own mostly just avoids wasting a thread, [pause short] rather than creating parallelism. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use asynchronous programming for network calls, [pause short] like calling a web A P I or downloading a file, where you're waiting on something outside your machine. [pause short] Use it for disk and database I O, [pause short] like reading or writing files or querying a database, where you're waiting on hardware or another process. [pause short] And use it to keep a U I responsive, [pause short] so the screen can keep redrawing and responding to taps or clicks while data loads in the background. [pause short]
+
+Avoid it on its own for pure computation. [pause short] A tight C P U-bound loop with no waiting gains nothing from being asynchronous by itself. [pause short] That's what Task dot Run is for. [pause short]
+
+Here's a handy rule of thumb. [pause short] Ask yourself, is this thread waiting on something outside the C P U, like the network, a disk, or another process? [pause short] If yes, asynchronous programming is the right tool. [pause short] If the thread is busy crunching numbers instead, async I O alone won't help. [pause short] That's a different problem that needs thread-pool dispatch via Task dot Run, which we'll cover next. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Synchronous means, stand here and wait until it's done. [pause short] Asynchronous means, start it, go be useful elsewhere, and come back when it's ready. [pause short] Remember three things. [pause short] Waiting doesn't have to mean blocking a thread. [pause short] Asynchronous isn't the same as multithreaded, because most async I O uses no extra thread while it waits. [pause short] And the operation itself doesn't get faster, [pause short] what improves is how much else can happen during the wait. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A synchronous call blocks the calling thread, leaving it idle until the operation finishes. [pause short] An asynchronous call frees the thread to do other work while the operation is in flight, [pause short] then resumes once the result is ready. [pause short] Threads are a limited, expensive resource, so blocking one while it waits on I O wastes it. [pause short] Asynchronous doesn't mean running on another thread. [pause short] I O-bound async work typically uses no dedicated thread at all while it waits. [pause short] And this mental model, not new syntax, is the foundation for everything else in this module. [pause short]
+
+That's the end of this lesson on synchronous versus asynchronous execution. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

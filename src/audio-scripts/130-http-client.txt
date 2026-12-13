@@ -1,0 +1,95 @@
+H T T P Client. [pause short] By the end of this lesson, you'll know how to make your app talk to the outside world without accidentally crashing your server. [pause short]
+
+Your app often needs to reach out to other systems. [pause short] Maybe it's fetching live prices from a supplier, [pause short] sending a notification to a payment gateway, [pause short] or checking a shipping status. [pause short] In the world of web communication, these are all outbound H T T P calls. [pause short]
+
+Your first instinct might be to just create a new H T T P Client right where you need it, [pause short] use it, and throw it away. [pause short] While that works for a quick demo, [pause short] it's a dangerous trap for a real application. [pause short] It can quietly eat up all your server's network resources and take your whole app down. [pause short] Today, we'll learn the right way to handle this. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] H T T P Client is the tool in dot net for sending requests over the network, [pause short] like getting data or posting information to another server. [pause short] I H T T P Client Factory is the professional way to manage these tools so you don't have to build them by hand every time. [pause short]
+
+Technically, H T T P Client is a class in the System dot Net dot H T T P namespace. [pause short] It wraps a deeper pipeline that handles the messy details, [pause short] like opening connections, looking up web addresses, and keeping things secure. [pause short] I H T T P Client Factory is a service you register when your app starts up. [pause short] It acts like a manager that keeps a pool of connections ready to go, [pause short] so your code doesn't have to worry about the plumbing. [pause short]
+
+Let's compare the two ways of doing things. [pause short] If you create a new H T T P Client everywhere, [pause short] each one tries to open its own connection pool, [pause short] and even after you're done, the connection lingers. [pause short] This leads to something called socket exhaustion, [pause short] which is just a fancy way of saying your computer ran out of "plugs" to connect to the internet. [pause short] If you use the factory, [pause short] it manages a central pool of connections, [pause short] reuses them efficiently, [pause short] and handles updates to web addresses automatically. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem comes down to a misunderstanding of how dot net handles resources. [pause short] Usually, when a tool is marked as disposable, [pause short] you're taught to wrap it in a using block so it's cleaned up immediately. [pause short] But H T T P Client is different. [pause short] When you dispose it, the underlying network socket doesn't actually close right away. [pause short] It stays in a waiting state for a few minutes. [pause short] If your app is busy and you keep creating and disposing clients, [pause short] you'll run out of available sockets faster than the system can clean them up. [pause short] Your app will start throwing errors, [pause short] not because the other server is down, [pause short] but because your own machine can't open any more doors. [pause short]
+
+You might think the fix is to just keep one single client forever. [pause short] But that has its own bug. [pause short] If the server you're talking to changes its internet address, [pause short] a permanent client will never notice. [pause short] It'll keep trying to talk to the old, dead address. [pause short] I H T T P Client Factory solves both problems. [pause short] It reuses connections to save resources, [pause short] but it also refreshes them every couple of minutes so it always has the right address. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the flow. [pause short] Without the factory, [pause short] every request creates a new client and opens a new socket. [pause short] Even after the code finishes, those sockets linger. [pause short] Eventually, you hit a wall and the app crashes. [pause short]
+
+With the factory, [pause short] when a request comes in, the factory hands out a client that shares a pooled connection. [pause short] When the next request comes, it uses that same pool. [pause short] The number of connections stays under control, [pause short] and the factory occasionally refreshes the pool in the background. [pause short] Your code still looks almost the same, [pause short] but where the client comes from is much smarter. [pause short]
+
+[pause long] How it works. [pause short]
+
+There are three steps to making this work. [pause short]
+
+Step one is to register the support at startup. [pause short] You do this once in your program setup by calling builder dot Services dot Add H T T P Client. [pause short] This puts the factory into your app's toolbox. [pause short]
+
+Step two is to ask for the factory wherever you need it. [pause short] For example, you might have a pricing service that takes the factory in its constructor. [pause short] Inside that service, you call Create Client to get a client that's safe to use. [pause short] You don't need to dispose it yourself because the factory is looking after it. [pause short]
+
+Step three is to send the request. [pause short] You'll use methods like Get Async or Post Async. [pause short] These are asynchronous, [pause short] which is perfect for network work because it doesn't freeze your app while waiting for a response. [pause short] You'll get back a response message that tells you the status and contains the data you asked for. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a basic weather client. [pause short] First, we register the H T T P Client and our weather service in the startup code. [pause short] Then, in the weather client class, we use the factory to create a client. [pause short] We call Get Async with the web address of the weather A P I. [pause short] We use a method called Ensure Success Status Code, [pause short] which just means "throw an error if the website said no." [pause short] Finally, we read the result as a string. [pause short]
+
+For a post request, where you're sending data, [pause short] you would create a piece of content, [pause short] like a string of JASON text. [pause short] You tell the client it's U T F eight encoded and that it's a JASON type. [pause short] Then you call Post Async with that content. [pause short] Building JASON by hand like this is a bit tedious, [pause short] so in a future lesson, you'll learn how to let dot net handle the JASON part for you automatically. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real app, we often use something called a typed client. [pause short] This is a class you build that hides all the H T T P details. [pause short] For a payment gateway, you'd create a class that takes an H T T P Client directly in its constructor. [pause short]
+
+When you register it with Add H T T P Client, [pause short] you can also set up the base address and any security headers once, in one place. [pause short] Now, any other part of your app, like a background worker, [pause short] can just ask for the payment gateway client and call a simple method like Charge Async. [pause short] The worker never even sees the H T T P Client or the factory, [pause short] it just uses the high-level service you built. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a phone line. [pause short] Imagine a company where every time an employee wants to make a call, [pause short] they have the phone company install a brand-new physical wire to the building, [pause short] make the call, and then cut the wire. [pause short] It takes forever to set up, [pause short] and the old wires clutter up the street for ages before they're cleared away. [pause short] Eventually, the street is so full of old wires that no one can make a new call. [pause short]
+
+A shared switchboard is a much better model. [pause short] You have a fixed set of lines that everyone shares. [pause short] When you're done with a call, the line is immediately ready for the next person. [pause short] That's exactly what the factory does for your internet connections. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here's what's actually happening inside dot net. [pause short]
+
+First, H T T P Client is just a thin wrapper. [pause short] The real work is done by something called the Sockets H T T P Handler. [pause short] This is the engine that manages the connection pool. [pause short]
+
+Second, the factory doesn't just pool the clients, [pause short] it pools these underlying handlers. [pause short] When you ask for a client, you're getting a lightweight object that's plugged into one of these shared, expensive handlers. [pause short]
+
+Third, the factory recycles these handlers every few minutes. [pause short] It's the perfect middle ground. [pause short] It reuses connections to avoid running out of sockets, [pause short] but it doesn't hold them forever, [pause short] so it can pick up any changes to the server's address. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+The biggest point of confusion is the I Disposable rule. [pause short] Usually, if a class has a Dispose method, you should call it. [pause short] But H T T P Client is the famous exception. [pause short] When you get a client from the factory, you should treat it as short-lived. [pause short] You don't need to wrap it in a using block yourself because the factory is managing the heavy parts underneath. [pause short]
+
+Another confusion is why we don't just use one static client. [pause short] While that fixes the socket problem, [pause short] it fails when a server moves to a new I P address. [pause short] The factory is the modern solution that handles both issues. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake number one is using new H T T P Client inside a method that runs frequently. [pause short] This is the fastest way to crash your server under heavy load. [pause short] Always use the factory or a typed client. [pause short]
+
+Mistake number two is forgetting to check if the call actually worked. [pause short] If you try to read the data from a failed call, [pause short] you'll get confusing errors. [pause short] Always check the success status code before you try to use the response body. [pause short]
+
+Mistake number three is setting the base address or headers over and over again at every call site. [pause short] It's messy and easy to forget. [pause short] Set them once when you register the client at startup. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+You should use the factory for almost any real app that talks to the internet. [pause short] Use a typed client when you're talking to one specific service, [pause short] as it keeps your code clean and organized. [pause short] Use the basic factory for quick, one-off calls to different web addresses. [pause short]
+
+The only time it's okay to just use new H T T P Client is in a tiny, one-shot script that makes a single call and then finishes. [pause short] In that case, you aren't running enough requests to cause a problem. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+H T T P Client is the object you use to make the call. [pause short] The factory is the manager that reuses connections. [pause short] And a typed client is your own custom wrapper. [pause short] Just remember: never create a new client per request, [pause short] never keep one forever, [pause short] and let the factory handle the middle ground. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+H T T P Client is for sending and receiving web data, [pause short] but creating a new one for every call is a major production hazard. [pause short] It leads to socket exhaustion because connections don't close immediately. [pause short]
+
+The factory is the right way to go. [pause short] It pools connections to save resources and recycles them to stay updated with server changes. [pause short] Typed clients make your code even better by hiding the H T T P details inside a clean service class. [pause short] And finally, always make sure to check that your request succeeded before you try to use the data. [pause short]
+
+That's the end of this lesson on H T T P Client. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

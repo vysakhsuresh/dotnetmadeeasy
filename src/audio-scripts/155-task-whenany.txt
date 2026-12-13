@@ -1,0 +1,105 @@
+Task dot When Any lets you race several tasks and move on as soon as the first one finishes. [pause short] Task dot When All waits for the whole team to finish. [pause short] Task dot When Any only cares who crosses the finish line first. [pause short]
+
+Sometimes you don't need every result, [pause short] you just need the first one. [pause short] Maybe you're calling a payment gateway that should answer within two seconds, [pause short] and if it doesn't, you'd rather show a please try again message than leave someone staring at a spinner forever. [pause short] Or maybe you're asking two regional mirrors for the same data, [pause short] and you don't care which one replies, [pause short] you just want whichever comes back first. [pause short] Task dot When All from the previous lesson can't help here, [pause short] because it insists on waiting for everything. [pause short] In this lesson, you'll learn how Task dot When Any races tasks against each other, [pause short] and the two real patterns that unlocks: [pause short] enforcing a timeout, [pause short] and taking the first answer from redundant sources. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short explanation. [pause short] Task dot When Any takes a collection of running tasks, [pause short] and gives you back a task that completes as soon as any one of them finishes. [pause short] First past the post wins. [pause short] The other tasks keep running, [pause short] because When Any doesn't stop them, [pause short] it just stops waiting for them. [pause short]
+
+Now let's look at how it's defined in C sharp. [pause short] On the page, you'll see four versions of Task dot When Any. [pause short] Two of them take tasks that don't return a value, [pause short] either as an I Enumerable of Task or as individual tasks passed in one after another, [pause short] and both return a Task of Task. [pause short] The other two versions work with tasks that produce a result of type T Result, [pause short] again taking either an I Enumerable or separate task arguments, [pause short] and returning a Task of Task of T Result. [pause short]
+
+Notice that return type: [pause short] Task of Task, [pause short] a task wrapped inside another task. [pause short] That's not a typo. [pause short] Awaiting Task dot When Any doesn't hand you the winning result directly. [pause short] Instead, it hands you back the winning task itself. [pause short] You then have to await that winning task too, [pause short] to actually get its result, [pause short] or to see its error if it failed. [pause short]
+
+Why does it wrap a task inside a task like that? [pause short] Because awaiting Task dot When Any gives you whichever task finished first, [pause short] and that winning task might have succeeded, [pause short] faulted with an error, [pause short] or been cancelled. [pause short] Handing you the task object rather than just a raw value lets you check which of those things happened, [pause short] and handle each case, [pause short] before unwrapping its actual value with a second await. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Sometimes waiting for all of them is the wrong question to ask. [pause short] Think about putting a maximum wait time on a slow external A P I. [pause short] You don't want to wait for the A P I call and a separate timeout too. [pause short] You want whichever happens first to decide what happens next. [pause short] Task dot When All is the wrong tool for that, [pause short] because it'd wait for both the real call and the timeout to finish, [pause short] which defeats the whole purpose. [pause short]
+
+So here's what you actually need. [pause short] You need a way to start several tasks together, [pause short] such as the real operation alongside something that finishes on its own after a time limit, [pause short] or a backup source of the same data, [pause short] and proceed the instant the fastest one finishes, [pause short] without waiting on the rest. [pause short]
+
+That's what Task dot When Any does. [pause short] It races the tasks you give it, [pause short] and resolves the instant the fastest one completes. [pause short] Whether that task succeeded, failed, or was cancelled doesn't matter. [pause short] Completing is enough to win the race, [pause short] and everything else about the losing tasks is left up to you. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare Task dot When All and Task dot When Any side by side. [pause short]
+
+First, what they wait for. [pause short] When All waits for every task to complete, [pause short] while When Any waits for the first task to complete. [pause short]
+
+Second, what they give you back. [pause short] When All returns all the results in the same order you passed the tasks in. [pause short] When Any returns the winning task itself, [pause short] and you await it separately to get its result. [pause short]
+
+Third, how long they take. [pause short] With When All, the total time is roughly as long as the slowest task. [pause short] With When Any, the total time is roughly as long as the fastest task. [pause short]
+
+Fourth, when to reach for each one. [pause short] Use When All when you need everything before you can continue. [pause short] Use When Any when you just need whichever comes back first. [pause short]
+
+And fifth, what happens to the other tasks. [pause short] With When All, there aren't any losers because every task finishes eventually. [pause short] With When Any, the losing tasks keep running in the background, [pause short] unless you cancel them yourself. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the timeout pattern step by step. [pause short]
+
+Step one: [pause short] start the real operation and a timeout clock side by side. [pause short] In the code, we start a real call task by calling H T T P client dot Get String Async with a U R L. [pause short] Right beside it, we create a timeout task using Task dot Delay with a TimeSpan of two seconds. [pause short] Task dot Delay returns a task that just finishes after the time you give it. [pause short] It doesn't do any real work, [pause short] it's purely a clock. [pause short]
+
+Step two: [pause short] race them with Task dot When Any. [pause short] We await Task dot When Any, passing in both the real call task and the timeout task, [pause short] and store the result in a task variable called winner. [pause short]
+
+Step three: [pause short] check which one actually won. [pause short] An if statement checks whether winner equals equals timeoutTask. [pause short] If the clock finished first, [pause short] we throw a Timeout Exception saying the call took too long. [pause short]
+
+Step four: [pause short] if the real call won, await it to get its result. [pause short] We write await realCallTask to read the string result. [pause short] Since that task has already finished, [pause short] this second await returns immediately. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's put that timeout pattern into a small, reusable method called Get With Timeout Async. [pause short] It takes a U R L string and a TimeSpan timeout, [pause short] and returns a Task of string. [pause short]
+
+Inside the method, we first start callTask by calling H T T P client dot Get String Async with the U R L, [pause short] and start delayTask by calling Task dot Delay with the timeout. [pause short] Next, we await Task dot When Any with both tasks, [pause short] storing whichever finishes first in winner. [pause short] Then we check if winner equals equals delayTask. [pause short] If the delay won, the method throws a Timeout Exception saying the request exceeded the timeout. [pause short] Otherwise, the real call won, [pause short] so it returns await callTask to hand back the result. [pause short]
+
+Notice three details here. [pause short] First, both callTask and delayTask start right away and run at the same time, [pause short] following the same start before awaiting rule from the When All lesson. [pause short] Second, whichever finishes first becomes winner, [pause short] and comparing references with equals equals is how you tell which one it was. [pause short] And third, if the real call finished first, [pause short] awaiting callTask again hands back its already-ready result right away, [pause short] with no extra waiting. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real app, you might have a pricing service that queries two regional mirrors of the same exchange-rate A P I, [pause short] and uses whichever answers first. [pause short] That's a common pattern when you have redundant sources and latency matters. [pause short]
+
+In the example, a method called Get Exchange Rate Async takes a currency pair string and a cancellation token called C T. [pause short] First, it creates a linked cancellation token source called C T S, [pause short] using Cancellation Token Source dot Create Linked Token Source tied to C T, [pause short] with a using declaration so it's disposed when the method finishes. [pause short] Next, it starts two tasks together: [pause short] primaryTask calls the primary region client's Get Rate Async, [pause short] and secondaryTask calls the secondary region client's Get Rate Async. [pause short] Both receive C T S dot Token. [pause short] Then it awaits Task dot When Any with both tasks, [pause short] storing the winning Task of decimal in winner. [pause short] The instant a winner is ready, it calls C T S dot Cancel to stop whichever mirror is still running, [pause short] because we don't need it anymore. [pause short] Finally, it returns await winner to hand back the exchange rate. [pause short]
+
+Both regional calls start at the same time, [pause short] and whichever mirror answers first wins. [pause short] The crucial detail is calling C T S dot Cancel on that shared, linked token right away. [pause short] That tells the losing mirror call to stop, [pause short] rather than letting it keep burning bandwidth and server resources for a result nobody's going to use. [pause short] Losing tasks don't stop on their own, [pause short] so cancelling them is the responsible way to use Task dot When Any. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Imagine you need a ride urgently, [pause short] so you call two different taxi companies at the same time and tell each one to send a car. [pause short] Whichever car pulls up to your curb first is the one you hop into. [pause short] You don't stand there waiting for the second car to arrive too. [pause short] That's Task dot When Any: [pause short] multiple requests are on the way, [pause short] and you act the moment the first one shows up. [pause short]
+
+Here's the part people forget. [pause short] The second taxi company doesn't know you've already left. [pause short] Unless you call them back and cancel, [pause short] their driver keeps driving toward you, [pause short] burning fuel for a trip that isn't needed anymore. [pause short] That's why real Task dot When Any code should cancel the losing task as soon as a winner is known, [pause short] because nobody cancels it for you automatically. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Just like Task dot When All, [pause short] Task dot When Any doesn't start any work itself, [pause short] and it doesn't use extra threads on its own. [pause short] Instead, it attaches a lightweight follow-up step, called a continuation, to every task you pass in. [pause short] The very first task to finish triggers that continuation, [pause short] which completes the outer Task of Task and puts a reference to the winning task inside it. [pause short] The other tasks aren't touched at all. [pause short] They keep running just as if When Any had never been called, [pause short] which is why cancelling the losers is your job, not the runtime's. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often trip people up. [pause short]
+
+First, many beginners think Task dot When Any automatically cancels the losers. [pause short] It doesn't. [pause short] This is the single most important thing to remember about Task dot When Any. [pause short] It only stops waiting. [pause short] It never stops the losing tasks from running. [pause short] If you don't pass a shared cancellation token into every task and cancel it once a winner is known, [pause short] every losing operation keeps eating up resources, [pause short] like network connections, database connections, and memory, [pause short] until it finishes or fails completely unobserved. [pause short]
+
+Second, winning doesn't guarantee the task succeeded. [pause short] First to complete includes a task that finishes by failing with an error. [pause short] If the fastest of three calls happens to be one that immediately throws an exception, [pause short] that faulted task is your winner. [pause short] Awaiting it will throw that exception again. [pause short] So don't assume the winner automatically has a good result. [pause short] Check its status, or await it inside a try and catch block, before trusting what it returned. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forgetting to cancel the losing tasks. [pause short] In the wrong example on the page, we await Task dot When Any with callTask and Task dot Delay, [pause short] and throw a Timeout Exception if callTask didn't win. [pause short] The timeout wins, [pause short] yet the real H T T P call keeps running in the background forever, unobserved. [pause short] In the right version, we create a Cancellation Token Source called C T S, [pause short] pass C T S dot Token into H T T P client dot Get String Async, [pause short] and race that against delayTask. [pause short] When delayTask wins, we call C T S dot Cancel to stop the in-flight request before throwing the Timeout Exception. [pause short]
+
+The second mistake is awaiting the outer When Any and expecting the actual value right away. [pause short] Writing var result equals await Task dot When Any for task A and task B compiles fine, [pause short] but result holds a Task of T, not a T. [pause short] Trying to use it as if it were the value itself leads to a type mismatch, [pause short] or a confusing surprise at runtime if it's loosely typed. [pause short] Remember to await twice: [pause short] once on Task dot When Any to find out who won, [pause short] and once more on the winner itself to unwrap the value. [pause short] You can write two awaits in a row on one line, [pause short] or split them across two lines like in the earlier examples, which is easier to read. [pause short]
+
+The third mistake is reaching for Task dot When Any when you actually need every result. [pause short] Imagine using Task dot When Any in a loop to process tasks as they finish, [pause short] without realizing you're throwing away every result except the very first. [pause short] The rest just keep running, forgotten. [pause short] If every result matters, that's Task dot When All's job from the previous lesson, not Task dot When Any's. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use Task dot When Any for the timeout pattern, [pause short] racing a real operation against Task dot Delay to cap how long you'll wait. [pause short] Use it for first-successful-response-wins, [pause short] querying redundant sources for the same data and using whichever answers first. [pause short] Don't use it when you need every result, [pause short] because Task dot When All is meant for that, while When Any discards the losers. [pause short] And always pass a shared cancellation token so the winner can stop the losing tasks. [pause short]
+
+There's also a simpler option for pure timeouts. [pause short] If all you need is to cancel one operation after a certain number of seconds, [pause short] a timed Cancellation Token Source given a TimeSpan, which you saw in the previous lesson, is often more direct than manually racing against Task dot Delay. [pause short] Task dot When Any shines when you specifically need to check which of several tasks won, [pause short] not just enforce a cutoff. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of Task dot When Any as saying: [pause short] tell me the instant any one of these finishes, and I'll decide what to do about the rest. [pause short] Remember three things. [pause short] What you get back is the winning task itself, so await it again to get its actual value. [pause short] Winning just means completing first, which includes finishing by failing with an error. [pause short] And losing tasks keep running until you cancel them, [pause short] because When Any never does that for you. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Task dot When Any finishes as soon as the first of several running tasks completes, [pause short] whether through success, failure, or cancellation. [pause short] It returns the winning task itself rather than the raw result, [pause short] so you have to await it a second time to get the value. [pause short] Its two main patterns are racing an operation against Task dot Delay for a timeout, [pause short] and querying redundant sources for whichever responds first. [pause short] And Task dot When Any never cancels the losing tasks for you, [pause short] so always pass a shared cancellation token and cancel it once a winner is known. [pause short]
+
+That's the end of this lesson on Task dot When Any. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,97 @@
+Commands. [pause short] In this lesson, you'll learn what a D B Command represents, [pause short] the three execution methods you use to run it, [pause short] and exactly when to reach for each one. [pause short]
+
+Imagine you've just opened a connection to your database. [pause short] Now you need to actually do something with it. [pause short] Maybe you want to run a select query to fetch rows, [pause short] an update to change data, [pause short] or a quick check to get a single value like a row count. [pause short] In A D O dot net, all three of those jobs go through the same kind of object, called Sequel Command. [pause short] The catch is that you run them in three different ways, [pause short] and picking the wrong one is a surprisingly common beginner mistake. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A Sequel Command, or its database-neutral cousin D B Command, is a single sequel statement packaged up as an object, ready to run against an open connection. [pause short] It holds the sequel text itself, [pause short] along with any parameters it needs, which we'll cover in the next lesson. [pause short] It's the object you execute to make something happen in the database. [pause short]
+
+Now let's look at the technical side. [pause short] A D B Command gives you a few key properties. [pause short] Command Text holds the sequel statement or the name of a stored procedure. [pause short] Command Type tells dot net what kind of command it is, usually Command Type dot Text for raw sequel, or Command Type dot Stored Procedure. [pause short] It also has a Parameters collection for input values, [pause short] and a Connection pointing to the database connection it'll run on. [pause short]
+
+To run the command, it gives you three main execution methods, each built for a different shape of result. [pause short] Execute Reader returns a D B Data Reader, which is a stream of rows, and you use it for select queries that return multiple rows and columns. [pause short] Execute Non Query returns an integer showing how many rows were affected, and you use it for insert, update, delete, and database structure statements called D D L statements. [pause short] Execute Scalar returns a nullable object containing a single value, and you use it for queries like count or sum, or anything returning one row and one column. [pause short]
+
+Every one of those three methods has an async version too, [pause short] Execute Reader Async, Execute Non Query Async, and Execute Scalar Async. [pause short] In modern dot net code, and inside E F Core behind the scenes, those async versions are what you'll use almost everywhere, [pause short] just like you learned in the async and await lessons. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Not every sequel statement returns the same kind of answer. [pause short] A select query can return zero rows, or it can return millions of rows with many columns. [pause short] For that, you want something that streams results a bit at a time instead of loading everything into memory at once. [pause short] An update statement doesn't return rows at all. [pause short] The only useful answer is knowing how many rows it actually changed. [pause short] And a query that just counts your orders doesn't need a full row-streaming setup when all it's asking for is one number. [pause short]
+
+Three execution methods exist because forcing all of those into one shape would cause problems. [pause short] Either you'd waste resources building a stream for a single value, [pause short] or you'd throw away useful details, like how many rows an update touched. [pause short]
+
+So A D O dot net solves this by matching the method to the shape of the result. [pause short] Each method is tuned and named for one specific result shape. [pause short] Picking the right one makes your code accurate, [pause short] keeps it efficient, [pause short] and shows anyone reading it what kind of answer you expect back. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's picture all three side by side. [pause short] When you select columns like I D and Name from a Products table, [pause short] you can get many rows and many columns, so Execute Reader returns a streaming D B Data Reader. [pause short] When you update a product's price, no rows come back, just the effect of the change, so Execute Non Query returns an integer row count. [pause short] And when you ask for the total count of products, you expect one row and one column, so Execute Scalar returns a single nullable object value. [pause short]
+
+[pause long] How it works. [pause short]
+
+Building and running a command follows four clear steps. [pause short]
+
+First, you create the command from an open connection. [pause short] In the code on the page, we call connection dot Create Command, [pause short] and store it in a variable named command with the using keyword so it gets cleaned up automatically. [pause short]
+
+Second, you set the sequel text. [pause short] We assign a string to command dot Command Text that updates the Products table, subtracting one from Stock where the I D matches a parameter called at I D. [pause short]
+
+Third, you add any parameters the statement needs. [pause short] We call command dot Parameters dot Add With Value, passing in the name at I D and the product I D variable. [pause short] You'll see parameters in much more detail in the next lesson. [pause short]
+
+Fourth, you choose the execution method that fits the answer you expect. [pause short] Since this is an update, we await command dot Execute Non Query Async and store the returned number in an integer called rows affected. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a small code example for each of the three methods. [pause short]
+
+First is Execute Reader for reading multiple rows. [pause short] We create a Sequel Command using await using, [pause short] and set its Command Text to select I D and Name from Products where Stock is below ten. [pause short] Next, we await command dot Execute Reader Async to get a Sequel Data Reader. [pause short] Then we loop with while await reader dot Read Async. [pause short] For each row, we call Console dot Write Line to print a low stock message with the product name from reader dot Get String at position one, and the I D from reader dot Get Int thirty-two at position zero. [pause short]
+
+Second is Execute Non Query for running an update and checking its row count. [pause short] We set Command Text to update Products and raise the Price by ten percent where Category equals at category, [pause short] and add the parameter value Electronics. [pause short] Then we await command dot Execute Non Query Async into rows affected, [pause short] and print how many products had their price updated. [pause short] That returned integer is genuinely helpful here. [pause short] If you expected to update fifty rows and you get zero back, that's a strong clue that something is wrong, like a typo in the category name or a broken where clause, [pause short] and you find out without having to run a separate query. [pause short]
+
+Third is Execute Scalar for getting a single summary value. [pause short] Here, Command Text selects the average Price from Products where Category equals at category, again with Electronics as the parameter. [pause short] We await command dot Execute Scalar Async and store the result in a nullable object. [pause short] Then we check whether that result is D B Null or null. [pause short] If it is, we default the average price to zero, [pause short] and otherwise we cast it to a decimal and print it formatted as currency. [pause short] Notice a real gotcha here. [pause short] Execute Scalar returns a nullable object, [pause short] and if the query matches zero rows, it can return D B Null dot Value, which is A D O dot net's special marker for a database null rather than C sharp's regular null. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In an online shop, a single checkout flow can legitimately use all three methods one after another. [pause short] The example on the page opens a Sequel Connection with Open Async, then runs three steps. [pause short]
+
+Step one checks the remaining stock, expecting one value. [pause short] A command called check Stock selects Stock from Products for at I D and calls Execute Scalar Async, casting the answer to an integer. [pause short] If the stock is zero or less, it throws an Invalid Operation Exception saying the product is out of stock. [pause short]
+
+Step two reduces the stock, expecting no rows back. [pause short] A command called decrement Stock updates Products to subtract one from Stock for at I D, and runs Execute Non Query Async. [pause short]
+
+Step three fetches the customer's recent orders, expecting multiple rows. [pause short] A command called recent Orders selects I D, Order Date, and Total from Orders for at customer I D, sorted newest first. [pause short] It calls Execute Reader Async and loops through each row with Read Async so the app can display them. [pause short] Note that this example leaves out the database transaction a real checkout would need. [pause short] You'll learn why that matters, and how to add one, in the transactions lesson right after parameters. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+It helps to know what's actually happening when these methods run. [pause short] Execute Reader doesn't pull the entire table of results across the network before handing control back to you. [pause short] Instead, it opens a streaming cursor. [pause short] Rows are fetched from the server in small batches as you call Read, rather than all at once. [pause short] That's why a D B Data Reader is forward-only and read-once. [pause short] It's a live stream, not a snapshot sitting in memory. [pause short] If you need to loop over the same data twice, you either run the query again or copy the items into a list first, [pause short] which is exactly what E F Core's To List Async method does for you. [pause short]
+
+Execute Scalar works a little differently than you might guess. [pause short] Under the hood, it still runs the full query. [pause short] It just reads the first column of the first row, throws away anything else, and closes the reader right away. [pause short] So at the database level it isn't magically faster than Execute Reader, [pause short] but it saves you from writing a reader loop just to grab one value. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+There are two things here that often trip beginners up. [pause short]
+
+First, people sometimes think Execute Non Query means not a query at all. [pause short] The name is a bit misleading, because an update or a delete is still a query in everyday terms. [pause short] Here, Non Query specifically means it doesn't return a set of rows. [pause short] It only returns a row count. [pause short] Structural commands like create table also run through Execute Non Query, [pause short] and they usually return minus one, because a count of affected rows doesn't apply when you're changing the database design. [pause short]
+
+Second, people often expect Execute Scalar to return C sharp's null when nothing matches. [pause short] In fact, when a query runs and gets a sequel null or zero rows, Execute Scalar returns D B Null dot Value instead. [pause short] If you try to cast straight to a number type without checking for D B Null first, your code will throw an Invalid Cast Exception at runtime. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let's look at three mistakes to avoid. [pause short]
+
+The first mistake is using Execute Reader when you only want a single value. [pause short] You can run a count query through Execute Reader, call Read once, and grab column zero, and it'll work. [pause short] But it's extra code you don't need, and it hides what you're really trying to do. [pause short] Use Execute Scalar so your intent is clear. [pause short]
+
+The second mistake is ignoring the row count returned by Execute Non Query. [pause short] Suppose you run an update for a given I D and just assume it worked. [pause short] If that I D didn't match any row, the command still succeeds with zero rows affected, silently doing nothing. [pause short] Always check the count when knowing whether something changed matters to your program. [pause short]
+
+The third mistake is not checking for D B Null before casting an Execute Scalar result. [pause short] If you cast straight to a decimal when summing zero matching rows, the result can be a sequel null, and that cast will crash. [pause short] Check whether the result is D B Null or null first, just like we did in the average price example. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's a quick guide to choosing the right method. [pause short] When you need multiple rows or multiple columns back, use Execute Reader Async. [pause short] When you want to run an insert, update, or delete and know how many rows changed, use Execute Non Query Async. [pause short] And when you want one exact value, such as a count, a sum, or a single lookup, use Execute Scalar Async. [pause short]
+
+A good rule of thumb is to let the shape of the answer you need pick the method. [pause short] Rows mean Reader, an effect or row count means Non Query, and a single value means Scalar. [pause short] And in modern dot net, always reach for the Async version so your thread isn't stuck waiting on the database. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Execute Reader says, give me a table of rows. [pause short] Execute Non Query says, make this change and tell me how many rows it touched. [pause short] Execute Scalar says, give me one single value. [pause short] Match the method to the shape of the answer, and that's the whole decision. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A D B Command represents a single sequel statement, created from an open connection and ready to run. [pause short] Execute Reader streams back rows for a select query. [pause short] Execute Non Query runs an insert, update, or delete, and returns the number of rows affected. [pause short] Execute Scalar returns a single value, and can come back as D B Null dot Value, so check before you cast. [pause short] And in modern dot net, prefer the async version of each method. [pause short]
+
+That's the end of this lesson on commands. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

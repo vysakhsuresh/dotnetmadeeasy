@@ -1,0 +1,127 @@
+Event-driven design. [pause short] In this lesson, you'll learn how to pull your application apart into pieces that don't know about each other, [pause short] using everything you've learned about delegates and events. [pause short]
+
+Picture a method called Order Service dot Place Order, written the straightforward way. [pause short] It saves the order, [pause short] then calls underscore inventory Service dot Reduce Stock, passing the order, [pause short] and then calls underscore email Service dot Send Confirmation, passing the order. [pause short] It works. [pause short] Then your business asks for S M S notifications too, [pause short] so you edit Order Service again. [pause short] Then a loyalty points system comes along, [pause short] so you edit it again. [pause short] A year later, Place Order is forty lines long, [pause short] Order Service depends on six unrelated services in its constructor, [pause short] and nobody can safely change the inventory logic without rebuilding and re-testing the whole order flow. [pause short]
+
+Order Service's real job is placing an order. [pause short] But it's been quietly forced into a second job: [pause short] knowing about, and personally calling, every single thing in the system that cares when an order is placed. [pause short] Event-driven design is the fix. [pause short] Order Service raises a signal that an order was placed, [pause short] and everything else that cares about that fact listens for it independently, [pause short] without Order Service ever knowing they exist. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Event-driven design is structuring parts of an application so that a component announces something happened using an event, [pause short] instead of directly calling every other component that might need to react. [pause short] The component raising the event, called the publisher, has no reference to, and no knowledge of, whichever components end up listening, which are called subscribers. [pause short] Everything you've learned in Part Three, from multicast delegates to the standard Event Args and On pattern, is the engine this is built on. [pause short] This lesson is about how you use that engine to design your application. [pause short]
+
+Now for the technical definition. [pause short] In an event-driven design, dependencies point in one direction only. [pause short] Subscribers depend on the publisher's event, because they need to know it exists in order to listen to it. [pause short] But the publisher has zero dependency on any subscriber. [pause short] It has no field, no constructor parameter, and no using statement referencing a single one of them. [pause short] New reactions to the same event are added by writing a new subscriber and wiring it up at the application's startup point, [pause short] without modifying the publisher's code at all. [pause short] That's a direct application of the open closed principle, [pause short] meaning code is open for extension, but closed for modification. [pause short]
+
+Let's compare direct calls with event-driven design. [pause short]
+
+With direct calls, components are tightly coupled. [pause short] Order Service holds references to Inventory Service, Email Service, and others. [pause short] Adding a new reaction means editing Order Service every time. [pause short] One failing dependency can break order placement itself, [pause short] and it's hard to test Order Service on its own. [pause short]
+
+With event-driven design, components are decoupled. [pause short] Order Service knows only about its own Order Placed event. [pause short] Adding a new reaction means writing a new subscriber, with zero edits to Order Service. [pause short] Each subscriber's concern stays isolated from the rest, [pause short] and Order Service is easy to test on its own with no subscribers attached. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem when one class is forced to know everything. [pause short] When Order Service calls Reduce Stock and Send Confirmation directly, three problems get worse as your system grows. [pause short]
+
+First, every new reaction forces you to edit the publisher. [pause short] Adding S M S notifications, loyalty points, or analytics logs all mean opening Order Service, adding another helper to its constructor, and adding another call. [pause short] A class that should only care about placing an order keeps absorbing jobs that belong elsewhere. [pause short]
+
+Second, the publisher becomes a single point of failure for unrelated work. [pause short] If sending an email throws an error because the mail server is down, that error happens right inside Place Order. [pause short] A failure in sending emails can stop an order from being placed, even though those two jobs ought to be independent. [pause short]
+
+Third, testing gets harder with every extra dependency. [pause short] A simple unit test asking if placing an order saves it correctly now has to set up or mock every unrelated service Order Service happens to call, just to create the object. [pause short]
+
+Here's the solution: publish a fact, and let others react independently. [pause short] Order Service is only responsible for placing the order, and announcing that it did so. [pause short] It declares an Order Placed event, and raises it once the order is saved. [pause short] It doesn't know if zero, one, or ten things are listening, and that's the whole point. [pause short] Each component that needs to react, like inventory, email, S M S, or loyalty points, becomes its own small class that listens to the event and handles its own work, including its own errors. [pause short]
+
+Here's the key insight. [pause short] This is Part Three coming together. [pause short] Delegates gave you invocation lists, the event keyword gave you safety, and Event Args gave you a standard way to pass data. [pause short] Event-driven design is using that machinery deliberately, to control how classes depend on each other. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's contrast how the system looks before and after using events. [pause short]
+
+Without events, Order Service calls Inventory Service, Email Service, S M S Service, and Loyalty Service directly. [pause short] It knows every single one of them by name. [pause short]
+
+With events, Order Service raises the Order Placed event. [pause short] Inventory Service listens to that event. [pause short] Email Service listens. [pause short] S M S Service listens. [pause short] Loyalty Service listens. [pause short] Order Service doesn't know any of them exist. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how you wire up an event-driven flow, step by step. [pause short]
+
+Step one: define the event's data. [pause short] You create a class like Order Placed Event Args, inheriting from Event Args, holding properties like Order I D and Customer Email. [pause short]
+
+Step two: the publisher declares and raises the event, and does nothing else. [pause short] Order Service declares an Event Handler of Order Placed Event Args called Order Placed. [pause short] Its Place Order method saves the order, then calls On Order Placed to raise the event. [pause short] Order Service has no field and no constructor parameter referencing any subscriber. [pause short]
+
+Step three: write each subscriber as its own independent class. [pause short] Inventory Updater handles stock, and knows nothing about email or S M S. [pause short] Order Confirmation Emailer handles emails, and knows nothing about inventory. [pause short]
+
+Step four: wire everything together at the application's composition root. [pause short] In your main program, you attach inventory Updater dot Handle and emailer dot Handle to order Service dot Order Placed using plus equals. [pause short] This startup code is the only place in the whole application that knows both Order Service and the subscribers exist together. [pause short]
+
+Step five: when an order is placed, every subscriber runs, each handling its own piece of the work. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a minimal example in code. [pause short]
+
+A Publisher class has an event called Something Happened, which carries text details. [pause short] A protected method called On Something Happened uses question mark dot Invoke to raise the event. [pause short] A method called Do Work calls On Something Happened with the message work finished. [pause short]
+
+In the main program, we create a Publisher object. [pause short] Then we attach two independent subscribers using lambda expressions. [pause short] One prints Logger followed by the detail. [pause short] The other prints Metrics recorded followed by the detail. [pause short] When we call Do Work, both print their output. [pause short]
+
+Notice the meaning here. [pause short] Publisher never mentions logging or metrics anywhere in its own code. [pause short] Main decides that a logger and a metrics recorder both care about this event. [pause short] If you delete either subscription line, Publisher doesn't change at all, and still works perfectly. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's see the full order processing scenario. [pause short]
+
+First, we create Order Placed Event Args, which carries the Order I D, the customer's email, and a list of item S K U numbers. [pause short]
+
+Next is Order Service, the publisher. [pause short] It declares an Event Handler of Order Placed Event Args called Order Placed. [pause short] Its Place Order method takes an order I D, email, and item S K Us. [pause short] It saves the order, prints a message that the order was saved, and raises On Order Placed. [pause short] It has zero references to inventory or email. [pause short]
+
+Then we write two subscriber classes. [pause short] Inventory Updater has a method called Handle Order Placed, which loops through the item S K Us and prints that stock was reduced for each one. [pause short] Order Confirmation Emailer has a Handle Order Placed method that prints a message that a confirmation email was sent. [pause short]
+
+Finally, in the main program, we create Order Service, Inventory Updater, and Emailer. [pause short] We wire up both handlers to order Service dot Order Placed using plus equals. [pause short] When we call Place Order, the output shows the order is saved first, then inventory reduces stock for each S K U, and then the confirmation email is sent. [pause short]
+
+If your business asks for S M S notifications tomorrow, the fix is creating a new Order S M S Notifier class, and adding one more plus equals line in Main. [pause short] Order Service, Inventory Updater, and Emailer aren't touched, aren't recompiled, and don't need re-testing for behavior they don't own. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between a phone tree and a notice board. [pause short]
+
+A phone tree is what Order Service looks like without events. [pause short] The person at the top has to personally know and dial every single phone number in order. [pause short] If someone new needs to be told, that top person has to learn a new number and add another call to their list. [pause short]
+
+A notice board is the event-driven version. [pause short] Order Service pins one notice on the board saying order ten zero one placed, and walks away. [pause short] Anyone in the building who cares reads the board on their own schedule and reacts however they see fit. [pause short] The board doesn't know or care who's reading it, [pause short] and a brand new department can start reading it tomorrow without anyone modifying the board itself. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let me be precise about what happens inside the dot net runtime here. [pause short]
+
+Everything in this lesson is still the exact same multicast delegate list from earlier lessons. [pause short] When On Order Placed runs, it calls question mark dot Invoke. [pause short] That walks the list of subscriber handlers and calls them one after another, synchronously, on the same thread, in the exact order they subscribed, all inside the original call to Place Order. [pause short] There's no background thread, no queue, and no network call happening. [pause short] If Inventory Updater takes three seconds to finish, Place Order won't return until those three seconds have passed. [pause short]
+
+There's an important consequence to remember. [pause short] If any subscriber throws an unhandled exception, that exception goes straight back up through Invoke, out of On Order Placed, and out of Place Order itself. [pause short] Any subscriber later in the list than the one that threw will never run at all. [pause short] A broken email handler registered first could stop inventory from ever updating. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two ideas that sound similar but are very different. [pause short]
+
+First, event-driven design is not the same thing as event-driven architecture. [pause short] What we're doing in this lesson is in-process event-driven design. [pause short] Everything happens inside one C sharp process, on one call stack, sharing memory synchronously. [pause short] Event-driven architecture is a much bigger concept used in distributed systems. [pause short] There, publishers and subscribers are separate programs on separate machines, communicating through message tools like Rabbit M Q, Kafka, or Azure Service Bus. [pause short] Subscribers read messages off queues asynchronously, possibly minutes later or after a system restart. [pause short] That brings in trade-offs like retries, network failures, and eventual consistency, which belong to the advanced level. [pause short]
+
+Second, an event and a command are opposites. [pause short] A command is an instruction in the present tense, like Place Order or Cancel Order, and it can be rejected. [pause short] An event describes a fact that has already happened in the past tense, like Order Placed or Order Cancelled. [pause short] Once an event is raised, the fact is not up for debate. [pause short] If you ever find yourself naming an event in the present tense, like Place Order as an event name, that's a sign your design has drifted. [pause short] Event names should always sound like facts that are already true. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is letting the publisher reach back into a subscriber's business. [pause short] For example, if Order Service catches an exception from a subscriber and tries to roll back the order on its behalf, you've quietly reintroduced tight coupling. [pause short] Each subscriber must own its own failure handling. [pause short] If a requirement really says the whole order must fail if inventory fails, then those two operations aren't independent, and you should write them as one combined operation rather than forcing events to simulate it. [pause short]
+
+The second mistake is assuming subscribers run in parallel or in the background. [pause short] If you attach a slow subscriber that talks to a mail server, Place Order does not return immediately while that subscriber works in the background. [pause short] Every subscriber runs synchronously before Place Order returns. [pause short] If a reaction really needs to happen in the background, that subscriber handler must start its own background work, like queuing a job. [pause short] The event mechanism itself stays synchronous. [pause short]
+
+The third mistake is using an event when you need a return value back. [pause short] Trying to make Order Placed ask subscribers for an approval decision doesn't work cleanly, because Event Handler returns void. [pause short] There's no clear way to get one return value back from a multicast delegate with multiple listeners. [pause short] If you need an answer back, like asking if an order is allowed to proceed, use a direct method call with a return value instead. [pause short] Events are strictly for one-way notifications. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use event-driven design when one event in your app triggers multiple, independent reactions that don't need to affect each other's success or failure. [pause short] Order placement triggering inventory, notifications, and analytics is the classic example. [pause short] You should also use it when you expect the list of reactions to grow over time, and you want to add new reactions without editing existing code. [pause short]
+
+Skip it for simple, stable, two-step operations where one class always calls one other class and needs a result back. [pause short] A plain method call is simpler to read and debug. [pause short] Skip it too when you need cross-service communication over a network queue, because in-process events aren't built for distributed message queues. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The publisher announces a fact, and knows nothing about who's listening. [pause short] The subscriber decides for itself how to react, and handles its own errors. [pause short] The composition root in Main is the only place that connects publishers to subscribers. [pause short] And it's all still one thread, one call stack, and one process. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Event-driven design lets a publisher announce a fact without knowing or caring who listens. [pause short] New reactions are added by writing a new subscriber class and wiring it up at startup, without changing the publisher's code. [pause short] Under the hood, it's still a synchronous multicast delegate call running on one thread. [pause short] It's strictly for one-way notifications inside a single process, not for getting return values back or building multi-machine message queues. [pause short] Looking ahead, the Advanced tier will take this same idea of announcing facts, but stretch it across separate services over message brokers. [pause short]
+
+That completes Part Three of this course. [pause short] You now have the full set of functional C sharp tools from delegates and lambdas to events and design patterns. [pause short]
+
+That's the end of this lesson on event-driven design. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

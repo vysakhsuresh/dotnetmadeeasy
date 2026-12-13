@@ -1,0 +1,139 @@
+The repository pattern, when to use it and why. [pause short] In this lesson, you'll learn what the repository pattern is, [pause short] why developers argue about using it with E F Core, [pause short] and how to decide whether your project actually needs one. [pause short]
+
+You've now learned enough E F Core to ask one of the most debated questions in dot net. [pause short] Should you hide E F Core behind a repository interface, [pause short] or is D B Context already the abstraction you were looking for? [pause short] This lesson asks you to weigh everything you've learned in this module, [pause short] rather than memorizing one more rule. [pause short]
+
+If you search online for the repository pattern with E F Core, [pause short] you'll find two camps arguing past each other with equal confidence. [pause short] One camp says, never touch D B Context directly inside a service. [pause short] Always wrap it in an interface like I Product Repository, [pause short] so your code stays testable and cleanly structured. [pause short] The other camp says, D B Context and D B Set already are a Unit of Work and a Repository. [pause short] Wrapping them in another interface just adds an extra middle step that doesn't give you anything new. [pause short]
+
+Here's the truth. [pause short] Both camps are right about something real, [pause short] and both are wrong to treat their answer as a rule for every project. [pause short] So this lesson won't hand you a one-size-fits-all rule. [pause short] Instead, we'll look at what the repository pattern actually is, [pause short] the real case for it, [pause short] the real case against it, [pause short] and how to make the call for a specific project. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the plain explanation. [pause short] The repository pattern wraps your database work behind an interface. [pause short] That interface describes what your app needs in everyday business terms, [pause short] like Get By I D, Get Active Products, or Add, [pause short] instead of exposing E F Core's own types to the rest of your code. [pause short] So any class that needs data asks for I Product Repository, [pause short] not Shop D B Context or D B Set of Product. [pause short] It's the exact same dependency inversion idea you saw in the Dependency Injection lessons, [pause short] just applied to your data layer. [pause short]
+
+Now let's see how that looks in code. [pause short] On the page, you'll see an interface called I Product Repository. [pause short] It promises four asynchronous methods. [pause short] Get By I D Async takes an integer I D and returns a nullable Product. [pause short] Get Active Products Async returns a list of products. [pause short] Add Async takes a new product to save. [pause short] And Save Changes Async saves your pending updates. [pause short]
+
+Right below the interface is a class called Product Repository that implements it. [pause short] It takes Shop D B Context, named context, through its primary constructor. [pause short] Inside, each method passes the work straight to E F Core. [pause short] Get By I D Async calls context dot Products dot Find Async with the I D. [pause short] Get Active Products Async filters context dot Products to items where Is Active is true, [pause short] marks them with As No Tracking, [pause short] and turns the result into a list with To List Async. [pause short] Add Async calls context dot Products dot Add Async. [pause short] And Save Changes Async calls context dot Save Changes Async. [pause short]
+
+A service class that needs products asks for I Product Repository in its constructor, [pause short] using the same dependency injection pattern from earlier lessons, [pause short] rather than asking for Shop D B Context directly. [pause short] Writing this wrapper really is that straightforward. [pause short] Everything from here on isn't about how to write it. [pause short] It's about whether that extra interface actually earns its cost. [pause short]
+
+[pause long] The big picture, what D B Context already gives you. [pause short]
+
+Before deciding whether to add a repository, [pause short] let's be honest about what's already sitting right there. [pause short] Remember from the D B Context lesson that D B Context handles three jobs at once. [pause short] It's a connection factory, a unit of work, and a query gateway. [pause short] And D B Set of T is a queryable, trackable collection for each type of data you store. [pause short]
+
+Those aren't just casual descriptions. [pause short] They match the textbook definitions of two well-known design patterns. [pause short] The textbook Repository pattern is an abstraction over a collection of objects that hides how queries and saving work. [pause short] E F Core already gives you D B Set of T, [pause short] a collection per entity type that lets you query, add, and remove items. [pause short] The textbook Unit of Work pattern tracks changes across multiple objects and saves them all together. [pause short] E F Core already gives you D B Context dot Save Changes, [pause short] which saves every tracked change across every entity in one go. [pause short]
+
+That leaves both camps facing an uncomfortable fact. [pause short] Adding I Product Repository on top of D B Set of Product doesn't introduce the repository pattern to your project. [pause short] It adds a second repository layer on top of the one E F Core already gave you for free. [pause short] That doesn't automatically make it wrong. [pause short] It just changes the question. [pause short] The real question isn't whether to use the repository pattern, [pause short] because you already are. [pause short] The real question is whether a second, narrower interface on top of E F Core's own tools earns its keep for your specific codebase. [pause short]
+
+[pause long] The case for a repository layer. [pause short]
+
+Let's look at the four genuine reasons to add a repository layer. [pause short]
+
+First, genuinely swapping how you store data. [pause short] If there's a real, concrete chance you'll move off E F Core completely, [pause short] perhaps to Dapper, a document database, or an external A P I instead of a local database table, [pause short] a repository interface keeps the rest of your app from ever touching D B Context. [pause short] Only the repository's implementation needs to be rewritten. [pause short] That's the pattern's original and strongest justification, [pause short] and when that possibility is real, it's a solid reason. [pause short]
+
+Second, testing business logic without a real database. [pause short] A service that depends on I Product Repository can be unit tested with a hand-written fake or a mocking library, [pause short] with zero database involved. [pause short] Tests run fast, with no database setup or cleanup. [pause short] That's a real everyday benefit, [pause short] though as you'll see in a moment, it's no longer the only way to run fast, database-free tests with E F Core. [pause short]
+
+Third, putting genuinely repeated query logic in one place. [pause short] Imagine a query that fetches all active, in-stock products a particular customer is allowed to see, [pause short] built from several conditions and used in six different parts of your app. [pause short] Giving that logic one name and one home inside a repository method is a real win. [pause short] Not because it hides E F Core, [pause short] but because it saves you from keeping six slightly different copies of the same link query. [pause short]
+
+Fourth, keeping your domain layer free of any E F Core reference. [pause short] In a strict layered or clean architecture, [pause short] the core business layer sometimes isn't allowed to reference E F Core at all, [pause short] not even as a new get package. [pause short] Teams enforce that rule regardless of whether the database will ever change. [pause short] Defining a repository interface in the domain layer, [pause short] and implementing it in a separate infrastructure layer, [pause short] is how you keep that wall in place. [pause short]
+
+[pause long] The case against, where it's overkill. [pause short]
+
+Now let's look at the four reasons a repository layer can do more harm than good. [pause short]
+
+First, the idea that we might switch O R Ms someday almost never happens. [pause short] An O R M is a tool like E F Core that maps database tables to C sharp objects. [pause short] In practice, apps built with E F Core rarely move away from it. [pause short] Even on the rare occasion they do, [pause short] most of the work is rewriting queries and mapping logic, not swapping a thin wrapper. [pause short] Building an extra layer for a switch that probably won't happen means paying a real, ongoing cost for a benefit you may never cash in. [pause short]
+
+Second, modern E F Core already supports fast, database-free testing. [pause short] Using the S Q Lite in-memory provider or E F Core's own In Memory provider, [pause short] you can run real, or near-real, link queries straight against D B Context in a unit test. [pause short] You don't need a repository interface just to get fast, isolated tests anymore. [pause short] That takes a lot of weight out of the old testability argument. [pause short] It's still a valid reason, just a much smaller one than it used to be. [pause short]
+
+Third, a generic create, read, update, and delete repository is a leaky abstraction that isn't truly abstract. [pause short] When an interface only has methods like Get By I D Async, Get All Async, Add Async, and Remove Async, [pause short] it's really just a thinner, less capable copy of what D B Set of T already does. [pause short] It doesn't hide anything meaningful. [pause short] It has the same shape and the same hidden rules, like change tracking and deferred execution, [pause short] just harder to see through. [pause short] And the moment your code needs something that generic interface didn't plan for, [pause short] like a specific Include, a paged list, or a summary total, [pause short] you're stuck. [pause short] Either you keep adding new methods for every need, defeating the point of a fixed abstraction, [pause short] or you return I Queryable of T straight through the interface, [pause short] at which point your wrapper has stopped hiding E F Core altogether. [pause short]
+
+Fourth, it adds a real, ongoing cost. [pause short] Every entity type can end up needing its own repository interface and class, [pause short] each one registered in dependency injection and updated whenever queries change. [pause short] For a small or medium app, that's more code, more files, [pause short] and more detours when you're trying to trace where data actually comes from. [pause short] All for benefits like swappable storage or mockable queries that you might never use. [pause short]
+
+[pause long] A simple example, the same task written two ways. [pause short]
+
+Let's compare both approaches on the exact same job. [pause short] On the page, you'll see a service called Feature Product Service that looks up a product and marks it as featured, [pause short] written two ways side by side. [pause short]
+
+In the first version, with a repository, [pause short] Feature Product Service takes I Product Repository in its constructor. [pause short] Its Feature Product Async method takes a product I D, [pause short] calls repository dot Get By I D Async, [pause short] and throws an Invalid Operation Exception saying Product not found if nothing comes back. [pause short] Otherwise, it sets Is Featured to true on the product, [pause short] and awaits repository dot Save Changes Async. [pause short]
+
+In the second version, working directly with D B Context, [pause short] Feature Product Service takes Shop D B Context, named context, instead. [pause short] Inside Feature Product Async, it calls context dot Products dot Find Async with the product I D, [pause short] throws the same exception if the product is null, [pause short] sets Is Featured to true, [pause short] and awaits context dot Save Changes Async. [pause short]
+
+Look closely at the two versions. [pause short] The second one isn't poorly abstracted. [pause short] It's just as easy to test using the S Q Lite in-memory or In Memory providers. [pause short] It's just as easy to read. [pause short] And it saves you one interface, one implementation class, and one dependency injection registration to keep up to date. [pause short] For a task shaped like this, the repository added a layer without adding any new capability. [pause short]
+
+[pause long] A real-world example, where the balance actually shifts. [pause short]
+
+Now let's change the situation. [pause short] Picture a large e-commerce platform with a firm architectural rule. [pause short] The Order Pricing domain module must have zero compile-time dependency on E F Core, [pause short] enforced by an automated architecture test in C I, short for continuous integration. [pause short] There's a real reason for this rule. [pause short] Another team is actively evaluating whether pricing calculations should move to a separate service with its own storage. [pause short]
+
+Here, a repository interface defined in the domain project, [pause short] and implemented in a separate infrastructure project, [pause short] does real work. [pause short] In the Order Pricing domain project, with no E F Core reference at all, [pause short] there's an I Order Repository interface with two methods. [pause short] Get With Lines Async takes an order I D and returns a nullable Order. [pause short] Update Async takes an Order. [pause short]
+
+Then, in the separate Infrastructure project, [pause short] the only place E F Core is referenced, [pause short] a class called E F Order Repository takes Shop D B Context and implements that interface. [pause short] Its Get With Lines Async method queries context dot Orders, [pause short] includes the order Lines, [pause short] then includes the Product on each line, [pause short] and finds the matching order with First Or Default Async. [pause short] Its Update Async method calls context dot Save Changes Async. [pause short]
+
+Notice the difference here. [pause short] This repository isn't hiding E F Core just in case. [pause short] It's enforcing a real, active architectural boundary backed by a real pending decision. [pause short] That's the kind of project where the benefits of a repository truly outweigh the cost. [pause short] It's a specific, deliberate choice, [pause short] not a blanket rule to follow for every entity in every app. [pause short]
+
+[pause long] An analogy, a second front door inside the first. [pause short]
+
+Here's an easy way to picture this. [pause short] D B Context and D B Set of T are already a front door between your app and the database. [pause short] They give you a clean, controlled entry point instead of raw sequel scattered everywhere. [pause short] Adding a generic I Product Repository that just forwards calls to D B Set of Product [pause short] is like building a second front door six inches behind the first one, inside your own hallway. [pause short]
+
+If you genuinely need an airlock, [pause short] like a security checkpoint that has to exist no matter what's behind door one, [pause short] that second door does real work. [pause short] But if it's just a second door using the same key and opening onto the exact same room, [pause short] you've only built another wall to walk around for no extra safety. [pause short] That's the judgment call. [pause short] Is there a real reason for the second door, like a true architectural boundary or an actual upcoming swap, [pause short] or are you adding it just because someone told you good architecture has doors? [pause short]
+
+[pause long] Under the hood, why a generic repository struggles. [pause short]
+
+Let's look at why a one-size-fits-all I Repository of T runs straight into four topics you've already met in this module. [pause short]
+
+First, relationships, from the lesson on relationships. [pause short] Include and Then Include need to change from one query to the next. [pause short] A generic Get By I D Async either loads the exact same related data every single time, wasting work when callers don't need it, [pause short] or loads none at all, forcing callers back to raw I Queryable anyway. [pause short] There's no generic way to say, sometimes include Customer, and sometimes include Lines too. [pause short]
+
+Second, link translation, from the lesson on how link becomes sequel. [pause short] A generic interface can't express custom filters on the fly. [pause short] The whole power of I Queryable of T is building flexible link queries that translate straight to sequel. [pause short] A repository that returns List of T, or only offers a small fixed menu of methods, gives that power up, [pause short] unless it exposes I Queryable of T directly. [pause short] And once it does that, E F Core is visible again anyway. [pause short]
+
+Third, tracking versus no-tracking, from the change tracking lesson. [pause short] A generic method can't know what the caller plans to do with the data. [pause short] Should Get By I D Async track changes or not? [pause short] A read-only display page and an update flow need opposite answers. [pause short] A truly generic repository either always tracks, throwing away the no-tracking speed boost for read-only screens, [pause short] or ends up needing two versions of every method, quickly stopping it from being generic at all. [pause short]
+
+Fourth, transactions, from the transactions lesson. [pause short] Coordinating across two repositories brings D B Context right back into the picture. [pause short] Suppose one operation needs to update both I Order Repository and I Audit Log Repository inside a single transaction. [pause short] Both repositories have to share the exact same underlying D B Context and transaction. [pause short] Teams usually solve that by introducing yet another wrapper, a Unit of Work interface, [pause short] piling abstraction on top of abstraction just to route around the D B Context that already gave you transactions for free. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two misunderstandings that come up all the time. [pause short]
+
+First, thinking that using D B Context directly in a service breaks good architecture. [pause short] That assumes good architecture means hiding E F Core specifically, [pause short] rather than having a clear boundary around your data access. [pause short] Using D B Context and D B Set of T consistently inside your service classes, instead of scattering raw queries in controllers, already gives you that boundary. [pause short] A service that receives Shop D B Context through its constructor still uses dependency injection, [pause short] is still testable, [pause short] and still gives you one clear place where data access happens. [pause short] Good architecture and using D B Context directly aren't opposites. [pause short]
+
+Second, assuming a repository interface automatically makes your code more testable. [pause short] It makes your code testable with mocks, which can be useful, [pause short] but mocking isn't the only way to test. [pause short] Worse, when you mock a repository, your mock still has to behave like the real E F Core link and tracking code. [pause short] Otherwise, your tests pass against a fake that doesn't match reality. [pause short] Modern E F Core's in-memory and S Q Lite testing providers let you test real queries directly, [pause short] with no repository layer needed. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to watch out for. [pause short]
+
+Mistake one is building a generic I Repository of T before you have any specific need for it. [pause short] Don't add a full generic repository and unit-of-work layer on day one just because you think that's how an E F Core app is supposed to look. [pause short] Start by injecting D B Context directly into focused service classes. [pause short] Add a repository later, locally and for a specific reason, only if one of the real cases for it actually shows up. [pause short]
+
+Mistake two is returning I Queryable of T from a repository method. [pause short] A method like Get Queryable returning I Queryable of Product on I Product Repository defeats the whole point of the abstraction. [pause short] It leaks E F Core's query type straight through the wrapper, [pause short] so callers can still write arbitrary E F Core link queries. [pause short] If you ever swap out E F Core, the new data source would have to support I Queryable of T too, [pause short] which is often hard or impossible for non-E F Core tools. [pause short] Either keep your repository to specific, named methods and accept that it won't do everything I Queryable of T can, [pause short] or admit you don't need full swappability and skip the repository. [pause short]
+
+Mistake three is treating this choice as a universal rule instead of a per-project decision. [pause short] Saying repositories are always overkill, or saying you must always use them, ignores the project in front of you. [pause short] Weigh the actual factors, such as your team size, how likely a real storage switch is, any existing architectural rules, and how often complex queries repeat, [pause short] just like we did in the real-world example. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's walk through a quick decision guide based on what your project looks like. [pause short]
+
+If you have a small-to-medium app with one team, and E F Core is a settled choice, [pause short] skip the repository and inject D B Context directly into focused services. [pause short]
+
+If you have a specific, complex, heavily reused query with real business meaning, [pause short] put it in a targeted method, perhaps on D B Context, as an extension method, or in a small purpose-built class, [pause short] rather than building a whole repository layer. [pause short]
+
+If an enforced architectural boundary already exists for real, independent reasons, [pause short] such as a domain layer that must not reference E F Core, [pause short] add a repository interface scoped to that boundary, instead of applying it to every entity across the board. [pause short]
+
+If there's a genuine, concrete, active evaluation of switching persistence technology, [pause short] put a repository interface around the specific area at risk. [pause short]
+
+And if your only reason is that you might need it someday, [pause short] skip it. [pause short] Wait until someday has an actual date and an actual reason. [pause short]
+
+Here's the rule of thumb. [pause short] This lesson isn't telling you to always use a repository or never use one. [pause short] Know what D B Context already gives you for free, [pause short] know what a repository genuinely adds on top, [pause short] and make the call based on real, current reasons, not inherited habit from a different kind of project. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+D B Context is already a Unit of Work. [pause short] D B Set of T is already a Repository for each entity type. [pause short] A second repository layer only earns its cost when it does something D B Context genuinely doesn't, [pause short] like enforcing a real boundary or preparing for an actual, concrete swap. [pause short] Remember, the question was never repository or not. [pause short] It's one repository layer, or two. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+D B Context is already a Unit of Work, and D B Set of T is already a Repository per entity, [pause short] so a repository you write yourself is a second layer, not the first. [pause short]
+
+The real reasons to add a repository are a genuine planned database swap, [pause short] an enforced architectural boundary independent of E F Core, [pause short] or centralizing truly repeated, complex query logic. [pause short]
+
+Weak reasons are thinking you might switch O R Ms someday, [pause short] or testability alone, since E F Core's S Q Lite and In Memory providers give you real, fast, database-free tests without a repository. [pause short]
+
+A generic create, read, update, and delete repository struggles right where E F Core matters most. [pause short] That includes varying Include needs, [pause short] tracking versus no-tracking per caller, [pause short] and sharing transactions across repositories. [pause short]
+
+Ultimately, it's a per-project judgment call weighed against real, current factors, [pause short] not a universal rule in either direction. [pause short]
+
+That's the end of this lesson on the repository pattern, when to use it and why. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

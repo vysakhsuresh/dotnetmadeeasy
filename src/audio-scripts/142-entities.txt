@@ -1,0 +1,107 @@
+Entities in E F Core. [pause short] By the end of this lesson, you'll know how to define entity classes, [pause short] how E F Core automatically turns them into database tables using conventions, [pause short] and how to override those defaults with data annotations or the Fluent A P I. [pause short]
+
+A plain C sharp class becomes a database table not by magic, [pause short] but through a set of well-defined rules that you can always override when the defaults guess wrong. [pause short]
+
+On the page, you'll see a completely ordinary class called Product. [pause short] It has four properties: an integer I D, a string Name that starts as an empty string, a decimal Price, and an integer Stock. [pause short] There's nothing special about it at all. [pause short] Yet if you add a D B Set of Product called Products to your D B Context and run a migration, [pause short] E F Core creates a Products table in your database. [pause short] It makes the I D column the primary key with an auto-incrementing identity, [pause short] makes Name a column that can't be null, [pause short] and adds a decimal Price column and an integer Stock column. [pause short] All of that happens without you writing a single line of table-mapping setup. [pause short] That's not luck. [pause short] It's a deliberate, learnable set of rules called conventions. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] An entity is a plain C sharp class that E F Core maps to a database table. [pause short] Each object you create from that class represents one row in the table, [pause short] and each public property with a getter and a setter becomes a column. [pause short] You don't have to inherit from any special base class or implement any interface. [pause short] That's intentional, and it's what plain means here. [pause short]
+
+Now for the technical definition. [pause short] An entity type is any class exposed through a D B Set of T on your D B Context, [pause short] or any class reachable from one through a navigation property, which we'll cover in the next lesson. [pause short] E F Core builds a model describing every entity type, its properties, its key, and its relationships. [pause short] It builds that model partly by inspecting your classes through convention, [pause short] and partly from any explicit configuration you supply. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why conventions matter, let's look at the problem they solve. [pause short] Every class needs a table, [pause short] and configuring every single one by hand is tedious. [pause short] Some object-relational mappers, or O R Ms, in other ecosystems force you to write verbose mapping setup for every single property of every class before you can even run your first query. [pause short] Yet most of the time, that setup is completely predictable. [pause short] A property named I D is almost always the primary key. [pause short] A string property almost always maps to a text column. [pause short] A class named Product almost always maps to a table named something like Products. [pause short]
+
+E F Core solves this with a design philosophy called convention over configuration. [pause short] It applies sensible, predictable default mapping rules automatically. [pause short] That means you only write explicit setup when the defaults are wrong or not enough for your specific database design. [pause short] Your everyday entity classes stay clean and readable, [pause short] while you still keep full control through data annotations or the Fluent A P I whenever you need it. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's walk through the main conventions E F Core uses to read your class. [pause short]
+
+If a property is named I D, or the class name followed by I D, E F Core infers it's the primary key. [pause short] For a class named Product, it infers a table name like Products, pluralized depending on the database provider. [pause short] For an int or long primary key property, it sets up an auto-incrementing identity column. [pause short]
+
+Nullability comes straight from your C sharp types. [pause short] A non-nullable reference type, like string Name without a question mark, becomes a not null column, thanks to nullable reference type annotations. [pause short] A nullable reference type, like string with a question mark for Description, becomes a nullable column. [pause short]
+
+A decimal property becomes a decimal column with a default precision, [pause short] though for money values you'll usually need an explicit precision and scale, which we'll look at in Common Mistakes. [pause short] And finally, any property without a getter and setter, or marked with the Not Mapped attribute, is excluded from the table completely. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace the four steps E F Core takes to build its model of your schema. [pause short]
+
+In step one, E F Core discovers your entity types. [pause short] It collects every type exposed as a D B Set on your context, [pause short] plus any type reachable from one through a navigation property. [pause short]
+
+In step two, it applies conventions. [pause short] It infers the primary key, column types, nullability, and table name from the shape of each class, just like we saw above. [pause short]
+
+In step three, it applies your explicit configuration, which always wins over convention. [pause short] That comes from data annotations on your class, or Fluent A P I rules in On Model Creating, or both. [pause short]
+
+In step four, that finished model drives everything else. [pause short] Migrations use it to generate create table statements, [pause short] query generation uses it to write sequel, [pause short] and change tracking reads from this same single model. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a slightly more realistic Product entity on the page. [pause short] It uses current C sharp nullable reference type annotations to show which columns should allow null. [pause short] It has an integer I D, which convention turns into the primary key and identity column. [pause short] It has a required, non-nullable string Name, which maps to a not null column. [pause short] It has a nullable string Description, written with a question mark, which maps to a nullable column. [pause short] Then come a decimal Price, an integer Stock, and a DateTime Created At U T C that defaults to the current U T C time. [pause short]
+
+Notice that nullable reference types aren't just a compiler feature here. [pause short] E F Core's Sequel Server provider reads that exact nullability information to decide whether a column allows null. [pause short] That's a genuine, practical reason to keep nullable reference types turned on in an E F Core project. [pause short]
+
+Now let's look at overriding conventions with data annotations. [pause short] When a default guess isn't what you want, attributes right on the entity class are the quickest fix. [pause short] In the example on the page, we bring in the Data Annotations and Schema namespaces, and mark up the Product class. [pause short] We put the Key attribute on a property named Product I D, in case it isn't named plain I D. [pause short] On Name, we add the Required attribute and Max Length of one hundred. [pause short] On Price, we add the Column attribute with a type name of decimal ten comma two, giving explicit precision and scale for money. [pause short] And on a computed property called Is Low Stock, which checks whether Stock is less than ten, we add the Not Mapped attribute so it's computed in C sharp and not stored as a column. [pause short]
+
+Now let's look at overriding conventions with the Fluent A P I. [pause short] The Fluent A P I configures the same things from inside On Model Creating on your D B Context, instead of on the entity class itself. [pause short] In the code example, On Model Creating takes a Model Builder and calls Entity of Product. [pause short] Inside that block, it calls Has Key on Product I D. [pause short] For Name, it chains Is Required and Has Max Length of one hundred. [pause short] For Price, it calls Has Column Type with decimal ten comma two. [pause short] And it calls Ignore on Is Low Stock. [pause short] Both approaches configure the exact same model. [pause short] The difference is where the configuration lives. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real blog or content management system, a Post entity usually needs a few real-world constraints rather than relying purely on convention. [pause short] On the page, the Post class has an integer I D, required strings for Title, Slug, and Body, and a DateTime called Published At U T C. [pause short]
+
+Inside On Model Creating, the Fluent A P I adds four explicit rules. [pause short] It caps Title at a max length of two hundred, enforced by the database rather than only validated in C sharp. [pause short] It caps Slug at two hundred too, and calls Has Index followed by Is Unique on Slug, so the database guarantees every U R L slug is unique. [pause short] And it sets Body to column type N var char max, so a large body of text isn't capped like a short column. [pause short] Convention gets you a working table fast, [pause short] and a real schema almost always needs a handful of these explicit rules layered on top. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of conventions like a smart default, not a rigid rule. [pause short] Imagine a well-designed form that fills in reasonable defaults from what you've typed elsewhere. [pause short] Your shipping address gets suggested as your billing address, [pause short] and your country defaults from your locale. [pause short] Most of the time, the guess is spot on and you move on. [pause short] When it's wrong for your specific case, you just overwrite that one field, instead of filling out the entire form by hand just because one default didn't fit. [pause short] Data annotations and the Fluent A P I are that overwrite step, [pause short] targeted overrides layered on top of everything convention already got right for free. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see how E F Core resolves conflicts between the three sources of configuration. [pause short]
+
+First, conventions run and produce an initial model. [pause short] Second, data annotations are applied on top, overriding any convention they touch. [pause short] Third, Fluent A P I configuration in On Model Creating is applied last, and wins over both. [pause short] That makes the Fluent A P I the most powerful and precise of the three, [pause short] and the only place some rules, like composite keys spanning multiple properties, can be written at all. [pause short]
+
+Fourth, the finished model is cached for the application's lifetime. [pause short] Building the model has real cost, so E F Core builds it once per context type and reuses it. [pause short] That's another reason a context's model shouldn't change dynamically at runtime. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often confuse beginners. [pause short]
+
+First, some people think data annotations and the Fluent A P I are two completely different systems. [pause short] They aren't. [pause short] They're two different syntaxes for configuring the same underlying model. [pause short] Most everyday rules, like required fields, max length, and keys, can be written either way. [pause short] The Fluent A P I can also express things annotations just can't, like composite keys and certain relationship setups. [pause short] That's why many real projects use annotations for clear, everyday rules and the Fluent A P I for anything more involved. [pause short] It's not that they're incompatible, it's that the Fluent A P I is strictly more capable. [pause short]
+
+Second, some people think an entity class needs a parameterless constructor and virtual properties, the way older O R Ms required. [pause short] Modern E F Core is much more flexible than that older stereotype. [pause short] It can create entities using constructors with parameters, [pause short] and it doesn't require properties to be virtual unless you're specifically opting into lazy-loading proxies. [pause short] This intermediate module doesn't cover lazy-loading proxies, and most modern E F Core codebases avoid them in favour of explicit, eager loading. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is leaving decimal properties without an explicit precision and scale. [pause short] A decimal Price property with no setup at all can trigger a provider warning and fall back to a default precision that quietly truncates values you didn't expect. [pause short] Always specify precision and scale explicitly for money values, using the Column attribute with decimal ten comma two, or the matching Fluent A P I call. [pause short]
+
+The second mistake is assuming a property is excluded just because you don't use it in queries. [pause short] Say you add a computed helper property, like a full name or a derived flag, expecting E F Core to skip it automatically because it's not real data. [pause short] In reality, any public property with a getter and a setter is mapped by default, whether you query it directly or not. [pause short] Use the Not Mapped attribute, or the Fluent A P I's Ignore method, for anything computed in C sharp that shouldn't become a real column, [pause short] or use an expression-bodied property with a getter only and no setter, which conventions exclude automatically. [pause short]
+
+The third mistake is fighting convention instead of renaming a property to match it. [pause short] Writing lots of Fluent A P I code to force a property named Prod I D to act as a primary key takes extra work, [pause short] when renaming it to I D or Product I D would let convention handle it automatically. [pause short] When it's easy, name things so convention just works, [pause short] and save explicit configuration for cases where convention genuinely can't guess what you need, not as a substitute for a sensible name. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's how to choose between the different approaches. [pause short]
+
+For simple, obvious rules like required fields, max length, or a non-default key property, prefer data annotations, for readability right on the class. [pause short]
+
+For composite keys, unique indexes, precise column types, and relationship details, prefer the Fluent A P I, since it's more expressive and some of these can't be done with annotations at all. [pause short]
+
+If you want to keep entity classes free of any E F-specific attributes, for example to reuse them outside an E F context, use the Fluent A P I exclusively, because annotations tie the class itself to E F Core. [pause short]
+
+And for a quick prototype or a learning project, either works fine, since consistency matters more than which one you pick. [pause short]
+
+As a rule of thumb, let convention do the obvious work. [pause short] Reach for data annotations for simple, per-property rules, [pause short] and reach for the Fluent A P I for anything more structural, like unique indexes, exact column types, composite keys, and relationships, which is the next lesson. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Convention is E F Core's smart, reasonable defaults, inferred from your class shape. [pause short] Data annotations are quick, per-property overrides written on the entity class itself. [pause short] The Fluent A P I is the most powerful, most explicit configuration, written in On Model Creating, and it always wins if there's a conflict. [pause short] Remember, you're not configuring three separate things. [pause short] You're building one model from three layered sources. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+An entity is a plain C sharp class exposed through a D B Set, where E F Core maps its instances to rows and its properties to columns. [pause short] E F Core uses convention over configuration, giving you sensible defaults for keys, column types, and table names, inferred from your class shape and nullable reference type annotations. [pause short] Data annotations override convention on the class itself, [pause short] while the Fluent A P I in On Model Creating overrides both and is the only place some configuration can be written. [pause short] Always specify explicit precision and scale for decimal properties representing money, [pause short] and use Not Mapped or Ignore for computed properties that shouldn't become real columns. [pause short]
+
+That's the end of this lesson on entities. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

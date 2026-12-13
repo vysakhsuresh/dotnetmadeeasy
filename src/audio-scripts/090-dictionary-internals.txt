@@ -1,0 +1,129 @@
+Dictionary internals. [pause short] In this lesson, you'll learn how a dictionary gives you instant answers, [pause short] how hash buckets work behind the scenes, [pause short] and why lookups don't slow down even with millions of items. [pause short]
+
+A dictionary lookup doesn't search for an item. [pause short] It calculates exactly where to look, and then checks that one spot. [pause short] That's the entire secret to what programmers call O of one speed. [pause short]
+
+You've probably used a Dictionary of T Key comma T Value before, [pause short] asking for a price by passing in a word like Widget, [pause short] and getting back an answer right away. [pause short] It doesn't seem to matter whether the dictionary holds ten items or ten million items. [pause short] The lookup always feels fast. [pause short] That's not just luck, [pause short] and it's not because dot net secretly scans through things at lightning speed. [pause short] It's because a dictionary doesn't search through a line of items the way a List of T does. [pause short]
+
+In this lesson, you'll see how a dictionary pulls off this trick using hash buckets, [pause short] a special method called Get Hash Code, [pause short] and collision handling. [pause short] You'll also see why a poorly written hash function can quietly ruin that speed, [pause short] which sets you up nicely for writing your own custom types later. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] A dictionary is what computer science calls a hash table. [pause short] Instead of lining up entries and checking them one by one like a list, [pause short] it runs each key through a quick calculation that turns it into a number. [pause short] It uses that number to jump almost straight to the exact small spot in memory where that key belongs. [pause short] Only then does it compare keys, [pause short] and it only has to compare against a tiny handful of candidates, [pause short] rather than the whole collection. [pause short]
+
+Now for the technical definition. [pause short] A hash table stores its entries across an internal array of storage areas called buckets. [pause short] Every key is passed to a method called Get Hash Code, [pause short] which produces a thirty-two bit integer called its hash code. [pause short] That hash code is trimmed down, usually by using a remainder operation, [pause short] so it matches an index inside the bucket array. [pause short] That index decides which bucket holds the entry. [pause short] When you look something up, the exact same calculation runs on the key you're searching for. [pause short] You land straight in the right bucket, [pause short] collapsing what could have been a slow scan across every item into a tiny, constant amount of work on average. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why dictionaries are built this way, look at the problem with lists. [pause short]
+
+Imagine writing your own lookup helper using a plain List of T. [pause short] You have a list of pairs holding product names and prices. [pause short] To find a price, your code runs a loop over the list, [pause short] comparing your key against every single item until it finds a match. [pause short] In the worst case, it has to look at every single item before giving up or finding the right one. [pause short]
+
+With ten entries, that's completely fine. [pause short] Nobody notices a fraction of a microsecond. [pause short] But with ten million entries, every single lookup might have to do millions of comparisons. [pause short] As the collection grows, lookups take proportionally longer. [pause short] That's called O of n behavior, [pause short] and it doesn't scale for real apps that constantly need to find a user by their I D, [pause short] a product by its code, [pause short] or a setting by its name. [pause short]
+
+A hash table avoids the scan entirely. [pause short] Instead of asking which of these thousands of entries matches, [pause short] it asks one cheap question up front: [pause short] given this key, which bucket should I even look in? [pause short] Answering that question takes a quick calculation, not a search. [pause short] Once you're pointed at that bucket, there are only ever a few candidates to check, [pause short] no matter how huge the rest of the dictionary has grown. [pause short] That's why dictionary lookups stay fast even as data climbs into the millions. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's picture the journey from key to value. [pause short]
+
+Suppose you look up the word Widget. [pause short] First, Get Hash Code turns Widget into a thirty-two bit integer, [pause short] like one billion eight hundred thirty-six million seven hundred ninety-two thousand thirty-one. [pause short] Next, dot net reduces that large number down to fit the number of buckets available. [pause short] If there are eight buckets, dividing by eight and taking the remainder gives bucket seven. [pause short]
+
+The dictionary jumps straight to bucket seven. [pause short] Inside bucket seven sits the entry for Widget with its price of nine dollars and ninety-nine cents. [pause short] Dot net runs the Equals method to confirm that Widget matches the key you asked for. [pause short] It confirms the match, [pause short] and hands back the price. [pause short] Notice that no scanning took place. [pause short] Buckets zero through six were never touched at all. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through a lookup step by step. [pause short]
+
+Step one is computing the key's hash code. [pause short] The dictionary calls Get Hash Code on your key to get an integer. [pause short] This is fast, [pause short] because a good hash method does a small, fixed amount of work, no matter how big the object itself is. [pause short]
+
+Step two maps that hash code to a bucket index. [pause short] Dot net scales the raw hash code down to fit within the current number of buckets. [pause short] Conceptually, this works like a remainder calculation, [pause short] telling the dictionary the exact bucket where the item belongs. [pause short]
+
+Step three is jumping straight to that bucket. [pause short] All other buckets are ignored. [pause short] Only the entries sitting inside this one bucket become candidates for comparison. [pause short]
+
+Step four confirms the match using the Equals method. [pause short] A hash code alone isn't proof of an exact match, [pause short] because two different keys can occasionally produce the same number. [pause short] So the dictionary calls Equals on each candidate in the bucket to see which one is the true match. [pause short]
+
+Step five returns the value, or reports that the key wasn't found. [pause short] If Equals finds a match, you get the value back. [pause short] If the bucket is empty, or none of the items in it match, the key isn't in the dictionary. [pause short]
+
+[pause long] A simple example. [pause short]
+
+You can see hash codes in action right in your own code. [pause short] Built-in types like string already have their own Get Hash Code method set up. [pause short]
+
+On the page, we create two strings: [pause short] Widget and Anvil. [pause short] Calling Get Hash Code on Widget prints a large number, [pause short] and calling it on Anvil prints a completely different number. [pause short] When you put both into a dictionary with their prices, [pause short] looking up Widget computes its hash code, [pause short] jumps straight to its bucket, [pause short] checks that the strings match with Equals, [pause short] and prints nine ninety-nine. [pause short]
+
+Notice the key points here. [pause short] Every key gets its own hash code, [pause short] spreading entries evenly across different buckets. [pause short] When looking up Widget, dot net never checks Anvil at all, [pause short] because the hash code routed it away from Anvil before any comparison happened. [pause short] That's why adding more unrelated keys doesn't slow your lookups down. [pause short] They land in their own buckets and are never visited during the lookup. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Think about caching customer records in memory by their I D number. [pause short]
+
+In the example on the page, we have a Customer record with an I D, a name, and an email. [pause short] A cache class wraps an internal dictionary of int and Customer. [pause short] It has an Add method to store customers, [pause short] and a Find method that uses Try Get Value to look them up by I D. [pause short]
+
+We then create a cache and load five hundred thousand customers into it inside a loop. [pause short] Even with half a million records loaded, [pause short] calling Find for customer number four hundred eighty-two thousand one hundred ninety-three is near-instant. [pause short] It's just as fast as if the cache only held five items. [pause short]
+
+Because the int type has a fast, evenly spread hash code that basically matches the number itself, [pause short] the customers spread out evenly across all the internal buckets. [pause short] Try Get Value goes directly to the right spot in virtually the same tiny slice of time, [pause short] whether you've got five entries or half a million. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a hash table as a post office with a large wall of numbered sorting bins. [pause short]
+
+Instead of dumping every letter into one giant pile on the floor and reading every single envelope to find yours, [pause short] the post office uses the zip code. [pause short] A clerk looks at the zip code on a letter, calculates a bin number from it, and drops the letter straight into that bin. [pause short]
+
+When you walk in to collect your mail, the clerk doesn't search the building. [pause short] They calculate the bin number from your zip code, walk straight to that one bin, [pause short] and only then do they read the names on the few letters sitting inside it. [pause short]
+
+The hash code is just like that zip code. [pause short] It's a cheap, quick-to-calculate number that narrows the search from the entire building down to one tiny bin, [pause short] long before anyone starts reading names. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what happens when things don't land in completely separate buckets. [pause short]
+
+First, understand that two different keys can land in the exact same bucket. [pause short] This is called a collision. [pause short] A thirty-two bit hash code has about four billion possible values, [pause short] but a dictionary starts out with only a modest number of buckets. [pause short] That means different keys will eventually calculate down to the same bucket index. [pause short] Collisions are completely normal and expected, [pause short] not a bug or a mistake. [pause short]
+
+Second, dot net handles collisions by chaining entries inside the bucket. [pause short] When multiple items land in the same bucket, dot net links them together in a small chain. [pause short] When a lookup lands on that bucket, it checks each chained item using Equals until it finds the match. [pause short] That's just a tiny handful of comparisons, [pause short] not a scan of the whole collection. [pause short]
+
+Third, this is why people say lookups are average O of one, rather than guaranteed O of one. [pause short] If every single key happened to land in the very same bucket, [pause short] your dictionary would degrade back into a list, [pause short] forcing lookups to scan a long chain. [pause short] A good hash function spreads keys out across many different buckets, [pause short] keeping chains very short and lookups close to constant time. [pause short] That's why the quality of your hash function matters so much. [pause short]
+
+Fourth, the dictionary resizes to keep chains short. [pause short] As you add more items, dot net periodically creates a larger bucket array and recalculates where every existing item should go. [pause short] This process is called rehashing. [pause short] By spreading entries out across a bigger set of buckets, [pause short] it keeps the average chain length low and ensures performance stays fast as your collection grows. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Here are three things that often trip people up. [pause short]
+
+First, O of one doesn't mean instant or guaranteed. [pause short] It means average constant time. [pause short] It describes how lookup time behaves as the dictionary grows. [pause short] As you add items, lookup time stays roughly flat on average, [pause short] rather than climbing higher with every item the way a list does. [pause short] It doesn't promise every single lookup takes the exact same number of nanoseconds, [pause short] and in rare worst-case situations with heavy collisions, it can degrade. [pause short] That word average is doing real work. [pause short]
+
+Second, a hash collision isn't the same as two keys being equal. [pause short] Two different keys sharing a hash code is bound to happen eventually, [pause short] because there are far more possible objects in the world than thirty-two bit integers. [pause short] What would be a genuine bug is two keys that Equals says are identical producing different hash codes. [pause short] That specific rule is what you'll explore in the next lesson. [pause short]
+
+Third, buckets don't preserve insertion order. [pause short] That's why iterating over a dictionary doesn't guarantee any particular order. [pause short] Because an entry's position depends on its hash code rather than when you added it, [pause short] looping through visits items in whatever order the buckets happen to lay out. [pause short] That order can even change after the dictionary resizes. [pause short] If you need sorted keys, use a Sorted Dictionary, [pause short] or track the order separately. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is assuming that a foreach loop over a dictionary keeps the order items were added. [pause short] It might look that way in small tests, [pause short] but dot net makes no promise about ordering. [pause short] If order matters, use a Sorted Dictionary, [pause short] or keep a separate list of keys. [pause short]
+
+The second mistake is modifying a key after adding it to a dictionary. [pause short] On the page, we show a class with a mutable integer field used as its hash code. [pause short] The key is added to the dictionary, and then its field is changed. [pause short] Because the field changed, its hash code changed too. [pause short] When you call Try Get Value, the dictionary calculates a new bucket index and looks there, [pause short] but the entry is still sitting over in the old bucket. [pause short] The dictionary says the key can't be found. [pause short] Keys should always be immutable, [pause short] which is why records and read-only types make great dictionary keys. [pause short]
+
+The third mistake is assuming every custom class has a great hash code automatically. [pause short] If you create a plain custom class and don't override Get Hash Code and Equals, [pause short] dot net uses object identity in memory instead of your data. [pause short] Two separate instances with identical data won't find each other. [pause short] You have to write those methods yourself, [pause short] which we'll cover in detail in the next lesson. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for a dictionary when you need fast lookups by a key, [pause short] when you don't care about the order of items, [pause short] and when your key type has a solid, well-distributed hash code. [pause short] It's ideal when you perform far more lookups than full scans across all entries. [pause short]
+
+Reconsider using a dictionary if you need items kept in a specific order. [pause short] In that case, reach for a sorted collection or track order yourself. [pause short] You should also reconsider if your key is mutable in ways that alter its hash code, [pause short] or if you only have a handful of items that you never look up by key, [pause short] where a simple list would do just fine. [pause short]
+
+As a rule of thumb, a dictionary's speed is only as good as its keys' Get Hash Code method. [pause short] Built-in types handle this well, [pause short] but the moment you use a custom class, that responsibility belongs to you. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Get Hash Code turns a key into a number quickly. [pause short] The bucket index maps that number down to a specific bin. [pause short] A collision means two keys share a bucket, [pause short] which the dictionary handles using a short chain. [pause short] And Equals is the final check, run only against the few candidates inside that one bin. [pause short]
+
+Remember, a dictionary calculates where to look instead of scanning the whole collection. [pause short] The average O of one speed relies on a well-distributed hash code. [pause short] And iteration order is never guaranteed. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A dictionary is a hash table that calculates a key's hash code, [pause short] maps it to an internal bucket, [pause short] and jumps straight there without scanning. [pause short] That's why lookups stay close to O of one speed on average, [pause short] rather than slowing down like a list. [pause short]
+
+Different keys landing in the same bucket is called a collision. [pause short] Collisions are normal and expected, [pause short] and dot net manages them by linking entries inside that bucket. [pause short]
+
+The Equals method only needs to run against the small handful of entries in that target bucket, [pause short] because the hash code did the heavy lifting up front. [pause short]
+
+A poorly written hash code that dumps many keys into the same bucket ruins that speed, [pause short] dragging your dictionary down toward slow list performance. [pause short]
+
+That's the end of this lesson on dictionary internals. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

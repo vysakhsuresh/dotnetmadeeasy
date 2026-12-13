@@ -1,0 +1,109 @@
+L I N Q method syntax. [pause short] In this lesson, you'll learn how query syntax and method syntax relate, [pause short] and why method syntax is the style you'll use most of the time. [pause short]
+
+Take one more look at every code example you've seen in this module so far. [pause short] You've seen Where, Select, Order By, Group By, Join, Sum, and To List. [pause short] Every one of them has been written in method syntax. [pause short] That means they were extension methods, chained together with dots, each taking a lambda. [pause short] It's time to name that pattern, [pause short] show how query syntax turns into it behind the scenes, [pause short] and explain why this is the style you'll reach for every day. [pause short]
+
+We'll cover the fluent chain of methods, [pause short] walk through the exact translation the compiler performs, [pause short] and finish with a side by side comparison. [pause short]
+
+[pause long] What is it? [pause short]
+
+Method syntax is a way of writing a L I N Q query as a chain of extension method calls. [pause short] You start with a source, [pause short] then add dot Where, dot Select, and dot Order By. [pause short] Each method takes the sequence before it as input, [pause short] uses a lambda to decide what to do, [pause short] and hands a new sequence to the next call in the chain. [pause short]
+
+Technically, every L I N Q operator you've used is an extension method. [pause short] They're all defined in a static class called System dot Linq dot Enumerable, [pause short] and they extend the I Enumerable of T type. [pause short] Because they are extension methods, you can chain them together indefinitely without needing to create extra variables in between. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Method syntax isn't just an alternative to query syntax. [pause short] It's the actual foundation. [pause short] Every L I N Q operator is a method, [pause short] and query syntax is just a convenient layer that was added on top later. [pause short]
+
+On the page, you'll see the technical definition for two methods. [pause short] There's a static method called Where that takes a source and a predicate, [pause short] and a static method called Select that takes a source and a selector. [pause short]
+
+Method syntax exists because it's how C sharp extension methods work. [pause short] It covers every single L I N Q operator without exception. [pause short] This includes many operators like Distinct, Take, Skip, Count, and To List, [pause short] which don't have a keyword in query syntax at all. [pause short] Query syntax is just a convenience the compiler uses to generate these same method calls. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Think of a method chain as a pipeline that moves from left to right. [pause short] You start with products, [pause short] go to a Where call to filter for items in stock, [pause short] then to an Order By call to sort by price, [pause short] and finally to a Select call to get the names. [pause short] The source goes in, [pause short] it gets filtered, [pause short] then sorted, [pause short] then projected. [pause short] Each call's output becomes the next call's input. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at how the compiler translates query syntax into method syntax, clause by clause. [pause short]
+
+First, the from p in products clause becomes the starting source. [pause short] This is the object that every other method call is chained onto. [pause short]
+
+Second, the where condition becomes dot Where, [pause short] containing a lambda built from your condition. [pause short]
+
+Third, the orderby key becomes dot Order By. [pause short] If you have multiple keys separated by commas, the ones after the first one become dot Then By. [pause short]
+
+And fourth, the select result becomes the final dot Select call. [pause short] If you're just selecting the item itself without changing it, [pause short] the compiler is smart enough to leave the Select call out entirely. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's compare the two styles with the same query. [pause short]
+
+In query syntax, you'd write: from p in products, [pause short] where p dot Price is less than one hundred and p dot Stock is more than zero, [pause short] orderby p dot Price, [pause short] select a new object with p dot Name and p dot Price. [pause short]
+
+The compiler turns that into method syntax. [pause short] It writes: products dot Where, [pause short] with a lambda checking if price is under one hundred and stock is over zero, [pause short] then dot Order By p arrow p dot Price, [pause short] then dot Select p arrow a new object with name and price. [pause short]
+
+Every clause maps exactly to one method call in the same order. [pause short] They aren't just similar, [pause short] they are identical. [pause short] They run the same way and have the same performance. [pause short]
+
+You can also build a chain one step at a time. [pause short] You might start with a variable called q one that just filters products by stock. [pause short] Then you create q two by taking q one and adding dot Order By price. [pause short] Then q three takes q two and adds dot Select name. [pause short] Finally, you call To List on q three to force the whole chain to run at once. [pause short] This incremental growth is exactly why deferred execution was built. [pause short] Each call just adds another lazy layer until you're ready for the result. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In production code, method syntax is often the default because it handles things query syntax can't. [pause short]
+
+Imagine a method that returns a page of high earners from a list of employees. [pause short] It starts with employees dot Where salary is over eighty thousand. [pause short] Then it uses dot Order By Descending based on salary. [pause short] Then it uses dot Skip to move past the previous pages, [pause short] dot Take to grab only the number of employees needed for the current page, [pause short] and dot To List to return the final result. [pause short]
+
+Three of those steps, [pause short] Skip, Take, and To List, [pause short] don't have keywords in query syntax. [pause short] If you used query syntax, you'd have to switch styles halfway through. [pause short] Most teams prefer to stay in method syntax for the whole thing to keep it consistent. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an assembly line in a factory. [pause short] A part enters at the start. [pause short] Station one trims it. [pause short] Station two paints it. [pause short] Station three inspects it. [pause short] Then it exits at the end. [pause short] Each method call in a chain is like one station. [pause short] It takes what the previous station made, [pause short] does one specific job, [pause short] and passes it on. [pause short] You can add, remove, or move stations, [pause short] and the line still reads as a clear sequence of steps. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how the runtime handles these chains. [pause short]
+
+First, extension methods make the chaining possible. [pause short] When you write products dot Where, [pause short] the compiler treats it as a static call to Enumerable dot Where, [pause short] passing in the products list. [pause short] This makes the methods look like they belong to the list itself. [pause short]
+
+Second, each link wraps the one before it. [pause short] As we learned in the lesson on deferred execution, [pause short] calling Select after Where doesn't finish the filter first. [pause short] It builds a Select iterator that pulls from a Where iterator, [pause short] which pulls from the source. [pause short] The work only happens item by item when you actually ask for the results. [pause short]
+
+Third, the compiler uses type inference to track the data. [pause short] When you call Select, [pause short] C sharp knows the input is a Product because the previous Where call returned a sequence of products. [pause short] You don't have to write the types out yourself, [pause short] the compiler follows them down the whole chain. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Don't think that because method syntax is more common, query syntax is wrong. [pause short] Query syntax is a fully supported part of C sharp. [pause short] As you saw in the last lesson, [pause short] it's often much easier to read when you're doing complex joins or grouping. [pause short] Use the one that makes the code clearest. [pause short]
+
+Also, don't worry that a long chain is hard to read. [pause short] A well-written chain uses names like Where and Order By to state exactly what it's doing. [pause short] A manual loop often mixes all that logic together, [pause short] making it harder for a reader to untangle. [pause short] If you put each method call on its own line, the chain is very easy to scan. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is cramming a long chain onto one single line. [pause short] If you have a Where, an Order By, a Then By, and a Select all in one row, [pause short] the reader has to scroll sideways to see it. [pause short] Always break each chained call onto its own line. [pause short] It makes the steps much easier to see. [pause short]
+
+The second mistake is putting too much logic into one lambda. [pause short] If your Where clause has four different conditions and a complex business rule, [pause short] it becomes hard to read. [pause short] Instead, move that logic into a separate method with a clear name, [pause short] like Is Available And Affordable. [pause short] Then your chain just says dot Where Is Available And Affordable, [pause short] which explains itself perfectly. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Method syntax is usually the best choice when you want a consistent style across your whole project. [pause short] It's also required if you need operators like Take, Skip, Distinct, or Count. [pause short] For most everyday filtering and sorting, it's the standard. [pause short]
+
+You might prefer query syntax if you're doing joins or grouping with several steps. [pause short] It's also a good choice if your team has a background in S Q L and finds the sentence style easier to follow. [pause short]
+
+Let's look at some side by side comparisons. [pause short]
+
+To filter only, query syntax is: from p in products, where p dot Stock is more than zero, select p. [pause short] Method syntax is: products dot Where p arrow p dot Stock is more than zero. [pause short]
+
+To filter and project, query syntax is: from p in products, where p dot Stock is more than zero, select p dot Name. [pause short] Method syntax is: products dot Where p arrow p dot Stock is more than zero, dot Select p arrow p dot Name. [pause short]
+
+For a multi-key sort, query syntax is: from e in employees, orderby e dot Department and e dot Salary descending, select e. [pause short] Method syntax is: employees dot Order By e arrow e dot Department, dot Then By Descending e arrow e dot Salary. [pause short]
+
+For grouping and aggregating, query syntax is: from e in employees, group e by e dot Department into g, select a new object with Dept equals g dot Key and Count equals g dot Count. [pause short] Method syntax is: employees dot Group By e arrow e dot Department, dot Select g arrow a new object with Dept equals g dot Key and Count equals g dot Count. [pause short]
+
+And to take a page of results, query syntax has no keyword, [pause short] so you'd have to use method syntax: products dot Order By price, dot Skip ten, dot Take ten. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Method syntax is the true foundation of L I N Q. [pause short] It's a chain of extension method calls. [pause short] Query syntax is just a layer on top. [pause short] Method syntax covers every operator, [pause short] and it's easy to read if you put one call on each line. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Method syntax is a chain of extension methods like Where and Select that work on I Enumerable. [pause short] Query syntax actually compiles down into these same methods. [pause short] Method syntax is the universal default because it covers operators that query syntax doesn't have, [pause short] like Take and Skip. [pause short] Both styles perform exactly the same, [pause short] so your choice is always about making the code as easy as possible for a human to read. [pause short]
+
+That's the end of this lesson on L I N Q method syntax. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

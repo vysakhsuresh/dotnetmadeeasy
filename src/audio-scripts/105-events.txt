@@ -1,0 +1,139 @@
+Events. [pause short] By the end of this lesson, you'll understand why plain delegate fields give away too much control, [pause short] how the event keyword locks them down safely, [pause short] and how to use events in your C sharp programs. [pause short]
+
+Think back to our earlier lesson on multicast delegates. [pause short] You saw that using plus equals on a delegate adds a subscriber, [pause short] and anyone holding the delegate can invoke it. [pause short]
+
+Now imagine that delegate is a public field on a class you don't own, [pause short] such as a Button class with a field called OnClick, [pause short] of type Action. [pause short]
+
+Because it's a plain public field, [pause short] anyone with a reference to the button can set OnClick to null. [pause short] That silently wipes out every handler that was subscribed. [pause short] They can also call OnClick directly, [pause short] faking a button click from completely outside the button. [pause short] Nothing stops them. [pause short]
+
+A plain delegate field gives away far more control than a simple notification needs. [pause short] The event keyword exists to close that gap. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] An event is a controlled way for a class to announce that something happened, [pause short] to whoever is interested. [pause short] It lets subscribers listen without letting them interfere with each other, [pause short] or trigger the announcement themselves. [pause short] It's built directly on top of multicast delegates, [pause short] with one crucial restriction added. [pause short]
+
+Now for a more technical definition. [pause short] When you put the event keyword before a delegate field, [pause short] it restricts what code outside the class can do. [pause short] Code outside the class may only use plus equals to subscribe, [pause short] and minus equals to unsubscribe. [pause short] It can't assign a new value with a plain equals sign, [pause short] and it can't invoke the delegate directly. [pause short] Only code inside the class keeps full access, [pause short] including the power to raise the event. [pause short]
+
+For example, inside a Button class, [pause short] writing public event Action OnClick [pause short] protects the field so that only Button itself can raise or reset it. [pause short]
+
+Let's compare a plain public delegate field with an event field. [pause short] With a plain public delegate field, [pause short] any code can set the field to null and wipe all subscribers. [pause short] Any code can invoke it from outside. [pause short] There's no encapsulation at all. [pause short] With an event-qualified field, [pause short] code outside can only use plus equals and minus equals. [pause short] Only the declaring class can assign values or invoke it. [pause short] That gives you true encapsulation, [pause short] enforced directly by the compiler. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem with a raw delegate field. [pause short] A plain public delegate field looks like a subscription point, [pause short] but it's actually a completely open door. [pause short] In a large codebase with many subscribers, [pause short] three bad things can easily happen. [pause short]
+
+First, writing object dot OnSomething equals handler [pause short] replaces and deletes every existing subscriber instead of adding a new one, [pause short] because a plain equals sign was used instead of plus equals. [pause short]
+
+Second, writing object dot OnSomething equals null [pause short] silently unsubscribes everyone at once. [pause short]
+
+And third, calling object dot OnSomething directly [pause short] lets outside code fake a notification [pause short] when nothing actually happened. [pause short]
+
+Here's how events solve that problem. [pause short] The event keyword narrows the public surface down to exactly two operations: [pause short] subscribing and unsubscribing. [pause short] Direct assignment and direct invocation from outside the class both become compile errors. [pause short] The compiler enforces this strictly. [pause short] It's not just a guideline that developers have to remember. [pause short]
+
+So here's the key idea. [pause short] The event keyword doesn't create a brand new way of communicating. [pause short] The underlying delegate and its list of subscribers work exactly as before. [pause short] What event adds is encapsulation. [pause short] The class that owns the event stays the only one allowed to decide when the announcement happens. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at what's allowed inside versus outside the class holding the event. [pause short]
+
+For subscribing with plus equals, [pause short] code inside the class is allowed, [pause short] and code outside is allowed. [pause short]
+
+For unsubscribing with minus equals, [pause short] code inside the class is allowed, [pause short] and code outside is allowed. [pause short]
+
+For replacing or resetting with a plain equals sign, [pause short] code inside the class is allowed, [pause short] but code outside gets a compile error. [pause short]
+
+For invoking the delegate directly, [pause short] code inside the class is allowed, [pause short] but code outside gets a compile error. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how you declare, subscribe to, and raise an event step by step. [pause short]
+
+Step one is declaring the event. [pause short] Inside your class, you declare an event, [pause short] such as public event Event Handler of int ThresholdReached. [pause short]
+
+Step two is subscribing from outside. [pause short] Outside code attaches a handler using plus equals, [pause short] passing a method or a lambda that runs when the event fires. [pause short]
+
+Step three is raising the event. [pause short] Only the class itself raises it, [pause short] using ThresholdReached question mark dot Invoke, passing this and the current value. [pause short] Passing this tells subscribers which object fired, [pause short] while the question mark dot avoids a Null Reference Exception if nobody has subscribed yet. [pause short]
+
+Step four is running the subscribers. [pause short] Every subscriber runs in the order it subscribed, [pause short] using the exact same list mechanics as any multicast delegate. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let me show you this in action with a Counter class. [pause short]
+
+The Counter class has an event called ThresholdReached [pause short] of type Action of int, [pause short] and a private count field. [pause short] It has an Increment method that adds one to count. [pause short] When count reaches five, [pause short] it calls ThresholdReached question mark dot Invoke, passing count. [pause short] Only Counter itself can raise this event. [pause short]
+
+In the main program, we create a Counter object. [pause short] Handler A subscribes using plus equals, [pause short] printing Handler A reached the value. [pause short] Handler B subscribes using plus equals, [pause short] printing Handler B reached the value. [pause short]
+
+Then a loop calls Increment five times. [pause short]
+
+If outside code tries to write counter dot ThresholdReached equals null, [pause short] or counter dot ThresholdReached passing five, [pause short] the compiler stops it with an error. [pause short]
+
+When the program runs, count reaches five. [pause short] Handler A prints that it reached five, [pause short] and then Handler B prints that it reached five. [pause short] Both handlers subscribe with plus equals, [pause short] and both run when Counter decides to raise the event, in subscription order. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In real dot net applications, events follow a standard signature. [pause short] For events with no extra data beyond it happened, dot net uses Event Handler. [pause short] For events that carry data, it uses the generic Event Handler of T Event Args. [pause short] Both follow a fixed shape: [pause short] a sender parameter of type object, and an event data parameter. [pause short] The sender lets a handler that listens to multiple objects know which specific object raised the event. [pause short]
+
+Consider a StockTicker class. [pause short] It has an event called PriceChanged, of type Event Handler of decimal, [pause short] and a private price field. [pause short] Its UpdatePrice method takes a new price, updates the field, [pause short] and calls PriceChanged question mark dot Invoke, passing this and the new price. [pause short] Passing this tells subscribers which ticker changed. [pause short]
+
+In the main program, we create a stock ticker, [pause short] and subscribe to PriceChanged using plus equals. [pause short] The handler takes sender and price, casts sender back to StockTicker, [pause short] and prints that the price was updated. [pause short]
+
+Calling UpdatePrice with one hundred and forty-two point five zero [pause short] prints Price updated to one hundred and forty-two dollars and fifty cents. [pause short] Calling it again with one hundred and forty-five point one zero [pause short] prints Price updated to one hundred and forty-five dollars and ten cents. [pause short]
+
+Event Handler of decimal is built like an Action taking an object and a decimal. [pause short] It's a standard shape that every dot net developer recognizes immediately. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a doorbell. [pause short] A plain delegate field is like a doorbell wired so that anyone passing by can press it, [pause short] rewire it, or rip the whole thing off the wall. [pause short]
+
+An event is the exact same doorbell with a locked cover. [pause short] Visitors can press their own subscription button to register their interest in hearing it ring. [pause short] But only the homeowner, the class that installed it, can actually press the main button to make it ring. [pause short] And nobody outside can disconnect the wiring for everyone else. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here's what happens when the C sharp compiler sees an event. [pause short]
+
+It turns a simple event declaration into three things: [pause short] a private backing delegate field, [pause short] a public add accessor, [pause short] and a public remove accessor. [pause short]
+
+When you write plus equals or minus equals in your code, [pause short] the compiler turns those into calls to the add and remove accessors. [pause short] Inside, those accessors call Delegate dot Combine and Delegate dot Remove, [pause short] usually wrapped in a lock to make concurrent subscribing and unsubscribing safe across multiple threads. [pause short]
+
+The invocation list itself works exactly as it does for any multicast delegate. [pause short] The event keyword changes what code outside the class is allowed to do. [pause short] It doesn't change how invocation works under the hood. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, people often think event is a brand new delegate type. [pause short] It isn't. [pause short] An event is just a modifier applied to an existing delegate type, [pause short] like Action, Func, or Event Handler. [pause short] Writing public event Action OnClick still uses the ordinary Action delegate. [pause short] The event keyword restricts what external code can do with that field. [pause short]
+
+Second, people wonder if an Action or Func field is basically an event. [pause short] They might look similar when declared, [pause short] but what outside code can do with them is completely different. [pause short] A plain Action field gives outsiders full read, write, and invocation rights. [pause short] An event field limits outsiders to subscribing and unsubscribing only. [pause short] Always use event when the purpose of the field is to notify listeners, [pause short] rather than giving outside code complete control. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forgetting the null-conditional operator when raising an event. [pause short] If you write ThresholdReached passing count directly, [pause short] and no one has subscribed yet, the event field is null. [pause short] That throws a Null Reference Exception and crashes the program. [pause short] Always raise events with ThresholdReached question mark dot Invoke. [pause short] That safely checks for null before trying to run subscribers. [pause short]
+
+The second mistake is trying to invoke another class's event directly. [pause short] Writing someOtherObject dot SomeEvent from outside that object's class won't compile. [pause short] If outside code needs to trigger that action, [pause short] the declaring class should provide a public method, like Increment, [pause short] that does the work and raises the event internally. [pause short] Outside code should never try to raise the event field itself. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use an event whenever outside code needs to react when something happens on your object, [pause short] and you want to guarantee that only your class decides when it happens and manages the subscriber list. [pause short]
+
+For code meant to be shared or maintained long term, [pause short] prefer Event Handler or Event Handler of T Event Args over a plain Action event. [pause short] It's the standard pattern every dot net developer expects. [pause short]
+
+However, if you only need a single callback passed directly to one method, [pause short] like a retry helper receiving an Action parameter, [pause short] you don't need an event at all. [pause short] Events are specifically for when you have multiple potential listeners [pause short] and a publisher that controls raising the notification. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+An event is a multicast delegate field with a sign that says: [pause short] outsiders may only use plus equals and minus equals. [pause short] Only the class that declared the event can assign a new value with equals, [pause short] or invoke it directly. [pause short] The underlying list of subscribers works exactly like an ordinary multicast delegate. [pause short] The restriction is entirely about access, not behavior. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A plain public delegate field gives outside code complete control, [pause short] letting it overwrite subscribers or fake notifications. [pause short]
+
+The event keyword restricts outside access to plus equals and minus equals only. [pause short] Assignment and invocation stay private to the class, enforced by the compiler. [pause short]
+
+Always raise events with the null-conditional pattern, [pause short] using question mark dot Invoke, to prevent a Null Reference Exception when there are no subscribers. [pause short]
+
+Event Handler and Event Handler of T Event Args are the standard event shapes across dot net, [pause short] taking a sender object and an event data argument. [pause short]
+
+Underneath, events use ordinary multicast delegates. [pause short] The event keyword changes accessibility, not how delegates execute. [pause short]
+
+That's the end of this lesson on events. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

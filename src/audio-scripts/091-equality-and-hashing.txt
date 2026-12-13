@@ -1,0 +1,139 @@
+Equals and hashing. [pause short] In this lesson, you'll learn about the rule that connects Equals and Get Hash Code, [pause short] why you must always update both methods together, [pause short] and how to handle equality correctly in C sharp. [pause short]
+
+In the previous lesson, we ended with a warning that a poorly written Get Hash Code method can slow down a dictionary. [pause short] But there's something worse than code that runs slowly, [pause short] and that's code that gives the wrong answer. [pause short]
+
+Imagine you create a plain class called Point, [pause short] with two fields called X and Y. [pause short] You create one point with X set to one and Y set to two, [pause short] and a second point with the exact same values. [pause short] When you call Equals to compare them, C sharp returns false. [pause short] If you store the first point inside a HashSet of Point, [pause short] and then ask if the set contains the second point, [pause short] C sharp says false again. [pause short] It treats the second point as a completely different object. [pause short]
+
+Two points holding the exact same numbers, [pause short] yet C sharp insists they aren't equal. [pause short] This isn't a bug. [pause short] It's the default behavior, [pause short] and it's actually correct for a plain class. [pause short] But if you use that class as a dictionary key or look for duplicates in a HashSet of Point, [pause short] you'll get wrong results without any warning. [pause short] Unless, of course, you know how Equals and Get Hash Code work together, [pause short] and how to override them both the right way. [pause short]
+
+In this lesson, you'll learn the full contract between Equals and Get Hash Code, [pause short] why you must always override them as a pair, [pause short] the difference between reference equality and value equality, [pause short] and how records handle all of this for you automatically. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple way to think about equality. [pause short]
+
+Equality asks whether two things are the same. [pause short] But being the same can mean two different things. [pause short] Reference equality asks if two variables point to the exact same spot in memory. [pause short] Value equality asks if two variables hold the same data, [pause short] even if they live in different memory spots. [pause short] Hashing is the mechanism from our last lesson that turns a value into a bucket number, [pause short] and that bucket number must agree with whichever kind of equality your class uses. [pause short] If it doesn't, collections like Dictionary of T Key, T Value and HashSet of T will break in subtle ways. [pause short]
+
+Now for the technical definition. [pause short] Every type in dot net inherits two methods from the base object type: [pause short] Equals, and Get Hash Code. [pause short] By default, a plain class uses reference equality, [pause short] returning true only if both references point to the exact same object in memory, [pause short] and its hash code comes from that same object identity. [pause short]
+
+The formal rule for these two methods says three things. [pause short] First, if two objects are equal according to Equals, [pause short] their Get Hash Code methods must return the exact same number, [pause short] always and with no exceptions. [pause short] Second, the reverse isn't required. [pause short] Two objects can share a hash code without being equal, [pause short] which is just a normal hash collision. [pause short] Third, Get Hash Code must return the same number for an object as long as its equality values haven't changed. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why this rule exists, let's look at the problem it solves. [pause short]
+
+Think back to how a dictionary lookup works. [pause short] First, it calls Get Hash Code to find the right bucket. [pause short] Then it calls Equals to compare your key against the items in that bucket. [pause short] Now imagine a class called BrokenPoint. [pause short] It overrides Equals to check if X and Y match, [pause short] but it forgets to override Get Hash Code, [pause short] leaving Get Hash Code to use memory locations instead. [pause short]
+
+If you create two BrokenPoint objects with X set to one and Y set to two, [pause short] Equals says they're equal. [pause short] But because Get Hash Code was left unchanged, [pause short] the two objects produce different hash codes. [pause short] If you add the first point to a HashSet of BrokenPoint, [pause short] and then check if the set contains the second point, [pause short] C sharp returns false. [pause short] The set looks in the bucket for the second point's hash code, [pause short] finds nothing there, [pause short] and never even calls Equals to check the contents. [pause short]
+
+Breaking this contract doesn't throw an error or crash your app. [pause short] It just quietly gives you wrong answers, [pause short] which is much harder to spot and fix. [pause short]
+
+Here's how the rule solves that problem. [pause short]
+
+The rule guarantees that equal objects always land in the same bucket. [pause short] Whenever you override Equals to compare fields by value, [pause short] you must also override Get Hash Code using those same fields. [pause short] That way, any two objects that Equals considers equal are guaranteed to end up in the exact same bucket, [pause short] allowing Equals to run and confirm the match. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two kinds of equality side by side. [pause short]
+
+With reference equality, which is the default for plain classes, [pause short] C sharp asks if two variables are literally the exact same object in memory. [pause short] Calling new Point twice creates two separate objects, [pause short] so they're never equal under reference equality, [pause short] even if their fields are identical. [pause short]
+
+With value equality, which records, structs, and custom overridden classes use, [pause short] C sharp asks if two variables hold the same data. [pause short] Two separate objects with identical fields are considered equal. [pause short] The key idea to remember is that Get Hash Code must always match whichever kind of equality Equals uses. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through how to override Equals and Get Hash Code step by step. [pause short]
+
+Step one is to override Equals taking an object parameter. [pause short] Inside, you check the type using the is pattern, [pause short] writing obj is Point other. [pause short] This safely returns false if obj is null or not a Point. [pause short] Then you compare every field that determines equality, [pause short] checking if X equals equals other dot X and Y equals equals other dot Y. [pause short]
+
+Step two is to override Get Hash Code using the exact same fields. [pause short] You write Hash Code dot Combine, [pause short] passing in X and Y. [pause short] Hash Code dot Combine is a built-in dot net helper that mixes multiple values into a well-distributed hash code. [pause short] It's much better than writing your own math. [pause short] Notice that X and Y feed both Equals and Get Hash Code. [pause short] If you add a field to one method but not the other, [pause short] you break the contract again. [pause short]
+
+Step three is optional: [pause short] overload the equals equals and not equals operators to match. [pause short] The equals equals operator calls a dot Equals of b, [pause short] and the not equals operator calls the opposite. [pause short] Without this step, using equals equals on two Point objects would still use reference equality, [pause short] creating a confusing mismatch. [pause short]
+
+Step four is the easy alternative: [pause short] let the compiler do all of this for you. [pause short] As you learned when we introduced records in Foundations, [pause short] writing public record Point with int X and int Y creates Equals, Get Hash Code, and the operators automatically, [pause short] keeping every detail in sync without extra code. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's see a complete Point class written by hand. [pause short]
+
+The class defines properties X and Y. [pause short] Its Equals method checks if the incoming object is a Point and compares both X and Y. [pause short] Its Get Hash Code method returns Hash Code dot Combine of X and Y. [pause short]
+
+Now we create object a with coordinates one and two. [pause short] We create object b with coordinates one and two, [pause short] which is a new object holding the same data. [pause short] And we create object c set directly to a, [pause short] pointing to the exact same memory location. [pause short]
+
+Calling a dot Equals of b returns true, [pause short] because value equality is now active. [pause short] Calling Reference Equals of a and b returns false, [pause short] confirming they are indeed two separate objects. [pause short] Calling Reference Equals of a and c returns true. [pause short] Finally, if we add a to a HashSet of Point, [pause short] checking set dot Contains of b returns true. [pause short] The set now correctly finds b as a duplicate. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Removing duplicate customer records is a common real-world task that relies on correct equality. [pause short]
+
+Imagine a Customer Record class with Email and Name properties. [pause short] In the constructor, we convert the email to lower case so casing differences don't get in the way. [pause short] Our business rule says two records represent the same customer if their email addresses match. [pause short]
+
+So inside Equals, we write obj is Customer Record other, [pause short] and compare Email equals equals other dot Email. [pause short] In Get Hash Code, we return Email dot Get Hash Code. [pause short]
+
+Now we import a list of customers. [pause short] The first item has the email Ana at Example dot com and the name Ana Lopez. [pause short] The second item has the same email in lower case and the name A dot Lopez. [pause short] The third item belongs to Ben Cole. [pause short]
+
+We pass this list into a new HashSet of Customer Record called unique Customers. [pause short] Printing unique Customers dot Count gives two. [pause short] The two Ana records are combined into one entry, [pause short] because both Equals and Get Hash Code look only at the email address. [pause short]
+
+Notice that equality here doesn't compare every field. [pause short] It compares only the email address, because that's what defines a unique customer for this rule. [pause short] You decide what makes your objects equal, [pause short] and both methods must consistently use that same logic. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of Get Hash Code as the drawer label on a filing cabinet, [pause short] and Equals as opening the folder to read its contents. [pause short]
+
+If two folders contain identical papers, [pause short] but someone puts a completely wrong label on one drawer, [pause short] a clerk looking for the matching folder will check the wrong drawer and report that it isn't there. [pause short] The mismatch between the label and the folder contents makes the file unfindable. [pause short]
+
+That's what happens when Get Hash Code doesn't match Equals. [pause short] Your app doesn't crash, [pause short] it just searches the wrong bucket and claims the item doesn't exist. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what records generate under the hood and why they stay consistent. [pause short]
+
+First, the compiler generates both Equals and Get Hash Code from the exact same list of properties. [pause short] When you write public record Point taking int X and int Y, [pause short] the compiler generates an Equals method comparing X and Y, [pause short] and a Get Hash Code method calling Hash Code dot Combine of X and Y. [pause short] Because both methods come from the same parameter list, [pause short] they can never get out of sync. [pause short]
+
+Second, plain structs also default to value equality, [pause short] but they do it slowly using reflection. [pause short] Reflection inspects fields at runtime, which takes extra time. [pause short] Writing a record struct instead gives you fast, direct field comparisons without relying on reflection. [pause short]
+
+Third, Hash Code dot Combine mixes bits to spread values evenly. [pause short] Adding hash codes together with a plus sign causes collisions, [pause short] because different field combinations produce the same total. [pause short] Hash Code dot Combine uses a proper mixing algorithm that distributes hash codes far more effectively across buckets. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clarify three common areas of confusion. [pause short]
+
+First, equal hash codes do not mean equal objects. [pause short] The rule only works in one direction: [pause short] equal objects must produce equal hash codes. [pause short] But two different objects can happen to share the same hash code, [pause short] which is just a collision. [pause short] Never assume two objects are equal just because their hash codes match. [pause short] Always let Equals make the final decision. [pause short]
+
+Second, understand the difference between Reference Equals, dot Equals, and equals equals. [pause short] Reference Equals is a static method that can never be overridden, [pause short] and it always asks if two variables point to the exact same object. [pause short] Dot Equals asks whatever your class override specifies. [pause short] The equals equals operator uses your overloaded operator if you wrote one, [pause short] or falls back to reference equality if you didn't. [pause short] For an un-overridden class, all three give the same answer. [pause short]
+
+Third, reference equality is the correct choice for entities. [pause short] If a class represents a live service, a database connection, or a domain object with a unique identity, [pause short] reference equality is what you want. [pause short] Overriding Equals for value equality is a deliberate design choice for data types, [pause short] not something every class needs. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is overriding Equals without overriding Get Hash Code. [pause short] Equals says two objects match, [pause short] but they hash into different buckets, [pause short] so sets and dictionaries can't find them. [pause short] Most code editors flag this with a warning, so never ignore it. [pause short] Always override both methods using the exact same fields. [pause short]
+
+The second mistake is using mutable fields in Get Hash Code. [pause short] If you store an object in a dictionary, [pause short] and then change a field that Get Hash Code relies on, [pause short] its hash code changes. [pause short] The dictionary will now look in the wrong bucket when you try to retrieve it. [pause short] Always use read-only fields or init-only properties for equality data. [pause short]
+
+The third mistake is forgetting to handle null and wrong types inside Equals. [pause short] Casting the incoming object directly can throw an exception if the type is wrong or if it's null. [pause short] Using the pattern obj is Point safely handles both cases, returning false instead of throwing an error. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should override Equals and Get Hash Code, or use a record, [pause short] when your type represents pure data that you compare by content, [pause short] such as a coordinate, a money amount, or a data transfer object. [pause short] It's also ideal when deduplicating items from external sources. [pause short]
+
+You should keep the default reference equality [pause short] when your class represents an identity, such as a service or connection, [pause short] or when you don't need to compare instances. [pause short]
+
+As a rule of thumb, if your class is fundamentally a collection of data, use a record. [pause short] It handles all of these contract details for you automatically. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The contract means equal objects MUST have equal hash codes, with no exceptions. [pause short] Reference equality asks if you're the same object in memory. [pause short] Value equality asks if you hold the same data. [pause short] Always update Equals and Get Hash Code together using the exact same fields, [pause short] and let records do the work whenever possible. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The Equals and Get Hash Code rule states that objects considered equal by Equals must produce the same hash code. [pause short] Violating this rule quietly breaks hash-based collections. [pause short]
+
+Plain classes use reference equality by default, [pause short] while value equality requires overriding both methods together or using a record. [pause short]
+
+Always use the exact same fields in both methods, [pause short] and combine them using Hash Code dot Combine. [pause short]
+
+Records build this contract for you automatically, keeping both methods in sync. [pause short]
+
+Finally, use reference equality for types defined by identity, [pause short] and value equality for types defined by their data. [pause short]
+
+That's the end of this lesson on equality and hashing. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

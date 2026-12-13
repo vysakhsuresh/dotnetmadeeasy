@@ -1,0 +1,131 @@
+Higher-order functions. [pause short] In this lesson, you'll learn what a higher-order function is, [pause short] why it's the pattern behind everything in this module, [pause short] and how to use it to write flexible, reusable code. [pause short]
+
+Look back across everything you've built recently. [pause short] A retry helper that takes an Action parameter. [pause short] An order validator that takes a rule using Func of Order comma bool. [pause short] A list search method taking a Predicate of T. [pause short] And a counter function that hands back a Func of int. [pause short] Every one of these does the exact same kind of thing. [pause short] It treats a function as a piece of data, [pause short] accepting it, passing it along, or returning it. [pause short]
+
+That general pattern has a name: a higher-order function. [pause short] It isn't a brand new feature in C sharp, [pause short] because you've been writing and using them for a while now. [pause short] This lesson names the pattern explicitly [pause short] and shows you how to combine everything you know to build genuinely flexible code. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A higher-order function is any function that does at least one of two things. [pause short] It either takes another function as a parameter, [pause short] or returns a function as its result. [pause short] A function that only ever accepts and returns plain data, like numbers, strings, or objects, is called a first-order function. [pause short] The moment a function itself becomes an input or an output, you've stepped up a level. [pause short]
+
+Now for the technical definition. [pause short] This concept rests on treating functions as first-class values. [pause short] That means values that can be stored in variables, passed as arguments, and returned from other functions, [pause short] exactly like an integer or a string can. [pause short] C sharp achieves this entirely through delegate machinery. [pause short] Action, Func, Predicate, lambdas, and local functions converted to delegates are all just ways of turning a function into a value you can move around your program. [pause short]
+
+When a higher-order function takes a function in, think of examples like the retry helper taking an Action operation, [pause short] an order validator taking a Func rule, [pause short] or a list finding items with a Predicate of T matcher. [pause short]
+
+When it returns a function out, think of a counter creator returning a Func of int, [pause short] a multiplier creator returning a Func of int comma int, [pause short] or a factory that builds a recipe instead of a final value. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why this pattern exists, look at the problem of hardcoded instructions. [pause short]
+
+Imagine writing a separate retry method for every operation your app performs. [pause short] One for saving to a database, one for calling an A P I, and one for writing a file. [pause short] Each would have near-identical retry loop code, [pause short] differing only in the single line that actually does the work. [pause short] Every new operation means copy-pasting and re-testing the exact same orchestration logic. [pause short]
+
+The solution is to separate what varies from what stays fixed. [pause short] A higher-order function lets you write the orchestration logic once. [pause short] Things like retry looping, validation iteration, sorting, or filtering are written a single time. [pause short] Then you accept the varying part, which is the specific operation, rule, or comparison, as a parameter. [pause short] This is inversion of control applied at the function level. [pause short] Instead of a method calling out to hardcoded logic, the caller hands in the logic the method should run. [pause short]
+
+Here's the key insight to hold on to. [pause short] Every reusable, general-purpose utility you've written this module became reusable specifically because it stopped hardcoding what to do [pause short] and started accepting it as a function parameter or returning it as a function result. [pause short] That's the entire value proposition of higher-order functions in one sentence. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's look at how a whole module's worth of examples fits under this one pattern. [pause short]
+
+First, you write the fixed orchestration logic once. [pause short] Examples include running with retry, validating an order, finding a list item, or sorting values. [pause short]
+
+Second, the caller supplies the varying behavior every single time. [pause short] That might be an Action operation, a Func rule, a Predicate matcher, or a Comparison comparer. [pause short]
+
+Third, you end up with one orchestrator supporting endless behaviors. [pause short] When a new behavior is needed, you write a new lambda, [pause short] and the orchestrating method never changes. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how to build a higher-order function step by step. [pause short]
+
+Step one is to identify the varying part. [pause short] Look at logic you've written more than once and ask what's actually different each time. [pause short] That varying piece is your candidate to extract as a function parameter. [pause short]
+
+Step two is to express it as Action, Func, or a custom delegate. [pause short] Choose the shape that matches. [pause short] If there's no return value, use Action. [pause short] If it computes a result, use Func. [pause short] For a yes or no check, use Func of T comma bool. [pause short]
+
+Step three is for the caller to supply a lambda, method group, or local function. [pause short] Any of these forms work, [pause short] and the higher-order function doesn't care which one you use. [pause short]
+
+Step four is for the orchestrator to invoke it at the right moment. [pause short] It can run the function once, many times in a loop, conditionally, or even return a new function that wraps it. [pause short]
+
+[pause long] Simple example. [pause short]
+
+On the page, there's a short program demonstrating two higher-order functions. [pause short]
+
+The first function is called Apply Twice. [pause short] It takes a function f, which is a Func of int comma int, and an integer x. [pause short] It returns f of f of x. [pause short] Apply Twice doesn't know or care what f actually does. [pause short] It just knows it's a Func of int comma int and calls it twice. [pause short]
+
+The second function is Create Multiplier. [pause short] It takes an integer factor and doesn't compute a value at all. [pause short] Instead, it builds and hands back a new function, a Func of int comma int, that multiplies its input x by factor. [pause short] This is a direct application of closures, closing over factor and keeping it alive. [pause short]
+
+In the Main method, calling Apply Twice with a lambda that adds three to x, starting with ten, gives sixteen. [pause short] Ten plus three is thirteen, and thirteen plus three is sixteen. [pause short]
+
+Next, Create Multiplier creates a triple function with a factor of three. [pause short] Calling triple with seven returns twenty-one. [pause short]
+
+Finally, passing triple into Apply Twice with an initial value of two applies triple twice. [pause short] Triple of two is six, and triple of six is eighteen. [pause short] Notice how the last line feeds one higher-order function's output into another. [pause short] Triple, itself created by a higher-order function, is passed into Apply Twice, another higher-order function. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+Now let's look at a text-processing pipeline. [pause short]
+
+The pipeline class holds a private list of steps, where each step is a Func of string comma string. [pause short] An Add Step method appends a new transformation step to the list [pause short] and returns the pipeline itself to enable fluent chaining. [pause short]
+
+The Run method takes an input string and loops through each step in order, [pause short] feeding each step's output into the next step's input. [pause short]
+
+In the program, we construct a pipeline with three steps. [pause short] The first step calls Trim on the string. [pause short] The second step calls To Lower Invariant to make it lowercase. [pause short] The third step replaces double spaces with a single space. [pause short]
+
+Running this pipeline on a string with padding and uppercase letters cleans it up into lowercase hello world surrounded by single quotes. [pause short]
+
+The text pipeline class knows absolutely nothing about trimming, casing, or whitespace. [pause short] It only knows how to run a list of Func of string comma string values in order. [pause short] Adding a step later that strips punctuation or normalizes line endings requires zero changes to the pipeline class itself. [pause short] This exact shape, one orchestrator with many interchangeable functions, is precisely the mental model link is built on. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of an assembly line with swappable stations. [pause short]
+
+Picture a factory assembly line. [pause short] The conveyor belt is the higher-order function. [pause short] It never changes, because it always moves the product from station to station. [pause short]
+
+Each station along the belt is a passed-in function. [pause short] You can swap any station for a different specialized task without redesigning the belt itself. [pause short] Want to add a new inspection step? [pause short] Bolt on a new station. [pause short] The belt doesn't need to know what any individual station does, [pause short] it just knows how to move the product from one to the next in order. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+It's helpful to remember there's no new runtime mechanism here. [pause short] Higher-order function is a name for a pattern, not a distinct C sharp feature. [pause short]
+
+Under the hood, every example compiles down to standard Func and Action delegate instances. [pause short] They wrap either a compiler-generated lambda method or a named method, [pause short] invoked through the standard Invoke mechanism. [pause short]
+
+When a function returns another function that closes over local state, like Create Multiplier capturing factor, [pause short] the compiler generates a display class to keep that state alive for as long as the returned delegate is reachable. [pause short]
+
+Recognizing higher-order functions is entirely a design-level skill. [pause short] It tells you nothing new about how the code executes, [pause short] but a great deal about how to structure clean, reusable code. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, higher-order doesn't mean more important or more advanced. [pause short] The term describes a precise, technical property, operating on functions, not a vague sense of sophistication. [pause short] A single-line utility like Apply Twice is just as much a higher-order function as an elaborate pipeline system. [pause short]
+
+Second, higher-order functions aren't the whole of functional programming. [pause short] They're one building block of functional programming, not the entire paradigm. [pause short] C sharp remains a fundamentally object-oriented language that happens to support functional-style features well. [pause short] You're not switching paradigms by using Func parameters, [pause short] just using one more tool from your C sharp toolbox. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is over-abstracting logic that's never actually going to vary. [pause short] Turning every method parameter into a Func just in case adds a layer of indirection that makes code harder to read without adding real flexibility. [pause short] Reach for a higher-order function when you can point to at least two genuinely different behaviors that need the same orchestration logic. [pause short]
+
+The second mistake is forgetting that a returned closure keeps its captured state alive. [pause short] Calling a factory function like Create Multiplier repeatedly inside a hot loop allocates a new closure on every call. [pause short] Create the function once outside the loop [pause short] and reuse the resulting delegate value across iterations whenever the captured state doesn't need to change per iteration. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Use higher-order functions when building reusable utilities where the orchestration stays fixed but the operation varies. [pause short] Good examples include retry helpers, pipelines, validators, and custom sorting or filtering. [pause short] They're also great for implementing patterns that would otherwise need a strategy-style class hierarchy. [pause short]
+
+Skip them when there's only ever going to be one implementation. [pause short] A plain method call is clearer and has one less layer of indirection to trace through. [pause short]
+
+In the next module, you'll meet link, [pause short] which is one giant, polished library of higher-order functions. [pause short] Methods like Where take a Func of T comma bool, [pause short] Select takes a Func of T comma T Result, [pause short] and chaining them together creates the pipeline pattern across your entire data layer. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Think of functions as values. [pause short] Pass behavior in, and get behavior out, [pause short] exactly like passing any other data. [pause short] Combine a fixed orchestration with a passed-in function [pause short] to create one reusable tool instead of many near-duplicate ones. [pause short]
+
+[pause long] Key takeaway. [pause short]
+
+A higher-order function takes a function as a parameter, returns one as a result, or both. [pause short]
+
+It exists to separate fixed orchestration logic from varying behavior, avoiding duplicated code. [pause short]
+
+Nothing new runs under the hood. [pause short] It's built on ordinary delegates, lambdas, and closures used deliberately as a design pattern. [pause short]
+
+And this functions-as-values mental model is the exact foundation link is built on. [pause short]
+
+That's the end of this lesson on higher-order functions. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

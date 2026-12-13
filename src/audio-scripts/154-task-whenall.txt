@@ -1,0 +1,99 @@
+Task dot When All. [pause short] By the end of this lesson, you'll know how to start several independent tasks at once, [pause short] wait for them all to finish together, [pause short] and collect their results without wasting time. [pause short]
+
+Imagine you have three different jobs to do, and each one takes one second. [pause short] If you do them one after another, it'll take three seconds. [pause short] But if you can do them all at the same time, it'll only take about one second. [pause short] Task dot When All is how you get that "together" effect. [pause short]
+
+In earlier lessons, you saw that awaiting one operation frees up the thread, which is great. [pause short] But there's an even bigger win. [pause short] If you need to fetch a customer's profile, their recent orders, and their loyalty points, [pause short] those are three independent calls to three different services. [pause short] Why wait for the first one to finish before you even start the second? [pause short]
+
+If you await them one by one, you're paying the time cost for each one. [pause short] In this lesson, we'll see how Task dot When All lets you kick off all those operations at once, [pause short] wait for the whole group to finish, [pause short] and handle things correctly even if some of them fail. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Task dot When All takes a collection of tasks that are already running and gives you back one single new task. [pause short] This new task only completes once every single one of the others has finished. [pause short] Instead of saying, wait for A, then wait for B, then wait for C, [pause short] you start all three, [pause short] and then you wait for one combined thing: wait until A, B, and C are all done, [pause short] however long the slowest one takes. [pause short]
+
+Now for the technical side. [pause short] Task dot When All is a static method on the Task class. [pause short] You'll mostly use two versions of it. [pause short] One version is for when you don't need to collect any results, [pause short] you just want to know when everything is finished. [pause short] The other version is a generic one, which you'll use most often. [pause short] You give it a collection of Task of T Result, [pause short] and it gives you back a task that completes with a T Result array. [pause short] This array contains every result in the same order you passed the tasks in, [pause short] regardless of which one actually finished first. [pause short]
+
+Here's a very important detail that often trips up beginners. [pause short] Task dot When All does not start your operations. [pause short] It just watches tasks that are already running. [pause short] The starting happens the moment you call your async method, [pause short] like Get Orders Async, [pause short] without putting await in front of it. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that sequential awaiting wastes time on independent work. [pause short] Imagine you're fetching data for a customer dashboard. [pause short] You await the profile, then you await the orders, then you await the loyalty status. [pause short] Each one takes about one second. [pause short] Even though you're freeing the thread, [pause short] you're still waiting three seconds total because each call doesn't even start until the previous one is completely finished. [pause short]
+
+What you really need is a way to start all three immediately, [pause short] let them run at the same time, [pause short] and only pause once every single one is done. [pause short] That way, the total time is just the duration of the slowest call, [pause short] not the sum of all three. [pause short]
+
+That's where Task dot When All comes in. [pause short] You restructure your code to start every call before you await any of them. [pause short] You create a profile task, an orders task, and a loyalty task by calling the methods without await. [pause short] Then, you await Task dot When All and pass in those three tasks. [pause short] Once that's done, you can safely read the results from each task. [pause short] Now, the total time is roughly one second. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two ways of doing this. [pause short] Before, with sequential awaiting, you await A, then B, then C. [pause short] The total time is three seconds, and B doesn't even start until A is done. [pause short] That's wasteful when the calls don't depend on each other. [pause short]
+
+After, with Task dot When All, you start A, B, and C all at once. [pause short] Then you await Task dot When All. [pause short] The total time is just the slowest one, about one second. [pause short] And just like before, the thread is never blocked while waiting. [pause short]
+
+If you look at a timeline, the sequential version looks like three blocks of time lined up one after another. [pause short] The concurrent version looks like three blocks starting at the same time and overlapping. [pause short] They all finish around the one second mark. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's go through this step by step. [pause short]
+
+Step one. [pause short] Call each async method without await. [pause short] For example, you might create task A and task B by calling Fetch Async. [pause short] This starts the execution immediately. [pause short] The task you get back represents work that's already in progress. [pause short]
+
+Step two. [pause short] Collect those tasks into a collection, like an array. [pause short]
+
+Step three. [pause short] Await Task dot When All. [pause short] The current method suspends here and the thread is freed. [pause short] It resumes once every task in the collection has finished, [pause short] whether they succeeded, failed, or were canceled. [pause short]
+
+Step four. [pause short] Read the results. [pause short] If you used the generic version, you get the results array back directly from the await. [pause short] Otherwise, you can read the dot Result property of each individual task. [pause short] Since they're already finished, reading the result won't block the thread. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a method called Get Content Lengths Async that takes an array of URLs. [pause short] Inside, it uses a Select call to start Get Length Async for every URL. [pause short] This starts all the requests immediately. [pause short] Then, it awaits Task dot When All. [pause short] This suspends the method until every request is done. [pause short] Finally, it returns an array of integers. [pause short] This array keeps the same order as the input URLs, [pause short] even if some requests finished faster than others. [pause short]
+
+[pause long] A real world example. [pause short]
+
+Imagine an e-commerce product page. [pause short] You need pricing, inventory, and reviews from three different services. [pause short] You create three tasks: price task, stock task, and reviews task. [pause short] Then you await Task dot When All. [pause short] The page only waits as long as the slowest service. [pause short] You also pass the same cancellation token to all three calls, [pause short] so if the user leaves the page, all three concurrent calls are canceled at once. [pause short]
+
+Now, let's talk about what happens when things go wrong. [pause short] Task dot When All captures all exceptions, not just the first one. [pause short] If both the pricing and reviews tasks fail, Task dot When All still waits for everything to finish. [pause short] It records every failure internally. [pause short]
+
+However, there's a catch. [pause short] When you await the Task dot When All task directly, only one of those exceptions is thrown into your catch block. [pause short] Usually, it's just the first one. [pause short] To see every failure, you need to look at the combined task's dot Exception property. [pause short] You can loop through the dot Inner Exceptions to log every single error. [pause short] If you only log the first exception, you might miss other failures that happened at the same time. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of it like mailing three letters. [pause short] You need replies from three people. [pause short] You could mail the first letter, wait at the mailbox until the reply arrives, then mail the second, and so on. [pause short] That's sequential awaiting. [pause short] It's needlessly slow. [pause short]
+
+Instead, you could mail all three letters on the same afternoon. [pause short] Then you just wait until every reply has arrived. [pause short] You're still waiting, but the total wait is only as long as the slowest reply, [pause short] not the sum of all three. [pause short] Task dot When All is like mailing all those letters up front. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Task dot When All doesn't spin up new threads and it doesn't actually do any work itself. [pause short] It creates a combinator task that watches the tasks you gave it. [pause short] As each one finishes, it checks if everyone is done. [pause short] Once the last one finishes, the combined task completes and your code resumes. [pause short]
+
+This is why you don't need to manage threads manually. [pause short] The individual operations, like an HTTP call, are already using the operating system's async I O. [pause short] Task dot When All just lets several of those non blocking waits happen during the same window of time. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, a very common mistake. [pause short] Some people think that awaiting inside a for each loop runs things concurrently. [pause short] It doesn't. [pause short] If you loop through URLs and await Get String Async inside the loop, [pause short] it's completely sequential. [pause short] The loop doesn't even start the next request until the current one is finished. [pause short] Async and await alone don't create concurrency, [pause short] you have to start multiple operations before you await them. [pause short]
+
+Second, remember that concurrent doesn't always mean using multiple CPU cores. [pause short] For I O bound work, like network calls, the speedup comes from the fact that no thread is dedicated to waiting. [pause short] Many requests can be in flight at once without needing a huge number of threads. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one is awaiting each call before starting the next one. [pause short] If you await A, then await B, then await C, you've defeated the whole purpose. [pause short] The correct way is to start all three, then await them together with Task dot When All. [pause short]
+
+Mistake two is assuming the await reveals every failure. [pause short] Don't trust that the single exception caught from await is the only thing that went wrong. [pause short] Inspect the Inner Exceptions if you need to know about every failure. [pause short]
+
+Mistake three is using Task dot When All for operations that depend on each other. [pause short] If you start a database write and a read at the same time, the read might happen before the write finishes. [pause short] That's a race condition. [pause short] Only use Task dot When All for genuinely independent operations. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use it when you have independent operations and you need all the results. [pause short] For example, fetching from several unrelated services to build one response. [pause short] It's also great for fan out over a collection, like uploading a batch of files. [pause short]
+
+But don't use it for dependent operations. [pause short] If B needs a result from A, sequential await is the right choice. [pause short] Also, be careful with unbounded fan out. [pause short] Firing thousands of concurrent calls at once can overwhelm a server, [pause short] so consider processing them in smaller batches. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Just remember: start everything first. [pause short] Then, wait for the slowest one, together. [pause short] Start every task before awaiting any of them to create concurrency. [pause short] The generic version returns results in the order you passed them in. [pause short] And remember to check every task explicitly if you need to see all the exceptions. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Task dot When All waits for a collection of already running tasks to complete, [pause short] instead of awaiting them one by one. [pause short] Concurrency comes from starting every operation before you await any of them. [pause short] This drops your total time from the sum of every operation down to roughly the duration of the slowest one. [pause short]
+
+The generic version returns a T Result array in the same order as the input tasks. [pause short] Finally, while all exceptions are captured, a plain await only rethrows one. [pause short] Check every task explicitly to see every failure. [pause short]
+
+That's the end of this lesson on Task dot When All. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

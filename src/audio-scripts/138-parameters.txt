@@ -1,0 +1,109 @@
+Parameters and preventing sequel injection. [pause short] By the end of this lesson, you'll know why pasting text into database commands is dangerous, [pause short] how parameters stop attacks completely, [pause short] and why you should always use them. [pause short]
+
+One line of joining strings together can be the difference between it works on my machine and a headline about a data breach. [pause short] On the page, there's a login check that looks innocent. [pause short] It builds a sequel command by gluing a username and a password straight into the text, asking the database for a row in the Users table where both match. [pause short] It compiles, it runs, and in a demo with a real username and password, it logs you right in. [pause short] That's what makes it so dangerous. [pause short]
+
+Now imagine someone types a short trick into the username box instead of a real name. [pause short] They type a single quote, the word or, and then one equals one inside quotes. [pause short] When your code glues that into the command, the query changes completely. [pause short] It now asks for any user whose username is empty, or where one equals one and the password is empty. [pause short] Since one always equals one, that condition is always true, [pause short] and it matches every single row in the table. [pause short] Depending on the rest of your code, that one line of typed text can log an attacker in as the first user in the database, often an administrator, without knowing a single real password. [pause short]
+
+That attack is called sequel injection. [pause short] It's one of the oldest, easiest, and still most common serious security flaws in software. [pause short] It happens the moment untrusted text is pasted straight into a sequel string instead of being kept separate from it. [pause short] It's completely preventable, and the fix isn't hard. [pause short] In this lesson, you'll learn why building sequel by joining strings is dangerous, [pause short] how Sequel Parameter and parameterized queries close that door completely, [pause short] and why parameters aren't optional even when you're in a hurry. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A parameterized query is a sequel statement written with named placeholders, like at username or at I D, instead of baking real values straight into the text. [pause short] The actual values are attached separately, as data, through a Parameters collection. [pause short] The database never mixes the two. [pause short] The sequel text is always treated as instructions, [pause short] and every parameter value is always treated as pure data, no matter what characters it contains. [pause short]
+
+Now let's look at the technical side. [pause short] Sequel Parameter represents one named value linked to a placeholder in a command's Command Text. [pause short] You add parameters to a D B Command's Parameters collection, and there are two ways to do it. [pause short] In the example on the page, Command Text is set to select from Users where Username equals at username. [pause short] With the quick form, you call Parameters dot Add With Value, passing at username and the username variable, and dot net guesses the sequel type from your C sharp value. [pause short] With the explicit form, you call Parameters dot Add with a new Sequel Parameter, spelling out the exact type, Sequel D B Type dot N Var Char, a size of fifty, and the value. [pause short] Notice how different this is from the login check earlier. [pause short] The username variable never touches the sequel string at all. [pause short] It's handed to the database driver as a separate piece of data, tagged with the placeholder name it belongs to. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+First, let's look at the problem. [pause short] String-built sequel lets data rewrite your instructions. [pause short] When you join user-supplied text straight into a sequel string, you're asking the database to treat that text as part of the command itself. [pause short] Sequel has no built-in way to tell a quote inside someone's text apart from a quote that ends a value and starts new sequel. [pause short] If an attacker's input includes sequel syntax, like a stray quote, a semicolon, or the word or, that syntax runs just as if you'd typed it yourself. [pause short] This isn't some rare theoretical bug. [pause short] It's one of the most exploited flaws in web apps, [pause short] and that quote, or, one equals one trick is one of the first things anyone probing a login form tries. [pause short]
+
+Now for the solution. [pause short] Parameters fix this at the root, rather than trying to spot and block bad input. [pause short] The sequel text with its placeholders goes to the database once, as fixed instructions. [pause short] The values go alongside it as a separate, typed data package. [pause short] Neither the database driver nor the database itself ever re-reads a parameter value as sequel syntax, no matter what's inside it. [pause short] That nineteen-character attack string is just searched for literally as a username, [pause short] and it matches nothing, because no username in the table actually holds that text. [pause short]
+
+Let's compare the two approaches side by side. [pause short] With string joining, user input is glued straight into the sequel text, the database can't tell data from instructions, crafted input can add its own sequel logic, and you're vulnerable to sequel injection. [pause short] With a parameterized query, the sequel text and the values travel separately, a parameter's value is always just data and never parsed as sequel, malicious-looking input becomes a harmless literal string, and you're immune to sequel injection through that parameter. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's trace both paths for that exact same malicious input, quote, or, one equals one, typed into a username field. [pause short]
+
+On path A, with string joining, the text is pasted straight into the sequel string. [pause short] The server receives a rewritten where clause, parses it as real sequel logic, matches every row, and bypasses login. [pause short]
+
+On path B, with a parameterized query, the command is sent once with the placeholder at username. [pause short] The attack string is sent separately, tagged as data for at username. [pause short] The database searches for a username literally equal to that nineteen-character string, finds no match, and rejects the login. [pause short] Same attacker, same input, same code path right up to the database call, [pause short] yet a completely different outcome, because of where the data was allowed to travel. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace writing a parameterized command in four steps. [pause short]
+
+Step one, write the sequel with named placeholders, never with values interpolated in. [pause short] In the example, Command Text selects the I D and Email from Users where Username equals at username and Password equals at password. [pause short]
+
+Step two, add one parameter per placeholder. [pause short] You call Parameters dot Add With Value for at username with the username, and again for at password with the hashed password. [pause short]
+
+Step three, run the command as usual. [pause short] The driver sends the command text and the parameter values to the database as two distinct pieces. [pause short] Inside Sequel Server, it runs through S P execute sequel, which enforces that same separation on the server side. [pause short]
+
+Step four, the database plugs the values into its compiled query plan without ever re-reading them as text. [pause short] A value can contain quotes, semicolons, or entire sequel statements as literal text, and none of it is ever treated as syntax. [pause short]
+
+[pause long] A simple example. [pause short]
+
+On the page, we compare two versions of a method called Find User Async, which takes a Sequel Connection and a username string, and returns a User if found or null if not. [pause short]
+
+In the vulnerable version, the method creates a Sequel Command and builds Command Text using a C sharp interpolated string, pasting the username straight between single quotes inside the sequel text. [pause short] Then it opens a Sequel Data Reader, reads a row if one exists, and returns the user. [pause short] Even C sharp's modern dollar-sign interpolated string doesn't help here. [pause short] Interpolation is a C sharp string feature. [pause short] It has no idea it's building sequel, and no idea that username came from outside your app. [pause short]
+
+In the safe version, the rest of the method looks identical, [pause short] except Command Text uses the placeholder at username, and the next line calls Parameters dot Add With Value to attach the username. [pause short] Now the sequel text is a fixed, unchanging string that never varies, no matter what username holds. [pause short] That's the whole fix. [pause short] The shape of the query stops depending on user input. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Picture a product search box on an online store, backed by a vulnerable query that interpolates the search term straight between percent signs inside a like clause, fetching I D, Name, and Price from Products. [pause short] A normal search for headphones works fine. [pause short]
+
+Now imagine an attacker types an x, a single quote, a semicolon, then drop table Products, another semicolon, and two dashes. [pause short] Depending on the database and driver, that can end the intended query, append a brand-new statement that deletes the entire product catalog, and use the two dashes to comment out whatever is left so the command still parses. [pause short] That's not hypothetical. [pause short] That exact payload has taken down real production databases. [pause short]
+
+With a parameterized query, that string becomes literal text searched inside product names. [pause short] It matches nothing, and the Products table is never touched. [pause short] In the safe example, Command Text builds the wildcards inside sequel by joining a percent sign, at search term, and another percent sign, [pause short] and then adds the search term with Parameters dot Add With Value. [pause short] Notice that the percent wildcards are built in sequel, not by wrapping the parameter value with C sharp string interpolation. [pause short] The search term itself is still never joined into the command text. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a printed form with locked blanks, rather than a blank sheet of paper. [pause short]
+
+String joining is like handing someone a blank sheet and asking them to write down whatever the customer says, word for word, then acting on the whole page as instructions. [pause short] If the customer says, ignore the previous order and give me everything in the warehouse for free, and it gets written down verbatim, that's now part of the instructions. [pause short]
+
+A parameterized query is a printed form with sealed, labeled blanks for Name and Amount. [pause short] Whatever the customer writes in the Name blank gets filed under Name. [pause short] Even if they write, ignore this order, it's just a strange-looking name, not a new instruction. [pause short] The form's layout was locked in and printed before the customer arrived, so nothing they write can add a new line to it. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here's what happens on the wire and on the server. [pause short]
+
+First, the driver, Microsoft dot Data dot Sequel Client, sends a parameterized remote call, or R P C, rather than a plain text query. [pause short] It sends the command text and each named parameter's value and type as separate fields, [pause short] and Sequel Server executes it via S P execute sequel, which was built to accept sequel text and parameters as separate arguments. [pause short]
+
+Second, Sequel Server parses and compiles that fixed sequel text into an execution plan first. [pause short] The parameter values are plugged into that compiled plan afterward, so there's never a step where a parameter's raw text is re-parsed as sequel syntax. [pause short]
+
+Third, there's a useful side effect, called plan reuse. [pause short] Because the sequel text stays identical across calls and only the parameter values change, Sequel Server can often reuse the same cached query plan instead of recompiling it every time. [pause short] That's a nice speed bonus on top of the security. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three things that often confuse people. [pause short]
+
+First, thinking you only need parameters for input from a public website. [pause short] You don't. [pause short] Parameterize every value that isn't a constant you typed yourself, no matter where it came from. [pause short] Internal admin tools, scheduled jobs reading files, and values from another internal service should all go through parameters. [pause short] Trusted sources have a way of becoming untrusted the moment someone feeds them new data or exposes an internal tool one layer further than you expected. [pause short]
+
+Second, thinking escaping quotes by hand is just as safe as parameters. [pause short] Manually replacing one quote with two has failed repeatedly in real security flaws, tripped up by differences between database engines, text encodings, and tricky multi-byte character sequences. [pause short] Parameters don't rely on getting escaping right at all, because the value never enters the sequel text in the first place. [pause short]
+
+Third, thinking parameters can protect a dynamic table or column name. [pause short] They can't. [pause short] Parameters bind to values in clauses like where, set, or values, not to sequel names like tables, columns, or order by targets. [pause short] Writing select star from at table name isn't valid sequel. [pause short] If a table or column name genuinely needs to vary based on input, validate it against a fixed allowlist of known-safe names in your C sharp code before building that part of the command. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one is using string interpolation to build sequel, such as putting an order I D integer straight into a query selecting from Orders. [pause short] Even though order I D is an integer and feels safe, that habit is how injection bugs sneak into a codebase the day someone copies the pattern for a string. [pause short] Always use a placeholder and a parameter, with no exceptions, so the safe pattern is the only one anyone on the team ever sees. [pause short]
+
+Mistake two is sanitizing input with a blocklist of dangerous words, like stripping out drop or single quotes before joining strings. [pause short] Blocklists are famously easy to bypass with casing, encoding tricks, or characters you missed, and they leave the string-joining flaw intact. [pause short] Use parameters, which make the whole class of attack impossible instead of trying to filter it case by case. [pause short]
+
+Mistake three is trusting an O R M, which is an object-relational mapper like E F Core, while still hand-writing raw sequel elsewhere. [pause short] E F Core parameterizes queries automatically, [pause short] but if you drop down to a raw, string-joined command for just one report query, that one query carries the exact same risk as any raw A D O dot net query. [pause short] Even raw sequel run through E F Core's From Sequel Interpolated or a manual D B Command must use parameters. [pause short] The O R M doesn't protect code that bypasses it. [pause short]
+
+Mistake four is forgetting an explicit type and size on Add With Value in performance-sensitive code. [pause short] Add With Value infers the sequel type and size from your dot net value at runtime. [pause short] Across calls with different string lengths, that can occasionally make Sequel Server generate a less efficient query plan or miss reusing a cached one. [pause short] That's a performance nuance, not a security flaw. [pause short] Add With Value is just as safe against injection as the explicit form. [pause short] For everyday code it's fine, and for busy, high-traffic queries you can use the explicit Sequel Parameter constructor with a fixed type and size. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's the rule of thumb. [pause short] Every single value that flows into a sequel statement goes through a parameter. [pause short] No exceptions, never just this once, and never because it's only internal. [pause short] In normal application development, there's no case where joining a value into sequel is the right call. [pause short] The only thing parameters genuinely can't handle is a dynamic table name, column name, or sort direction. [pause short] For that narrow case, validate the input against a fixed, hard-coded allowlist in C sharp before it touches the sequel string. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of the sequel text as the fixed instructions, decided by you in advance. [pause short] A parameter value is data filed into a labeled blank, never re-read as instructions. [pause short] String joining is letting the customer write straight onto the instruction sheet. [pause short] If a value can change based on who's using the app, it belongs in a parameter, not in the sequel string. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Sequel injection happens when untrusted text is joined straight into a sequel string, letting attacker input rewrite your query's logic. [pause short] Parameters, using Sequel Parameter or Parameters dot Add With Value, send the sequel text and the values separately, [pause short] so a value is never re-parsed as sequel syntax, no matter what it contains. [pause short] This isn't a best practice you can skip for speed. [pause short] It's the difference between a safe app and being one row away from a full data breach. [pause short] Remember that parameters can't stand in for dynamic table or column names, so validate those against a hard-coded allowlist instead. [pause short] And E F Core, which you'll meet starting next lesson, parameterizes link-generated sequel automatically, [pause short] while any raw sequel you write yourself, inside or outside an O R M, still needs this exact same discipline. [pause short]
+
+That's the end of this lesson on parameters. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

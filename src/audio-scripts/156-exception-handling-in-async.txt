@@ -1,0 +1,125 @@
+Exception handling in async. [pause short] In this lesson, you'll learn how exceptions travel inside async methods, [pause short] why they're captured on a task, [pause short] and how to handle them without getting tangled up in confusing wrappers. [pause short]
+
+You've already used try catch blocks around await several times, [pause short] and it just worked, [pause short] exactly like ordinary code. [pause short] That's not an accident. [pause short] It's worth understanding why it works, [pause short] because the moment you stop using await and start blocking your code, [pause short] the behavior becomes much less intuitive. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] When code inside an async method throws an exception, [pause short] it doesn't immediately jump up the call stack like it does in normal code. [pause short] That's because the method that called it might have already moved on to other things while this one was suspended. [pause short] Instead, the exception gets stored on the task that represents the work. [pause short] It stays there quietly until some other code actually awaits that task. [pause short] At that moment, the exception is thrown again, [pause short] right at the await expression, [pause short] as if it had just happened. [pause short]
+
+Now for the technical definition. [pause short] A task that has thrown an exception is said to be in the faulted state. [pause short] The exception is stored internally, [pause short] wrapped in something called an Aggregate Exception, [pause short] which is just a container that can hold one or more exceptions. [pause short] You can see this via the task's dot Exception property. [pause short] But here's the critical part. [pause short] Await unwraps that container for you. [pause short] It re-throws only the first inner exception directly, [pause short] not the Aggregate Exception wrapper. [pause short] That's why a try catch block looking for a specific type, [pause short] like an H T T P Request Exception, [pause short] works naturally around an await. [pause short]
+
+The rule that explains everything in this lesson is this. [pause short] Await unwraps the exception for you. [pause short] Blocking, [pause short] using dot Result or dot Wait, [pause short] does not. [pause short] Every confusing behavior we'll discuss traces back to that one difference. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that an exception needs somewhere to go when nobody's listening yet. [pause short] In ordinary code, an exception immediately moves up the call stack. [pause short] But an async method might throw its exception at a moment when nothing is actively listening. [pause short] The caller may have already returned control and gone off to do other work. [pause short] There's no live call stack to unwind into the instant the error occurs. [pause short]
+
+Because of this, we need a durable place to hold onto that exception until the caller comes back to check the result. [pause short] We also need a way to deliver it back so it feels like a normal, immediate exception. [pause short]
+
+The solution is to use the task object itself as the holding place. [pause short] Whenever code later awaits that task, [pause short] the logic behind the scenes checks if the task faulted. [pause short] If it did, [pause short] it unwraps and re-throws the original exception right there. [pause short] This preserves the original type and message, [pause short] so your try catch block catches it just as if the whole thing had run synchronously. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two ways of handling this. [pause short]
+
+When you use await, it's clean and unwrapped. [pause short] Try catch works exactly like synchronous code. [pause short] The original exception type is preserved. [pause short] And only the first exception is re-thrown, [pause short] even if you're using a tool like Task dot When All where multiple things might have failed. [pause short]
+
+But when you use dot Result or dot Wait, [pause short] it's wrapped and awkward. [pause short] Any fault is wrapped in an Aggregate Exception. [pause short] A catch block for a specific exception won't match, [pause short] because you'd need to catch the Aggregate Exception instead. [pause short] Plus, as we've seen before, [pause short] this carries a risk of deadlocks. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace the full path from the throw to the catch. [pause short]
+
+Step one. [pause short] Code inside the async method throws. [pause short] Imagine a method called Get Order Async that takes an int id. [pause short] Inside, [pause short] it awaits a call to Get Async on an H T T P client. [pause short] Then it calls Ensure Success Status Code, [pause short] which throws an H T T P Request Exception if the call failed. [pause short]
+
+Step two. [pause short] The state machine that the compiler generates catches this internally. [pause short] Instead of letting the exception escape normally, [pause short] the state machine catches it and stores it on the task it's returning. [pause short] This moves the task into the faulted state. [pause short]
+
+Step three. [pause short] The task for Get Order Async just sits there in a faulted state until it's observed. [pause short] If nothing ever awaits this task, [pause short] the exception just waits. [pause short] We'll talk about those unobserved exceptions in a bit. [pause short]
+
+Step four. [pause short] The caller awaits the task. [pause short] Imagine a try block where we await Get Order Async. [pause short] The catch block is looking for an H T T P Request Exception. [pause short] The await keyword sees the task is faulted, [pause short] unwraps the Aggregate Exception automatically, [pause short] and re-throws the original H T T P Request Exception right at that line. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the same failure handled two different ways. [pause short]
+
+First, we have a method called Failing Call Async. [pause short] It awaits a short delay and then throws an Invalid Operation Exception with the message, [pause short] Something went wrong. [pause short]
+
+If we use await, [pause short] which is the natural and recommended way, [pause short] we put it in a try block. [pause short] The catch block for Invalid Operation Exception matches perfectly, [pause short] and we print that we caught it cleanly. [pause short]
+
+But if we use dot Result, [pause short] which is blocking, [pause short] we have to change our catch block. [pause short] A catch for Invalid Operation Exception won't work here. [pause short] Instead, we have to catch an Aggregate Exception. [pause short] To get the real error, [pause short] we have to look at the dot Inner Exception property of the Aggregate Exception. [pause short]
+
+It's the same failing method and the same underlying error, [pause short] but the catch clause that works depends on how you consumed the task. [pause short] This is another great reason to always prefer await over blocking. [pause short]
+
+[pause long] Real world example. [pause short]
+
+Let's look at a product page example in an A S P dot net Core controller. [pause short] We have two tasks running at once. [pause short] One gets pricing info, [pause short] and the other gets top reviews. [pause short]
+
+We use a try block and await Task dot When All for both tasks. [pause short] If something fails, [pause short] the catch block only receives one exception, [pause short] even if both tasks faulted. [pause short]
+
+In a real production system, [pause short] you'd want to inspect every task individually. [pause short] You'd check if the price task is faulted, [pause short] and if so, [pause short] log the specific exception from the price task dot Exception property. [pause short] You'd do the same for the reviews task. [pause short]
+
+Then you can decide how to respond. [pause short] For example, [pause short] if pricing fails, [pause short] you might return a five zero two status code saying pricing is unavailable. [pause short] But if reviews fail, [pause short] that's not critical, [pause short] so you can just let the page load without them. [pause short]
+
+This shows that while await Task dot When All re-throws one exception, [pause short] you have to check each task's dot Is Faulted property if you need the full story. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of this like a sealed envelope waiting in a mailbox. [pause short] Imagine an assistant working for you off-site. [pause short] If something goes wrong, [pause short] they don't call and interrupt you the instant it happens, [pause short] because you might be busy or unreachable. [pause short] Instead, [pause short] they write a note about what went wrong, [pause short] seal it in an envelope, [pause short] and drop it in your mailbox. [pause short] The mailbox is the task. [pause short] The bad news just sits there patiently. [pause short]
+
+When you finally check the mailbox by awaiting the task, [pause short] you open the envelope and read the note. [pause short] It feels like they're telling you in person right now, [pause short] even though the problem happened earlier. [pause short] That's the experience await gives you. [pause short]
+
+Blocking with dot Result, [pause short] by contrast, [pause short] is like demanding the mailbox hand you back the entire, unopened, sealed box of correspondence. [pause short] That's the Aggregate Exception. [pause short] All the information is there, [pause short] but you have to unwrap it yourself. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+As a reminder, [pause short] an async method is compiled into a state machine. [pause short] This generated code wraps your logic in an implicit try catch block. [pause short] If any exception escapes, [pause short] it's caught and handed to the underlying task. [pause short] This marks the task as faulted and stores the exception, [pause short] rather than letting it crash the state machine. [pause short]
+
+On the other side, [pause short] the code generated for await checks the task's status. [pause short] If it's faulted, [pause short] it retrieves the stored exception and re-throws it. [pause short] It does this using dot net's machinery to preserve the original stack trace. [pause short] This is why debugging an awaited exception feels just like debugging a normal one. [pause short]
+
+Now, [pause short] what if a task faults and nothing ever awaits it? [pause short] These are called unobserved task exceptions. [pause short] In very old versions of dot net, [pause short] this could crash the whole program. [pause short] Since dot net four point five, [pause short] that's no longer the default. [pause short] Instead, [pause short] the exception is reported through an event called Task Scheduler dot Unobserved Task Exception and then it's silently swallowed. [pause short]
+
+This is more forgiving, [pause short] but it's a double edged sword. [pause short] A serious failure can go completely unnoticed if you never await the task. [pause short] The lesson here is simple. [pause short] Always await your tasks. [pause short] Don't let them go unwatched. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, [pause short] some people think that seeing an Aggregate Exception means multiple threads were used. [pause short] That's not necessarily true. [pause short] An Aggregate Exception is just a container. [pause short] Even a single failing task, [pause short] if observed via dot Result or dot Wait, [pause short] gets wrapped in an Aggregate Exception. [pause short] Seeing one just tells you that the task was observed by blocking, [pause short] not by awaiting. [pause short]
+
+Second, [pause short] you might think that an exception thrown before the first await would behave differently. [pause short] It doesn't. [pause short] Even if the code throws before it ever hits an await, [pause short] the compiler still wraps the whole method. [pause short] The exception is still captured on the returned task. [pause short] Calling an async task method never throws directly at the call site, [pause short] the exception always surfaces where the task is later awaited. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is trying to catch the original exception type after blocking with dot Result. [pause short] If you have a try block around dot Result and a catch for H T T P Request Exception, [pause short] it will never match. [pause short] The real exception is wrapped. [pause short] The fix is to await it instead, [pause short] which preserves the type naturally. [pause short]
+
+The second mistake is assuming that the single exception caught from await Task dot When All is the whole story. [pause short] If you only log that one exception, [pause short] you might miss other failures. [pause short] If you need to know about everything that went wrong, [pause short] inspect each task's dot Is Faulted property explicitly. [pause short]
+
+The third mistake is starting a task and never awaiting or observing it. [pause short] If you call an async method and just discard the task, [pause short] any failure may go completely unnoticed. [pause short] Always await your tasks. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Use try catch around await as your default, [pause short] natural way to handle failures. [pause short]
+
+Inspect the dot Exception property explicitly when you're using a combinator like When All and need to see every failure. [pause short]
+
+Avoid catching Aggregate Exception. [pause short] If you see that in your code, [pause short] it's usually a sign that you're blocking instead of awaiting. [pause short] Fix the root cause. [pause short]
+
+And finally, [pause short] never leave a task unobserved, [pause short] so your exceptions don't silently vanish. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Think of an async exception as being caught, [pause short] stored on the task, [pause short] and held, [pause short] waiting to be re-thrown once someone awaits it. [pause short]
+
+Just remember. [pause short] Await unwraps and re-throws the original exception cleanly. [pause short] Dot Result and dot Wait wrap it in an Aggregate Exception. [pause short] And a task that nobody awaits can lose its exception silently. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+An exception thrown inside an async method is captured on its task, [pause short] not thrown immediately. [pause short] It's re-thrown and unwrapped the moment something awaits that task. [pause short]
+
+This is why try catch around await works so naturally. [pause short]
+
+Blocking with dot Result or dot Wait wraps the fault in an Aggregate Exception, [pause short] so catches for the original type won't work. [pause short]
+
+Await Task dot When All only re-throws one exception. [pause short] To see them all, [pause short] inspect each task individually. [pause short]
+
+And remember, [pause short] a task's exception that's never observed is silently lost. [pause short] Always await your tasks. [pause short]
+
+That's the end of this lesson on exception handling in async. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

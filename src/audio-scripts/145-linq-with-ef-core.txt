@@ -1,0 +1,139 @@
+Link with E F Core. [pause short] In this lesson, you'll learn how the same link queries you already know get turned into sequel and sent off to your database. [pause short]
+
+You've already used link methods like dot Where, dot Order By, and dot Select to query lists in memory. [pause short] Here's what makes E F Core feel almost magical the first time you see it. [pause short] You write that exact same link against context dot Products. [pause short] Instead of filtering a list in memory, E F Core reads your link expression and writes a sequel SELECT and WHERE statement. [pause short] The filtering happens right on the database server, not inside your app. [pause short]
+
+It's the same syntax, with a completely different engine running underneath. [pause short] Understanding that difference is the key to writing E F Core queries that are both right and fast. [pause short] By the end of this lesson, you'll see how D B Set's I Queryable nature drives link to sequel translation, [pause short] what can and can't be translated, [pause short] and a classic trap about where your query runs that trips up even experienced developers. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short version. [pause short] When you write link against a D B Set of T, you aren't writing instructions that run straight away. [pause short] Instead, you're building a description of a query, piece by piece. [pause short] E F Core only reads that description and turns it into sequel when you finally ask for the results. [pause short] The C sharp compiler and E F Core work as a team to make this translation happen. [pause short]
+
+Now let's look a little closer at how that works technically. [pause short] In an earlier lesson, you heard that D B Set of T implements something called I Queryable of T, [pause short] and this is where that detail matters most. [pause short] I Queryable of T is different from the I Enumerable of T you've used for lists in memory. [pause short] Instead of holding compiled C sharp code, called delegates, [pause short] I Queryable of T builds an expression tree. [pause short] An expression tree is a data structure that represents your query as data, [pause short] so E F Core can inspect it before running anything. [pause short] E F Core's link provider walks through that tree and builds the matching sequel for whichever database you're using, [pause short] whether that's Sequel Server, Postgre S Q L, Sequel Lite, or another one. [pause short]
+
+On the page, there's a short example showing this in action. [pause short] It creates a variable called query of type I Queryable of Product, [pause short] starting from context dot Products, [pause short] then chaining dot Where for products with a Price greater than twenty, [pause short] and dot Order By on the product Name. [pause short] At that point, no sequel has run yet. [pause short] The variable query just holds an expression tree describing what you want. [pause short] On the next line, the code calls await query dot To List Async, storing the result in a List of Product called products. [pause short] That's the moment E F Core translates the tree into sequel and runs it against the database. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why this translation step matters, imagine E F Core couldn't translate queries at all, [pause short] and context dot Products acted like a normal I Enumerable of Product. [pause short] To find products costing over twenty dollars, you'd have to pull every single row from the Products table into memory first, [pause short] and only then filter them using link inside your own program. [pause short] For a table with fifty rows, that's wasteful. [pause short] For a table with fifty million rows, it isn't just slow, it's often completely impossible. [pause short] It also throws away one of the biggest reasons to use a database in the first place, [pause short] which is letting the database engine do the filtering using its indexes. [pause short]
+
+Here's how I Queryable of T solves that. [pause short] Because of expression trees, E F Core can see what your query wants to do before any data moves. [pause short] It rewrites your query as sequel that runs right where the data already lives. [pause short] The database handles the filtering, the sorting, and even paging through results, [pause short] so only the rows you actually asked for travel back over the network. [pause short] You keep writing the familiar C sharp link you know, [pause short] while E F Core does the heavy lifting to run it on the server. [pause short]
+
+[pause long] The big picture. [pause short]
+
+When you write link with E F Core, there are two worlds to keep in mind. [pause short] Server-side evaluation, and client-side evaluation. [pause short]
+
+First, server-side evaluation is the normal case you want. [pause short] Your whole link expression can be translated to sequel. [pause short] E F Core converts the lot, sends one sequel statement to the database, [pause short] and only the matching rows come back. [pause short]
+
+Second, client-side evaluation means running part of the query in your own app's memory. [pause short] In modern E F Core, this only ever happens automatically inside a dot Select projection, [pause short] and only for the final step of shaping the result. [pause short] For example, if you call a custom C sharp formatting method when shaping each item, [pause short] E F Core runs the database parts as sequel, [pause short] and then finishes that one untranslatable piece in your app on the rows that came back. [pause short]
+
+Third, some queries aren't translatable at all. [pause short] Since E F Core three point zero, if a dot Where filter or similar step contains something E F Core can't turn into sequel, [pause short] it throws an Invalid Operation Exception. [pause short] It won't quietly pull the entire table into memory just to filter it there. [pause short] That's a classic gotcha, and we'll look at it closely in a moment. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace what happens step by step, from a link expression to real objects in your app. [pause short]
+
+Step one, you chain link operators onto a D B Set of T. [pause short] In the example, an I Queryable of Product named q starts with context dot Products, [pause short] followed by dot Where checking that Price is greater than twenty. [pause short] Each method you chain adds to the expression tree. [pause short] Nothing runs yet. [pause short] This is the same deferred execution you saw with link in memory, [pause short] except it's building sequel intent instead of a chain of delegates. [pause short]
+
+Step two, you call a method that actually asks for results, called a materializing method. [pause short] Here, the code calls await q dot To List Async to get a List of Product. [pause short] Calling dot To List Async, dot First Async, dot Count Async, or looping with for each all trigger the query to run. [pause short]
+
+Step three, E F Core's query pipeline translates the expression tree into sequel. [pause short] The translator for your specific database walks the tree and builds a statement like SELECT from Products WHERE Price is greater than a parameter called at p zero. [pause short] Notice it uses a sequel parameter rather than gluing values into text, [pause short] giving you the same safety you saw with A D O dot net parameters. [pause short]
+
+Step four, the database runs that sequel and sends back only the matching rows. [pause short] Rows where the price isn't over twenty never travel over the network. [pause short]
+
+Step five, E F Core materializes those rows into Product objects. [pause short] Each row becomes a Product instance in your app, [pause short] and unless you ask it not to, E F Core's change tracker starts keeping an eye on them, [pause short] which is what we'll cover in the next lesson. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a small query that filters, sorts, and picks a single column, [pause short] all translated into one sequel statement. [pause short]
+
+The C sharp code asks for a List of string called names. [pause short] It awaits context dot Products, [pause short] filters with dot Where for Price greater than twenty and Stock greater than zero, [pause short] sorts with dot Order By on Name, [pause short] picks just the Name property using dot Select, [pause short] and runs it with dot To List Async. [pause short]
+
+Underneath, E F Core turns that into a single sequel query. [pause short] It selects p dot Name from Products as p, [pause short] where p dot Price is greater than parameter at p zero and p dot Stock is greater than zero, [pause short] ordered by p dot Name. [pause short]
+
+Notice how dot Select even changed which column the sequel asks for. [pause short] E F Core doesn't fetch every column from the database and throw most of them away in C sharp. [pause short] It translates the projection too, so only Name ever leaves the database. [pause short]
+
+[pause long] A real-world example, and the classic gotcha. [pause short]
+
+Now let's look at a real-world trap that catches a lot of developers. [pause short] Imagine a product search endpoint that needs to match a search term against a product name [pause short] using a custom C sharp helper method. [pause short]
+
+On the page, there's a static class called Search Helpers with a method called Matches Search. [pause short] It takes a product name and a search term, trims spaces off both, and checks if the name contains the term while ignoring letter case. [pause short] Next, the query calls context dot Products, [pause short] filters with dot Where by calling Search Helpers dot Matches Search on p dot Name and searchTerm, [pause short] and finishes with dot To List Async. [pause short]
+
+When this runs, it throws an Invalid Operation Exception. [pause short] Why? [pause short] Because E F Core's sequel translator has no idea what Search Helpers dot Matches Search does. [pause short] It's your own custom C sharp code, not an expression E F Core knows how to turn into sequel. [pause short] Since E F Core three point zero, it refuses to quietly pull every product into memory and run your method there. [pause short] Instead, it fails loudly when the query runs, [pause short] so a mistake like this doesn't secretly load your whole table on every single search. [pause short]
+
+There are two clean ways to fix this. [pause short]
+
+The first fix is to rewrite the check using built-in methods that E F Core knows how to translate. [pause short] Instead of calling Matches Search, the second snippet writes dot Where checking if p dot Name dot Contains searchTerm. [pause short] E F Core recognizes string dot Contains and maps it straight to a sequel LIKE query. [pause short]
+
+The second fix is for times when your custom logic genuinely can't be written in sequel. [pause short] Here, you switch to client-side evaluation on purpose. [pause short] In the third snippet, the code first queries context dot Products, [pause short] filters on the server with dot Where for Category equals equals Electronics, [pause short] and calls dot To List Async to load those candidates into memory. [pause short] Then, on that in-memory list, it calls dot Where with Search Helpers dot Matches Search and dot To List. [pause short]
+
+Notice the discipline in that second fix. [pause short] You narrow the results as much as you can with translatable filters before materializing, [pause short] so your custom C sharp method only runs on a small, already-filtered set of rows, [pause short] never the entire table. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of writing link against a D B Set of T like ordering food from a chef through a translator [pause short] who only knows standard kitchen terms. [pause short] If you say, no onions, extra spicy, medium rare, [pause short] the translator knows exactly how to pass that on, and the chef cooks that exact dish. [pause short]
+
+But if you use a local idiom, a joke, or a personal reference the translator doesn't have words for, [pause short] they can't just guess. [pause short] A good translator stops and tells you, I can't translate that, [pause short] instead of passing on the wrong order or asking the chef for everything in the kitchen and sorting it out themselves. [pause short]
+
+That's E F Core's link provider. [pause short] It translates what it understands faithfully into sequel, [pause short] and tells you plainly when it hits something it can't translate, so you can rephrase it. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's peek under the hood to see why link can be translated at all. [pause short]
+
+Step one, it starts with a special type called Expression of Func of T and bool, instead of a plain Func of T and bool. [pause short] When you write p arrow p dot Price is greater than twenty against an I Queryable of T method, [pause short] the C sharp compiler doesn't compile it straight into I L code like a normal delegate. [pause short] Instead, it builds an Expression object, [pause short] a tree of nodes saying, read a property, compare with greater than, against the constant twenty. [pause short]
+
+Step two, E F Core's query pipeline walks that tree node by node. [pause short] Each piece it recognizes, like comparisons, property lookups, common link operators, and common dot net methods such as string dot Contains, [pause short] has a matching sequel piece the provider swaps in. [pause short]
+
+Step three, an unrecognized node breaks that chain. [pause short] A call to your own method like Search Helpers dot Matches Search has no sequel equivalent, [pause short] because there's no general way to translate any random C sharp code into sequel automatically. [pause short]
+
+Step four, since E F Core three point zero, failing to translate the main query throws an exception instead of falling back quietly. [pause short] Older versions sometimes ran the whole query on the client without telling you, [pause short] which caused accidental full-table loads. [pause short] Today's E F Core stops you straight away, so you can either rewrite the filter or deliberately move it after materialization. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often catch people out. [pause short]
+
+First, people often think I Queryable and I Enumerable are basically the same thing. [pause short] They share many of the same link method names, which makes that easy to assume, [pause short] yet they work very differently underneath. [pause short] Keep chaining link onto an I Queryable of T, and it stays translatable all the way to sequel. [pause short] Call dot As Enumerable or dot To List partway through, [pause short] and everything after that point switches to plain link in memory over the objects you've already pulled back. [pause short] No more translation happens after that line. [pause short] That's helpful when you really need to call custom C sharp methods, [pause short] and costly if you accidentally pulled way too much data across the network first. [pause short]
+
+Second, people often assume that if their query compiles, it'll work at runtime. [pause short] This is the sharpest edge of link to sequel translation. [pause short] Filtering with Search Helpers dot Matches Search compiles without a single warning, [pause short] because the C sharp compiler has no idea E F Core can't translate it. [pause short] The failure only appears when the program actually runs the query and the provider tries to translate it. [pause short] That's why testing real query execution, not just checking that your code builds, matters so much with E F Core. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to watch out for. [pause short]
+
+Mistake one is calling dot To List too early, then filtering in memory just to be safe. [pause short] If you write context dot Products dot To List, followed by dot Where checking Price greater than twenty, [pause short] you pull the entire Products table into memory first and filter it inside your app. [pause short] That dot Where never gets translated to sequel, because it's running on an in-memory List of Product, not an I Queryable of Product anymore. [pause short] Always chain dot Where before dot To List Async so the database does the filtering. [pause short]
+
+Mistake two is putting a custom C sharp method or a computed property inside a dot Where filter and expecting E F Core to figure it out. [pause short] As you saw in the search example, that causes an Invalid Operation Exception at runtime. [pause short] Either rewrite it using built-in methods E F Core understands, [pause short] or narrow the data on the server first and finish the custom check after materializing. [pause short]
+
+Mistake three is forgetting that link execution is still deferred with E F Core. [pause short] If you save an I Queryable of T query in a variable and use it several times, thinking it runs once and caches the results, it doesn't. [pause short] Every time you materialize it with dot To List Async or a for each loop, it hits the database again. [pause short] If you want to reuse the results without running another database query, materialize them once into a list. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's look at which approach fits each situation. [pause short]
+
+When you're filtering, sorting, projecting, or paging using columns and expressions that E F Core recognizes, [pause short] keep the whole thing in the I Queryable of T chain so it translates to sequel. [pause short]
+
+When you have logic that genuinely can't be written in sequel, like complex custom formatting or calling an external library, [pause short] narrow the rows down first with translatable filters, materialize them, [pause short] and then finish with plain link over that small in-memory result. [pause short]
+
+And when you aren't sure whether something translates, [pause short] try running it and check. [pause short] A runtime Invalid Operation Exception tells you straight away, rather than letting your app misbehave silently. [pause short]
+
+Here's a good rule of thumb. [pause short] Push as much filtering, sorting, and projecting as you can into the I Queryable of T chain before materializing. [pause short] Only drop to in-memory link on purpose after narrowing the results, and never by accident. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of I Queryable of T as a query described as data, an expression tree that hasn't run yet. [pause short] Server-side evaluation means your link turns into sequel and runs on the database. [pause short] Client-side evaluation means link runs in your own app over rows that already came back. [pause short] And materializing, like calling dot To List Async, is the switch from describing the query to actually running it. [pause short]
+
+Remember this trick. [pause short] The further left something sits in your query chain, closer to context dot Products, the more likely it runs on the database. [pause short] Push filters left, and materialize last. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+D B Set of T implements I Queryable of T, so link against it builds an expression tree instead of a delegate, letting E F Core translate it into sequel. [pause short]
+
+Server-side evaluation on the database is the goal, because it's fast and avoids pulling rows you don't need across the network. [pause short]
+
+A link expression that calls your own custom C sharp methods can't be translated, [pause short] and E F Core throws an Invalid Operation Exception instead of quietly loading the whole table. [pause short]
+
+Dropping to client-side evaluation on purpose is a fine fallback when you materialize first, [pause short] as long as you narrow the rows with translatable filters beforehand. [pause short]
+
+Finally, execution is still deferred, so reusing a query variable hits the database again every time it's materialized. [pause short]
+
+That's the end of this lesson on link with E F Core. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

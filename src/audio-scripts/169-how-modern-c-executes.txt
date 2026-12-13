@@ -1,0 +1,157 @@
+How modern C sharp executes. [pause short] By the end of this lesson, you'll trace the complete journey from the C sharp you type to the machine code your C P U actually runs. [pause short]
+
+You've probably written hundreds of methods and launched dozens of apps. [pause short] Every time, your C sharp turns into a running program. [pause short] But what actually happens in that half second between hitting enter and seeing the output on your screen? [pause short]
+
+It's not magic, and it's not a single step. [pause short] Your source code goes through two separate compilations. [pause short] One's a build time step that you control, [pause short] and the other's a run time step that you don't. [pause short] Understanding this pipeline is the foundation for advanced topics like garbage collection, jit tuning, and performance. [pause short] We'll meet the two compilers, the runtime, and some modern alternatives to the default process. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Running a C sharp program is a two stage translation, not one. [pause short]
+
+In stage one, which happens at build time, the Roslyn compiler turns your C S files into I L, or Intermediate Language. [pause short] This is a set of instructions that doesn't depend on any specific C P U. [pause short] Roslyn then packages this I L into an assembly, which is a dot D L L or dot E X E file, [pause short] along with metadata that describes every type, method, and field in your code. [pause short]
+
+In stage two, which happens at run time, the C L R loads that assembly. [pause short] Its jit compiler then translates the I L into real, C P U specific machine code. [pause short] This machine code is the only thing a processor can actually execute. [pause short]
+
+You've seen this at a high level before, [pause short] but now we're going deeper into the mechanics of tiered jit compilation and alternatives like Ready To Run and Native A O T. [pause short]
+
+Now for the technical definition. [pause short] Roslyn is the open source compiler platform for C sharp and Visual Basic. [pause short] It handles the heavy lifting of reading your code, analyzing it, and emitting I L and metadata into a Portable Executable file, which is the assembly. [pause short]
+
+The C L R, or Common Language Runtime, is the engine that loads these assemblies and verifies them. [pause short] It hosts the just in time compiler, or jit, which turns I L into native machine code method by method, on demand. [pause short] This means it only compiles a method the first time it actually runs. [pause short] Modern dot net uses something called tiered compilation. [pause short] A fast, lightly optimized pass, called Tier zero, gets your code running quickly. [pause short] Then, a slower, heavily optimized recompilation, called Tier one, kicks in later for methods that are hot, meaning they're called frequently. [pause short]
+
+Let's compare compile time and run time. [pause short] Compile time, handled by Roslyn, runs once on your machine or build server. [pause short] It turns C sharp source into I L and metadata, catching syntax and type errors along the way. [pause short] The output is C P U independent, so the same D L L runs on x sixty four, Arm sixty four, Windows, or Linux. [pause short]
+
+Run time, handled by the C L R and the jit, happens every time the app starts on the end user's machine. [pause short] It turns I L into native machine code. [pause short] This happens lazily, per method, as they're first called. [pause short] The output is specific to the exact C P U it's running on. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem this solves. [pause short] Imagine if dot net skipped I L entirely and Roslyn compiled C sharp straight to native machine code, like a C compiler does. [pause short] That would cause a few big problems. [pause short]
+
+First, there'd be no portability. [pause short] You'd need a separate build for x sixty four, Arm sixty four, Windows, Linux, and Mac. [pause short] Every target would need its own file. [pause short]
+
+Second, you'd lose runtime services. [pause short] Things like garbage collection, exception handling, and type safety checks need the runtime to understand the structure of the code. [pause short] Raw machine code throws that structure away. [pause short]
+
+Third, there'd be no adaptive optimization. [pause short] A compiler working ahead of time can't know which C P U features are available at run time, or which methods will actually be the busiest in a real deployment. [pause short]
+
+Now, imagine the opposite extreme. [pause short] What if the jit did its absolute best optimization on every single method the instant the program started? [pause short] Startup would be brutally slow. [pause short] Full optimization is expensive to compute, and most methods only run a few times anyway. [pause short]
+
+So, the solution is a layered approach. [pause short]
+
+First, dot net compiles to I L at build time. [pause short] This gives you portability and preserves the structural information the C L R needs for the garbage collector and reflection. [pause short]
+
+Second, the jit works lazily, per method, at run time. [pause short] A method that's never called is never compiled. [pause short] This means startup only pays for the code paths that're actually used. [pause short]
+
+Third, it compiles in tiers. [pause short] You get something running fast with Tier zero, then spend the real effort on Tier one only for methods that prove they're worth the investment. [pause short]
+
+This's a deliberate trade off between startup speed and peak performance, and it's tuned automatically. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's trace the full execution pipeline. [pause short]
+
+It starts with your C sharp source code files. [pause short] Then the Roslyn compiler parses and type checks that code, lowering it into I L. [pause short] This results in an assembly, a dot D L L or dot E X E file containing I L and metadata. [pause short] This file is a portable binary that sits on your disk. [pause short]
+
+When the process starts, the C L R loads the assembly and resolves the type metadata. [pause short] Then, the jit compiles methods on their first call. [pause short] Tier zero provides fast, minimally optimized native code. [pause short] If a method is called often enough, Tier one provides a fully optimized recompilation. [pause short] Finally, the native machine code runs on the C P U. [pause short] This is the only form of code your processor can actually execute. [pause short]
+
+There are two alternative paths to this default pipeline. [pause short]
+
+First is Ready To Run, or R two R. [pause short] Here, assemblies are pre compiled to native code at publish time, but they still carry the I L. [pause short] The C L R can use that native code directly to improve startup, but tiered jit can still re optimize hot methods later. [pause short] It still runs on the full C L R with garbage collection and reflection. [pause short]
+
+Second is Native A O T. [pause short] This compiles your entire app to a single native executable ahead of time. [pause short] There's no I L, no jit, and no C L R loading step at run time. [pause short] It offers the fastest possible startup and the smallest memory footprint, but it trades away some dynamic features like heavy reflection. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the steps. [pause short]
+
+Step one, you write and build your C sharp. [pause short] Imagine a simple method called Square that takes an integer n and returns n times n. [pause short] When you run dotnet build, Roslyn parses this into a syntax tree and checks it against the language rules. [pause short] This is where you'll see compile errors, like when you can't convert one type to another. [pause short]
+
+Step two, Roslyn emits I L and metadata. [pause short] It lowers your C sharp into I L, which is a stack based instruction set. [pause short] Our Square method becomes a few instructions: load the first argument, load the first argument again, multiply them, and return. [pause short] Alongside this, Roslyn writes metadata, a catalog of every type and method signature. [pause short] This lets tools like the debugger and Intelli Sense understand your code's shape. [pause short]
+
+Step three, the assembly is packaged. [pause short] The I L and metadata go into a Portable Executable file, like a dot D L L or dot E X E. [pause short] This file has no C P U specific instructions yet, so it can run on an x sixty four Windows server or an Arm sixty four Linux container. [pause short]
+
+Step four, you run the program and the C L R takes over. [pause short] The dotnet host starts the C L R, which loads the assembly and prepares to run the Main method. [pause short] No machine code has been generated yet. [pause short]
+
+Step five, the jit compiles methods on the first call. [pause short] The very first time Square is called, the C L R hands the I L to the jit. [pause short] It produces a Tier zero version first, which is quick to generate. [pause short] If Square is called repeatedly, the runtime schedules a background recompilation to a fully optimized Tier one version. [pause short]
+
+Step six, the C P U executes native code. [pause short] Now, real x sixty four or Arm sixty four instructions run directly on the processor. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Consider a tiny console app that uses a loop to call our Square method one million times and then prints the total. [pause short]
+
+Here's what happens. [pause short] The Main method is jit compiled at Tier zero the moment the process starts. [pause short] The Square method is jit compiled at Tier zero the very first time the loop calls it. [pause short] After roughly thirty calls, the runtime notices Square is hot and queues it for Tier one recompilation on a background thread. [pause short] A moment later, calls to Square start using the new, fully optimized Tier one code. [pause short] The multiplication might even be inlined directly into the loop, which removes the overhead of calling the method. [pause short] You'll never see this happening, it's all invisible from your C sharp code. [pause short]
+
+[pause long] Real world example. [pause short]
+
+Picture an A S P dot net Core A P I in a container that autoscales. [pause short]
+
+When a new container starts, the C L R loads the assemblies. [pause short] The jit has to compile Main, the middleware pipeline, routing, and your controllers. [pause short] This is why Tier zero exists. [pause short] It gets that first request served quickly instead of making the user wait for full optimization of hundreds of methods. [pause short]
+
+Once the container is warm and serving thousands of requests per second, the hot path methods, like jason serialization or your busiest endpoint, get promoted to Tier one. [pause short] This ensures steady state throughput is as high as possible. [pause short]
+
+If this same A P I is a serverless function that only lives for a few requests, the container might not live long enough for Tier one to matter. [pause short] That's exactly when teams use Ready To Run or Native A O T to skip the jit warm up entirely. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a play translated twice. [pause short]
+
+Imagine a play written in English, which is your C sharp. [pause short] It needs to be performed for an audience whose language you won't know until showtime. [pause short]
+
+Roslyn is a translator who converts the script, well ahead of time, into a detailed universal notation. [pause short] This notation has precise stage directions and dialogue that any actor, in any language, could follow. [pause short] This is your I L. [pause short] It happens once and works for any theater. [pause short]
+
+The jit is the cast. [pause short] They only translate each scene into the audience's actual spoken language the moment that scene is about to be performed. [pause short] For the first performance of each scene, they do a quick, serviceable read through. [pause short] That's Tier zero, so the show can start on time. [pause short] If a scene is a hit and the audience demands an encore, the cast rehearses it properly and delivers a polished, optimized version. [pause short] That's Tier one. [pause short]
+
+To map this back to code, the universal notation is the portable I L, and the just in time translation is what makes the show watchable for a specific audience in a specific room, right now. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at assembly anatomy and jit mechanics. [pause short]
+
+First, the assembly is a P E file. [pause short] This is the same format Windows uses for native executables. [pause short] Instead of native machine code, it holds I L. [pause short] It has a metadata table that catalogs every type and method, which is what reflection reads at run time. [pause short] It also has a manifest that records the assembly's identity and its dependencies. [pause short]
+
+Second, methods start as stubs. [pause short] Before a method is ever called, the C L R points its entry to a small pre stub, which is just a placeholder. [pause short] The first call jumps into this stub, which triggers the jit to compile the method. [pause short] The C L R then patches the entry point to point at the new native code. [pause short] Every call after that goes straight to the native code. [pause short]
+
+Third, tiered compilation in detail. [pause short] Tier zero, or Quick Jit, is very fast to produce and inserts a call counter into the method. [pause short] Once that count crosses a threshold, it's queued for background recompilation. [pause short] Tier one is the optimizing jit. [pause short] It handles inlining and better register allocation. [pause short] Starting in dot net eight, it uses Dynamic P G O, which uses data from the Tier zero execution to make better decisions, like which branch of an if statement is usually taken. [pause short] This all happens on background threads, so your app is never blocked. [pause short]
+
+Fourth, Roslyn versus the jit. [pause short] Roslyn is a language compiler. [pause short] It understands C sharp grammar and turns it into I L once. [pause short] The jit is a code generation compiler. [pause short] It doesn't care if the I L came from C sharp, F sharp, or Visual Basic. [pause short] It only turns I L into C P U instructions every time the process starts. [pause short] Roslyn's optimizations are about correctness and I L shape, while the jit's optimizations are about real machine performance. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, people say C sharp is a compiled language. [pause short] Yes, but it's compiled twice. [pause short] It's not purely compiled like C, and it's not purely interpreted like a script. [pause short] Calling it interpreted is wrong, because the jit genuinely produces real machine code. [pause short]
+
+Second, some think jit compilation happens once for the whole app at startup. [pause short] It doesn't. [pause short] It's per method and lazy. [pause short] A method you never call is never compiled. [pause short] This is why you'll see jit activity spread across the first several seconds of a large app's startup. [pause short]
+
+Third, some think Ready To Run and Native A O T are the same. [pause short] They both fix slow warm up, but they do it differently. [pause short] R two R assemblies still have I L and run on the full C L R. [pause short] Native A O T produces a single native executable with no I L, no jit, and no C L R loading step. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is benchmarking a method's first call. [pause short] If you time the very first invocation, you're measuring the jit compilation time plus the unoptimized execution. [pause short] You'll think the code is slow when it's actually just warming up. [pause short] Always warm up your methods or use a tool like Benchmark Dot Net. [pause short]
+
+The second mistake is assuming the same I L always produces identical native code. [pause short] Even if two machines run the same D L L, the jit generates code tailored to the actual C P U it's running on. [pause short] The I L is the same, but the resulting native code can differ. [pause short]
+
+The third mistake is reaching for Native A O T to fix every startup problem. [pause short] Native A O T gives up some dynamic capabilities, like certain reflection patterns. [pause short] Check if Ready To Run or reducing startup work is enough before switching your deployment model. [pause short]
+
+[pause long] Why does this matter for my code? [pause short]
+
+This pipeline is always running, but understanding it helps you solve real problems. [pause short]
+
+You can diagnose cold start latency in containers or serverless functions by asking how much of the delay is jit warm up. [pause short] You can write fair benchmarks by knowing the difference between Tier zero and Tier one performance. [pause short] You can choose the right deployment model, using the default jit for long running services and R two R or Native A O T for short lived workloads. [pause short] Plus, it helps you understand the rest of this book, because garbage collection and memory allocation all happen while that native code is running. [pause short]
+
+As a rule of thumb, the default jit pipeline is well tuned for most apps. [pause short] Only reach for the alternatives when you've measured a real startup problem that matters. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Roslyn turns C sharp into I L once, ahead of time, on your machine. [pause short] The jit turns I L into native code lazily, on the user's machine. [pause short] Remember that there are two compilers with two different jobs. [pause short] Tier zero gets you running fast, and Tier one makes hot code fast to keep running. [pause short] R two R pre computes the native code, and Native A O T removes the jit step entirely. [pause short] None of this is something you control with code, it's just the invisible foundation everything else sits on. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+C sharp executes in two stages. [pause short] Roslyn compiles source to I L and metadata at build time, and the jit compiles I L to native code at run time, per method. [pause short]
+
+This split gives dot net portability and allows the C L R to provide services like garbage collection and reflection. [pause short]
+
+Tiered compilation balances speed and performance. [pause short] Tier zero is fast to produce, while Tier one is fast to run, and only hot methods get promoted. [pause short]
+
+Ready To Run pre generates native code to skip early jit work, while Native A O T removes the jit and C L R loading step entirely for the fastest startup. [pause short]
+
+This pipeline is the foundation for everything else. [pause short] Every garbage collection pause and every memory allocation happens inside the native code this pipeline produced. [pause short]
+
+That's the end of this lesson on how modern C sharp executes. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

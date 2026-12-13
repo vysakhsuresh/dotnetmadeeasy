@@ -1,0 +1,107 @@
+Relationships in E F Core. [pause short] In this lesson, you'll learn how E F Core connects your tables using three relationship shapes, [pause short] how foreign keys and navigation properties describe them in C sharp, [pause short] and how to query across connected data. [pause short]
+
+So far, every entity we've looked at has stood on its own. [pause short] A product here, a post there, each sitting in its own table with no idea the others exist. [pause short] Real applications don't work like that. [pause short] A customer places orders. [pause short] Each order is made up of order lines, [pause short] and each order line points to a product. [pause short] If you ask for everything Priya has ever ordered, you're not checking one isolated table. [pause short] You're walking across a whole web of connected tables, [pause short] and E F Core needs to understand how they fit together so it can write the right database joins for you. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] A relationship is just a connection between two entity types, a way of saying this row belongs to that row. [pause short] In a relational database, that link is stored using a foreign key. [pause short] A foreign key is a column on one table that holds the primary key value of a row in another table. [pause short] In your C sharp classes, that same link shows up as a navigation property. [pause short] It lets you write order dot Customer or customer dot Orders, [pause short] instead of joining tables and matching IDs by hand. [pause short]
+
+Now let's look at the technical side. [pause short] E F Core recognizes three relationship shapes, called cardinalities, [pause short] which describe how many rows on one side can connect to how many rows on the other. [pause short] In a one-to-many relationship, one row on the one side relates to many rows on the many side, [pause short] like one customer having many orders. [pause short] In a many-to-many relationship, many rows on each side can relate to many rows on the other, [pause short] like many products appearing across many orders. [pause short] And in a one-to-one relationship, one row on each side relates to at most one row on the other, [pause short] like one customer having one customer profile. [pause short]
+
+Every one of those shapes is built from the exact same two ingredients. [pause short] First, a foreign key property, usually named after the related entity plus Id, which holds the other row's primary key. [pause short] Second, one or more navigation properties, [pause short] which give you either a single related object or a list of them right inside C sharp. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Relational databases are designed around separate tables linked by keys. [pause short] That's literally what relational means. [pause short] Object-oriented code, on the other hand, likes working with connected objects. [pause short] You want to grab an order, jump straight to its customer, and from there look at all their other orders, without writing a single sequel JOIN yourself. [pause short] Without a clear mapping between your tables and your classes, [pause short] you'd be stuck matching foreign key numbers and writing join logic by hand every time. [pause short] That tedious, bug-prone work is exactly what an O R M like E F Core is built to take off your plate. [pause short]
+
+Here's how E F Core solves it. [pause short] You describe your relationships once, using ordinary C sharp properties, [pause short] and E F Core handles the translation in both directions. [pause short] When you query with dot Include, it generates the sequel JOIN for you. [pause short] When you set order dot CustomerId to seven and save, it writes the right foreign key value to the database. [pause short] You think in connected objects, [pause short] while E F Core handles the joins and foreign keys underneath, [pause short] and keeps the two in sync. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the full order domain we'll build in this lesson, [pause short] which brings all three relationship shapes into one connected graph. [pause short] First, Customer connects to Order as one-to-many, [pause short] because one customer places many orders, and each order belongs to just one customer. [pause short] Next, Order connects to OrderLine as one-to-many, [pause short] because one order contains many lines, and each line belongs to one order. [pause short] Then, OrderLine connects to Product as many-to-one. [pause short] Each line points at one product, [pause short] and from the other side, one product can appear on many order lines. [pause short] Together, that makes Order and Product effectively many-to-many, [pause short] with OrderLine acting as the middle link that also carries the quantity. [pause short] Finally, Customer connects to CustomerProfile as one-to-one, [pause short] where each customer has one profile holding their shipping address and marketing preferences. [pause short]
+
+[pause long] One-to-many, Customer and Order. [pause short]
+
+One-to-many is by far the most common relationship you'll write. [pause short] One customer has many orders, and each order belongs to one customer. [pause short]
+
+In the code on the page, we have two classes. [pause short] The Customer class has an Id, a required Name, [pause short] and a property called Orders, which is a List of Order. [pause short] That list is the collection navigation on the many side. [pause short] The Order class has an Id, a PlacedAtUtc timestamp, an integer CustomerId for the foreign key, [pause short] a Customer reference navigation on the one side, [pause short] and a Lines property, which is a List of OrderLine. [pause short]
+
+Notice where the foreign key lives. [pause short] Order holds CustomerId because Order is on the many side. [pause short] Each individual order has to say which single customer it belongs to, [pause short] while Customer holds a List of Order because one customer can have many. [pause short] By convention, when E F Core sees a property whose name matches the navigation property plus Id, [pause short] like CustomerId alongside Customer, [pause short] it automatically treats that property as the foreign key. [pause short] You don't need any extra configuration at all. [pause short]
+
+Order and OrderLine follow that exact same pattern. [pause short] In the OrderLine class, you see an Id, a Quantity, and a UnitPrice. [pause short] Below those, OrderLine carries OrderId and an Order reference navigation linking back to the order, [pause short] plus ProductId and a Product reference navigation pointing to the product. [pause short] Because OrderLine is the many side in both cases, it holds both foreign keys. [pause short]
+
+[pause long] Many-to-many, Order and Product. [pause short]
+
+An order can contain many products, [pause short] and the same product can show up in many orders. [pause short] That's a many-to-many relationship. [pause short] In a relational database, you can't connect two tables many-to-many directly. [pause short] You always need a third table in the middle, called a join table, holding pairs of foreign keys. [pause short] In our shop domain, OrderLine already is that join table. [pause short] And because each pairing needs its own extra data, namely Quantity and UnitPrice, [pause short] modeling OrderLine as its own explicit class is the best approach. [pause short]
+
+Now, what if there's no extra data to store on the pairing? [pause short] Imagine a Product can belong to many Category tags, and a Category groups many products, [pause short] with nothing extra to record about the link itself. [pause short] E F Core can map that directly using what's called a skip navigation, [pause short] so you don't have to write a join class at all. [pause short]
+
+In the code on the page, the Product class has an Id, Name, Price, and a Categories property, which is a List of Category. [pause short] The Category class has an Id, Name, and a Products property, which is a List of Product. [pause short] Notice there's no middle class anywhere. [pause short] When E F Core sees two collection navigations pointing at each other like this, [pause short] it recognizes a many-to-many relationship and silently creates a hidden join table, named ProductCategory by convention, when you build your migrations. [pause short] You never write a class for it, and you rarely query it directly. [pause short] You just work with product dot Categories and category dot Products like normal lists. [pause short]
+
+Here's a handy rule of thumb. [pause short] If the pairing needs to carry its own data, like a quantity, a timestamp, or a role, model it as an explicit join entity like OrderLine. [pause short] If it's a pure link with nothing extra to store, skip navigations give you the same result with less code. [pause short]
+
+[pause long] One-to-one, Customer and CustomerProfile. [pause short]
+
+Sometimes it makes sense to split one idea across two tables. [pause short] You might want to keep a busy table lean, [pause short] and move rarely needed details, like a shipping address or marketing preferences, into a separate table that you only join when you actually need it. [pause short] Here, one Customer has one CustomerProfile, and each CustomerProfile belongs to one Customer. [pause short]
+
+In the CustomerProfile class on the page, there's an Id, a required ShippingAddress, a ReceivesMarketingEmails boolean, [pause short] a CustomerId foreign key, and a Customer reference navigation. [pause short] Look closely, and you'll notice this looks almost identical to one-to-many in C sharp. [pause short] To make sure the database truly allows at most one profile per customer, it needs one extra rule, [pause short] a unique constraint on the CustomerId column. [pause short] Without that constraint, nothing stops several profile rows from pointing at the same customer, [pause short] which would quietly turn it into one-to-many instead. [pause short]
+
+To add that rule, we configure it using the Fluent A P I inside OnModelCreating. [pause short] In the code example, we tell the model builder that CustomerProfile has one Customer, with one on the other side, and that CustomerProfile uses CustomerId as its foreign key. [pause short] Then, right below that, we add a unique index on CustomerId using HasIndex and IsUnique. [pause short]
+
+[pause long] A simple example, querying across a relationship. [pause short]
+
+Once your navigation properties are in place, walking across related data is just ordinary link. [pause short] In the example on the page, we query context dot Orders, [pause short] call dot Include to bring in each order's Customer, [pause short] call dot Include again to bring in Lines, [pause short] and chain dot ThenInclude right after it to bring in each line's Product, [pause short] before calling FirstOrDefaultAsync to grab the order we want. [pause short] Then the code prints the customer's name, [pause short] and loops through every OrderLine in order dot Lines to print the quantity and product name. [pause short]
+
+Dot Include tells E F Core to join the related table and fill in that navigation property. [pause short] Dot ThenInclude steps one level deeper, loading the Product attached to each OrderLine. [pause short] Without those calls, order dot Customer and line dot Product would stay null. [pause short] That's not because the data isn't in the database, [pause short] it's just because you didn't ask E F Core to fetch it. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's look at a real web A P I endpoint for an online store. [pause short] It needs to show a customer's most recent order, every line on that order, and each product's current name. [pause short]
+
+The page shows a controller called OrderSummaryController, which receives ShopDbContext and handles an H T T P Get route for a customer's latest order. [pause short] Inside GetLatestOrder, it queries context dot Orders, filters by CustomerId, sorts newest first by PlacedAtUtc, [pause short] uses dot Include for Lines and dot ThenInclude for each line's Product, [pause short] and grabs the first match. [pause short] If no order is found, it returns NotFound. [pause short] Otherwise, it returns Ok with the order ID, the timestamp, [pause short] and a list of lines showing each product's name, the quantity, and the unit price. [pause short] That's one query, one round trip to the database, [pause short] and E F Core writes all the sequel joins automatically because those relationships were already described in your classes. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Picture a filing cabinet where every folder has an ID number on its tab. [pause short] A Customer folder doesn't physically hold all of that customer's orders inside it. [pause short] The folder would get way too thick, and new orders keep arriving. [pause short] Instead, every Order folder has a sticky note on it that says, Customer number seven. [pause short] That sticky note is the foreign key. [pause short] To find all of Customer seven's orders, you could flip through every order folder checking those notes, [pause short] which works, though it's tedious. [pause short]
+
+A navigation property is like an assistant who has already done that flipping for you, [pause short] and taped an index card to the front of Customer seven's folder listing orders one hundred and one, one hundred and four, and one hundred and nine. [pause short] You just read the card, which is like accessing customer dot Orders, [pause short] while the sticky notes underneath are still what make the link real. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here's how E F Core discovers relationships by convention in four steps. [pause short] First, it looks for matching navigation properties. [pause short] Finding a List of Order on Customer paired with a single Customer reference on Order tells E F Core it's looking at a one-to-many relationship. [pause short]
+
+Second, it looks for a foreign key property by name. [pause short] A property named CustomerId on Order matches the Customer navigation plus Id, [pause short] so E F Core hooks it up automatically with no attributes or Fluent A P I code needed. [pause short]
+
+Third, when it spots two collection navigations pointing at each other, like Product dot Categories and Category dot Products, [pause short] it treats that as many-to-many and generates a hidden join table automatically when you create migrations. [pause short]
+
+Fourth, anything ambiguous falls back to explicit configuration. [pause short] One-to-one relationships are never fully guessed by convention, [pause short] because the class shapes look just like one-to-many. [pause short] They always need at least a unique index configured through the Fluent A P I. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often trip beginners up. [pause short] First, you might think a one-to-one relationship is just a one-to-many that happens to only have one row. [pause short] Without a unique constraint on the foreign key, that's literally all it is. [pause short] You might only have one row today by coincidence, [pause short] but nothing stops a second row from slipping in tomorrow. [pause short] A real one-to-one needs the database itself to enforce uniqueness. [pause short] Your C sharp properties describe the shape you intend, not a guarantee. [pause short]
+
+Second, people often assume navigation properties load related data automatically the moment you touch them. [pause short] By default, they don't. [pause short] Order dot Customer is null unless you explicitly asked for it with dot Include, or assigned it yourself. [pause short] Some other O R M tools use lazy loading by default, firing off extra queries behind your back whenever you read a property. [pause short] E F Core supports lazy loading if you opt in, [pause short] but most modern codebases avoid it and stick with explicit, predictable dot Include calls. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forgetting dot Include and then getting puzzled by null values. [pause short] If you fetch an order and try to read order dot Customer dot Name without including Customer, [pause short] you'll hit a NullReferenceException because the customer was never loaded. [pause short] Whenever you know you'll need related data, add dot Include to the query. [pause short]
+
+The second mistake is modeling a many-to-many relationship with a plain list of IDs instead of navigation properties. [pause short] If you put a List of int called ProductIds on Order and manage it by hand, [pause short] E F Core has no idea that list represents a relationship. [pause short] It won't build foreign keys, a join table, or sequel joins for it. [pause short] Use proper navigation properties instead, either skip navigations or an explicit join entity like OrderLine. [pause short]
+
+The third mistake is assuming a one-to-one relationship needs no configuration at all. [pause short] Adding Customer dot Profile and CustomerProfile dot Customer with a matching CustomerId isn't enough on its own. [pause short] Always add an explicit unique index on that foreign key, [pause short] because one-to-one is the one shape convention can't fully enforce by itself. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's match each situation to the right relationship shape. [pause short] When a parent owns many child rows, like Customer and Order or Order and OrderLine, use one-to-many. [pause short] That's your default and most common shape. [pause short] When two entity types relate many-to-many and the pairing itself carries extra data, like quantity or the price at the time of purchase, [pause short] use many-to-many with an explicit join entity like OrderLine. [pause short] When two entity types relate many-to-many with nothing extra to say about the pairing, [pause short] use skip navigations like Product dot Categories. [pause short] And when you're splitting a large or sensitive optional set of fields off a busy entity, [pause short] use one-to-one with an explicit unique foreign key. [pause short]
+
+As a rule of thumb, start by asking how many of A relate to how many of B. [pause short] That gives you the cardinality. [pause short] Then, if it's many-to-many, ask whether the link itself needs to carry data. [pause short] That tells you whether to write an explicit join entity or use skip navigations. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The foreign key is the database column that actually stores the link. [pause short] The navigation property is the C sharp property that lets you walk that link without writing a join. [pause short] One-to-many has a collection on one side and a single reference on the other. [pause short] Many-to-many has two collections pointing at each other, with or without a join entity in the middle. [pause short] One-to-one is just one-to-many plus a unique constraint that enforces only one. [pause short] Keep in mind that navigation properties are a convenient view over your foreign keys, [pause short] not a replacement for understanding what's stored in the database. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+E F Core supports three relationship shapes, one-to-many, many-to-many, and one-to-one. [pause short] Every relationship is built from a foreign key property and one or more navigation properties. [pause short] One-to-many works automatically by convention when you pair a collection on the one side with a reference and matching foreign key on the many side. [pause short] Many-to-many uses skip navigations when there's no extra data on the link, [pause short] or an explicit join entity like OrderLine when the pairing carries its own fields. [pause short] One-to-one always needs an explicit unique index on its foreign key, because convention alone can't guarantee only one. [pause short] And finally, navigation properties stay null or empty until you fetch them with dot Include, because they don't load automatically. [pause short]
+
+That's the end of this lesson on relationships. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

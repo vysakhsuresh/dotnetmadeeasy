@@ -1,0 +1,123 @@
+Projection. [pause short] In this lesson, you'll learn how to reshape your data using Select, [pause short] and how to flatten nested lists using Select Many. [pause short]
+
+Filtering with Where decides which items survive, [pause short] but those surviving items keep their exact original shape. [pause short] Quite often, that's not what you want to pass back to a caller. [pause short] An internal web A P I shouldn't hand out full employee records with sensitive salary data to a public endpoint. [pause short] And a report doesn't need every detail of an order, [pause short] just the customer's name and the total. [pause short] Projection is how link transforms each item into whatever shape you actually need. [pause short] We'll cover Select for transforming items one by one, [pause short] and Select Many for flattening nested lists into a single sequence. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Projection means turning each item in a sequence into something else. [pause short] That could be a completely different type, [pause short] a smaller set of properties, [pause short] or a calculated value. [pause short] Select does this one item at a time, [pause short] taking one item in and giving one item out. [pause short] Select Many is used when each item contains its own list of sub-items, [pause short] and you want to merge all of those separate lists into one flat result. [pause short]
+
+Now for a closer technical look. [pause short] In code, Select is a generic method with two type parameters, [pause short] T Source for the input type, [pause short] and T Result for the output type. [pause short] It takes an I Enumerable of T Source, [pause short] and a function that transforms each T Source into a T Result. [pause short] That's the crucial difference from Where. [pause short] Where always returns the exact same type it received. [pause short] Select can return a completely different shape. [pause short] Select Many takes an input sequence, [pause short] but its selector function returns an I Enumerable of T Result for each input item. [pause short] Select Many then takes all of those inner sequences, [pause short] and flattens them into a single, combined I Enumerable of T Result. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Without a dedicated projection tool, reshaping data requires a manual loop and a list to collect results. [pause short] You'd create a new list of data transfer objects, [pause short] loop over every product with a foreach loop, [pause short] and add a new data transfer object for each item. [pause short] A data transfer object, or D T O for short, [pause short] is a lightweight object designed purely to move specific data around. [pause short]
+
+With Select, that whole loop shrinks down to one line. [pause short] You call products dot Select, [pause short] and pass a lambda expression that creates a new D T O from each product's name and price. [pause short]
+
+This transformation from internal domain model to D T O is one of the single most common jobs for link in real applications. [pause short] Any A P I layer that needs to hide internal details does this exact work. [pause short]
+
+Select Many solves a related problem. [pause short] What happens when each item doesn't map to a single value, [pause short] but to an entire collection? [pause short] For example, each customer order has multiple line items, [pause short] and you want one flat list of every line item across every order. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let me paint a visual comparison between Select and Select Many. [pause short]
+
+With Select, it's one item in, one item out. [pause short] If you pass a list containing Order one, Order two, and Order three, [pause short] and project each order to its Customer Name, [pause short] you get a sequence of three names: Ana, Ben, and Cara. [pause short]
+
+With Select Many, it's one item in, many items out, all flattened together. [pause short] If Order one contains Line one and Line two, [pause short] and Order two contains Line three, [pause short] calling Select Many on the line items yields Line one, Line two, and Line three, all in a single flat list. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how Select Many flattens data step by step. [pause short]
+
+Step one. For each outer item, run the selector function. [pause short] The function returns an inner sequence for that item, [pause short] like an order's personal list of line items. [pause short]
+
+Step two. Yield every item from that inner sequence. [pause short] Instead of returning the inner list as a single object, [pause short] each item inside that list is handed out individually into the final output. [pause short]
+
+Step three. Move to the next outer item and repeat. [pause short] The end result is one single flat sequence, [pause short] with no nesting left behind. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at some C sharp code using Select. [pause short]
+
+First, we define two records. [pause short] Product holds an ID, Name, Category, Price, and Stock level. [pause short] Product D T O holds just a Name and Price. [pause short]
+
+We create a list with two products: a Wireless Mouse for twenty-four dollars and ninety-nine cents, [pause short] and a Standing Desk for three hundred and forty-nine dollars. [pause short]
+
+Our first Select example reshapes each Product into a Product D T O. [pause short] We write products dot Select, [pause short] passing a lambda p arrow new Product D T O, [pause short] giving it p dot Name and p dot Price. [pause short]
+
+Our second example projects into an anonymous type, [pause short] which is great for quick temporary shapes. [pause short] We write products dot Select, [pause short] creating an object with p dot Name, [pause short] and a Discounted Price property equal to p dot Price times zero point nine. [pause short] Looping over the summaries prints Wireless Mouse at twenty-two forty-nine, [pause short] and Standing Desk at three hundred and fourteen dollars and ten cents. [pause short]
+
+Select also has an index-aware overload, just like Where. [pause short] We write products dot Select, taking p and index, [pause short] and returning a string with index plus one followed by the product name. [pause short] That produces numbered lines: one dot Wireless Mouse, and two dot Standing Desk. [pause short]
+
+Now let's look at Select Many for flattening nested collections. [pause short]
+
+We have an Order record containing an ID, Customer Name, and a list of string line items. [pause short] Our orders list has Ana with Mouse and Keyboard, [pause short] Ben with Desk Lamp, [pause short] and Cara with Headphones, Chair, and Mouse. [pause short]
+
+If you use Select on orders dot LineItems, [pause short] you get a sequence of lists. [pause short] That's three separate lists inside an outer sequence. [pause short] It's nested, not flat. [pause short]
+
+When you use Select Many on orders dot LineItems, [pause short] link flattens all those items into one single sequence of six strings: [pause short] Mouse, Keyboard, Desk Lamp, Headphones, Chair, and Mouse. [pause short]
+
+Select Many also has a two-argument overload that lets you keep a reference to the outer item. [pause short] We call Select Many, passing o arrow o dot LineItems as the first argument. [pause short] The second argument is a lambda taking order and item, [pause short] returning an anonymous object with order dot CustomerName and the item. [pause short] Looping over the result prints Ana ordered Mouse, [pause short] Ana ordered Keyboard, [pause short] Ben ordered Desk Lamp, [pause short] and so on for every item. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real web A P I, you might have a product catalog endpoint. [pause short] The internal Product entity has fields like a database primary key and an internal supplier code that should never be shown to external users. [pause short]
+
+We create a Product A P I Response record containing only Name, Category, Price, and a boolean for In Stock. [pause short]
+
+Inside our Get Products controller method, we call products dot Select. [pause short] For each product p, we build a new Product A P I Response, [pause short] passing p dot Name, p dot Category, p dot Price, [pause short] and checking if p dot Stock is greater than zero for the boolean. [pause short]
+
+Notice that the database ID and the supplier code are completely omitted. [pause short] Select performs that boundary cleanup, [pause short] ensuring safe data leaves your A P I. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a factory assembly line. [pause short]
+
+Select is like a transformation station. [pause short] A part enters the station, gets modified, and comes out transformed. [pause short] One part goes in, one transformed part comes out every time. [pause short]
+
+Select Many is like a disassembly station. [pause short] A single incoming box arrives on the belt. [pause short] The station unpacks the box and places every individual item directly onto the main conveyor belt. [pause short] Instead of moving boxes containing items, every item now travels individually down the line. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let me explain how Select Many works under the hood. [pause short]
+
+Conceptually, Select Many uses two nested foreach loops and yield return. [pause short] The outer loop iterates through each outer item in the source sequence. [pause short] The inner loop iterates through every inner item returned by the selector function, [pause short] and yield returns each inner item one by one. [pause short]
+
+Just like Where, both Select and Select Many are yield return iterators. [pause short] Nothing runs when you define the query. [pause short] Items are transformed lazily, one at a time, only as the consuming code asks for them. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think Select can filter items. [pause short] It can't. [pause short] Select never removes items from a sequence. [pause short] It always outputs exactly as many items as came in. [pause short] If you want fewer items in a different shape, use Where first to filter, [pause short] and then Select to transform. [pause short]
+
+Second, beginners often get confused between Select returning a list of lists, and Select Many flattening them. [pause short] If your projection lambda returns a collection, like o arrow o dot LineItems, [pause short] using Select leaves you with nested lists. [pause short] If you want a single flat list containing all the elements from every sub-collection, reach for Select Many. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using Select when you actually needed Select Many. [pause short] Writing orders dot Select on LineItems gives you an I Enumerable of list of string, [pause short] which is a list of lists. [pause short] Whenever your projection returns a collection that you want merged into one sequence, use Select Many. [pause short]
+
+The second mistake is projecting before filtering. [pause short] If you call Select to create a new D T O for every product, [pause short] and then call Where to filter for prices over fifty dollars, [pause short] you've wasted memory creating D T Os for products you immediately throw away. [pause short] Always filter first with Where, then project with Select. [pause short] That way, you only transform items that actually survive the filter. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use Select when you need to transform each item into a new shape, [pause short] such as mapping entities to D T Os, [pause short] extracting a single property, [pause short] or computing a new value. [pause short] Use it whenever you want a strict one-to-one mapping. [pause short]
+
+Use Select Many when each item's projection is itself a collection, [pause short] and you want all items from those collections merged into a single flat sequence. [pause short] It's ideal for flattening one-to-many relationships, [pause short] like an order's line items, a customer's orders, or a department's employees. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Select turns each item into something else, one for one. [pause short] Select Many takes items that contain groups, [pause short] and merges every group into one flat list. [pause short] Remember, Select never changes the item count. [pause short] If your lambda returns a collection, you probably want Select Many. [pause short] And always filter before you project, so you don't build shapes you're going to discard. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Select transforms each item into a new shape, one-to-one, [pause short] making it the standard tool for mapping database entities to D T Os. [pause short]
+
+Select Many flattens nested inner collections into a single merged sequence, [pause short] perfect for working with one-to-many relationships. [pause short]
+
+Both methods offer index-aware overloads, [pause short] letting you access an item's position during transformation. [pause short]
+
+Always filter your data with Where before projecting with Select, [pause short] to avoid doing extra transformation work on items you're about to discard. [pause short]
+
+And like Where, both Select and Select Many use yield return, [pause short] meaning they execute lazily and re-run each time you iterate over the results. [pause short]
+
+That's the end of this lesson on projection. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.
