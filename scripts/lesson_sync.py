@@ -77,16 +77,31 @@ def split_camel(t):
     return re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', t)
 
 
+ORDINALS = {'first': '1', 'second': '2', 'third': '3', 'fourth': '4', 'fifth': '5', 'sixth': '6',
+            'seventh': '7', 'eighth': '8', 'ninth': '9', 'tenth': '10', 'one': '1', 'two': '2', 'three': '3',
+            'four': '4', 'five': '5', 'six': '6'}
+SUFFIXES = ('ations', 'ation', 'ities', 'ity', 'ments', 'ment', 'ness', 'ings', 'ing', 'ies', 'ied',
+            'ers', 'er', 'ed', 'ly', 'es', 'ty', 's')
+
+
+def stem(w):
+    if w in ORDINALS:
+        return ORDINALS[w]
+    for suf in SUFFIXES:
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            w = w[:-len(suf)]
+            break
+    return w[:7]
+
+
 def content_words(text):
     t = LA.speak_form(split_camel(text))
     t = re.sub(r'[^A-Za-z0-9 ]+', ' ', t).lower()
     words = []
     for w in t.split():
-        if w in STOP or len(w) < 2:
+        if w in STOP or (len(w) < 2 and not w.isdigit()):
             continue
-        if len(w) > 4 and w.endswith('s'):
-            w = w[:-1]
-        words.append(w)
+        words.append(stem(w))
     return words
 
 
@@ -147,15 +162,29 @@ def match(sentences, blocks):
     bnorm = [math.sqrt(sum((idf[w]) ** 2 for w in c)) or 1 for c in bw]
     sw = [Counter(content_words(s)) for _, s in sentences]
 
-    def sim(i, j):
-        common = sw[i].keys() & bw[j].keys()
-        if not common:
-            return 0.0
-        num = sum(idf[w] ** 2 for w in common)
-        snorm = math.sqrt(sum(idf.get(w, 1.0) ** 2 for w in sw[i])) or 1
-        return num / (snorm * bnorm[j])
+    # every word (stop words too) for headings like "What is it?" that are all common words
+    def raw(t):
+        return set(stem(w) for w in re.sub(r'[^a-z0-9 ]+', ' ', LA.speak_form(split_camel(t)).lower()).split())
+    braw = [raw(b['text']) if b['tag'] in ('h2', 'h3', 'h4') else None for b in blocks]
+    sraw = [raw(s) for _, s in sentences]
+    snorm2 = [sum(idf.get(w, 1.0) ** 2 for w in c) or 1 for c in sw]
 
-    S, B, JUMP = len(sentences), len(blocks), 0.015
+    def sim(i, j):
+        score = 0.0
+        common = sw[i].keys() & bw[j].keys()
+        if common:
+            num = sum(idf[w] ** 2 for w in common)
+            cosine = num / (math.sqrt(snorm2[i]) * bnorm[j])
+            coverage = num / snorm2[i]          # how much of the sentence this block explains
+            score = 0.5 * cosine + 0.5 * coverage
+        if braw[j] and sraw[i]:
+            jac = max(len(braw[j] & sraw[i]) / len(braw[j] | sraw[i]),
+                      0.9 * len(braw[j] & sraw[i]) / len(braw[j]) if len(braw[j]) >= 3 else 0)
+            if jac >= 0.6:
+                score += 1.5 * jac               # the narrator is reading out this heading
+        return score - 1e-4 * j                  # on a tie, move on as late as possible
+
+    S, B, JUMP = len(sentences), len(blocks), 0.03
     NEG = -1e9
     # dp[j] = best score with current sentence assigned to block j
     prev = [sim(0, j) - JUMP * j for j in range(B)]
