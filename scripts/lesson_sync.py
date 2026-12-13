@@ -127,7 +127,10 @@ def align(mp3, words):
     d.process_raw(pcm, full_utt=True)
     d.end_utt()
     out = []
-    for seg in d.seg():
+    segs = d.seg()
+    if segs is None:      # no alignment found for this recording
+        return out
+    for seg in segs:
         w = re.sub(r'\(\d+\)$', '', seg.word)
         if w in ('<s>', '</s>', '<sil>', '[NOISE]'):
             continue
