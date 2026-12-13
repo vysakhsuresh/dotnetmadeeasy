@@ -203,7 +203,7 @@ def main():
             f'  <link rel="stylesheet" href="{FONT_CSS}" media="print" onload="this.media=\'all\'" /><noscript><link rel="stylesheet" href="{FONT_CSS}" /></noscript>',
             '\n'.join('  ' + line for line in CONSENT_HEAD.splitlines()),
             '  ' + ADSENSE,
-        ] + (['  <script src="/assets/lesson-audio.js" defer></script>'] if slug in audio['lessons'] else []))
+        ] + (['  <script src="/assets/narration-sync.js" defer></script>', '  <script src="/assets/lesson-audio.js" defer></script>'] if slug in audio['lessons'] else []))
         out, n = re.subn(r'  <title>.*?(?=\n\s*<style id="standalone-page-reset">)', lambda m: head, out, count=1, flags=re.S)
         assert n == 1, f'{href}: head block not found'
 
