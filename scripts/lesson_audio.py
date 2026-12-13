@@ -383,10 +383,22 @@ def build(selection, out_dir, force):
 
 
 def write_index(manifest):
-    """audio-index.json: the small file the course player and lesson pages read."""
+    """src/audio-index.all.json: every lesson that has narration, with its length.
+    The live audio-index.json (what the players read) only changes with `publish`,
+    so building more audio never points the site at files that aren't online yet."""
     index = {'base': AUDIO_BASE, 'lessons': {slug: m['seconds'] for slug, m in sorted(manifest.items())}}
+    with open(os.path.join(ROOT, 'src', 'audio-index.all.json'), 'w', encoding='utf-8') as fh:
+        fh.write(json.dumps(index, separators=(',', ':')) + '\n')
+
+
+def publish(selection, base):
+    """Write the live audio-index.json for the chosen lessons (or all), served from `base`."""
+    manifest = json.load(open(MANIFEST, encoding='utf-8'))
+    slugs = sorted(manifest) if selection == ['all'] else [f[:-5] for f in lesson_files(selection)]
+    index = {'base': base, 'lessons': {s: manifest[s]['seconds'] for s in slugs if s in manifest}}
     with open(AUDIO_INDEX, 'w', encoding='utf-8') as fh:
         fh.write(json.dumps(index, separators=(',', ':')) + '\n')
+    print(f'audio-index.json: {len(index["lessons"])} lessons from {base}')
 
 
 def check(selection):
@@ -435,5 +447,8 @@ if __name__ == '__main__':
         build(sel, out, '--force' in rest)
     elif cmd == 'status':
         status()
+    elif cmd == 'publish':
+        base = rest[rest.index('--base') + 1] if '--base' in rest else AUDIO_BASE
+        publish([a for a in sel if a != base], base)
     else:
         raise SystemExit(__doc__)
