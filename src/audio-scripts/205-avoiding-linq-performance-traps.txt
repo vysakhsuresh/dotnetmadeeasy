@@ -1,0 +1,129 @@
+Avoiding LINQ performance traps. [pause short] In this lesson, you'll learn how to spot and fix common mistakes that make your apps slow down once they hit the real world. [pause short]
+
+Here's the scary thing about these mistakes. [pause short] They all compile perfectly, [pause short] and they usually look completely normal during a code review. [pause short] That's why they're so expensive once your app is actually running for real users. [pause short]
+
+Up until now, you've learned how I Queryable and I Enumerable work, [pause short] how to build your own operators, [pause short] and the difference between LINQ to Objects and LINQ to Entities. [pause short] Those lessons taught you how to use the tools correctly. [pause short] This lesson looks at the opposite side. [pause short] We'll look at the real performance mistakes developers make most often. [pause short] These are errors that often run fine in a small test database, [pause short] but reveal their true cost when they hit production-scale data. [pause short]
+
+We'll walk through five real traps. [pause short] These include repeating a query that didn't need to run again, [pause short] the N plus one query problem, [pause short] pulling too much data into memory, [pause short] forgetting to disable tracking on read-only queries, [pause short] and using too many intermediate To List calls. [pause short] We'll see exactly why these cost you performance, [pause short] and I'll give you a concrete checklist to verify a query's real cost instead of just guessing. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A LINQ performance trap is code that looks reasonable, [pause short] and it produces the correct results, [pause short] but it does way more work than the task actually requires. [pause short] It might re-run a database query unnecessarily, [pause short] issue hundreds of small queries when one would do, [pause short] pull far more data across the network than needed, [pause short] or track entities that will never be modified. [pause short]
+
+Now for the technical definition. [pause short] All five traps violate the core rules of how these tools execute. [pause short] They ignore the fact that I Queryable execution is deferred and re-runs every time it's materialized. [pause short] They forget that E F Core translates LINQ into real SQL with a network round trip attached, [pause short] that change tracking has a cost for every entity, [pause short] and that streaming operators don't buffer data. [pause short] None of these are compiler errors. [pause short] They're just violations of the execution model. [pause short]
+
+This lesson exists because the danger isn't the syntax. [pause short] It's that a mistake looks almost identical to the correct version at a glance. [pause short] Recognizing the shape of these traps is what actually prevents them from reaching production. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that LINQ performance bugs rarely look like bugs. [pause short] If you forget a null check, the app crashes loudly right at the mistake. [pause short] But these traps don't. [pause short] If you run a foreach loop over the same I Queryable variable twice, [pause short] you'll get the correct data every time. [pause short] It just quietly re-runs the whole query against the database each time. [pause short] A loop that queries for every item might work flawlessly with ten test rows, [pause short] but it'll become visibly slow once you have thousands of rows. [pause short] These mistakes are dangerous because they're invisible during casual local testing. [pause short]
+
+The solution is a curated tour. [pause short] We'll look at five traps, [pause short] showing the suspicious code next to the fix, [pause short] and explaining the why using the mechanics of deferred execution, [pause short] expression trees, [pause short] change tracking, [pause short] and streaming iterators. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the five traps and what they cost you. [pause short]
+
+First is repeated enumeration. [pause short] This re-runs the whole query, [pause short] costing a fresh round trip and SQL execution every time. [pause short] This violates the principle of deferred execution and I Queryable materialization. [pause short]
+
+Second is N plus one queries. [pause short] This is where one query accidentally becomes hundreds or thousands. [pause short] This is a misuse of navigation properties and joins. [pause short]
+
+Third is over-fetching before filtering. [pause short] This pulls far more rows or columns than the result actually needs. [pause short] This happens when you confuse server-side and client-side evaluation. [pause short]
+
+Fourth is missing As No Tracking. [pause short] This means you pay for snapshotting and change-tracking overhead with zero payoff. [pause short] This is a misuse of tracking versus no-tracking. [pause short]
+
+And fifth is the unnecessary To List call. [pause short] This breaks query composition and forces the data to materialize too early. [pause short] This again violates deferred execution and the difference between I Queryable and I Enumerable. [pause short]
+
+Notice the pattern. [pause short] Every one of these traces back to a mechanism you already know. [pause short] This lesson is just teaching you to recognize when those mechanisms have been misused. [pause short]
+
+[pause long] Trap one, multiple enumeration of an un-materialized query. [pause short]
+
+Let's look at the mistake. [pause short] We create an I Queryable called query that looks for products where the stock is greater than zero. [pause short] Then, we call query dot Count, [pause short] then we take ten and call To List, [pause short] and then we call query dot Any. [pause short] This hits the database three separate times. [pause short]
+
+Here's the fix. [pause short] We call To List Async right at the start and store the result in a list called products. [pause short] Now, when we check the count, [pause short] take the first ten, [pause short] or check if any exist, [pause short] we're just working with the list in memory. [pause short] That's only one round trip. [pause short]
+
+Why is this dangerous? [pause short] An I Queryable is a description of a query, [pause short] not the result itself. [pause short] Every single materializing call, [pause short] like Count, [pause short] Any, [pause short] To List, [pause short] or a foreach loop, [pause short] re-executes the entire query from scratch. [pause short] This is also true in LINQ to Objects. [pause short] An un-materialized I Enumerable built with yield return re-runs its logic every time you loop through it. [pause short] If that logic is expensive, [pause short] you pay that cost every time. [pause short]
+
+The fix is always the same. [pause short] Materialize once, deliberately, into a concrete collection like a list or an array, [pause short] the moment you know you'll need the results more than once. [pause short]
+
+[pause long] Trap two, the N plus one query problem. [pause short]
+
+This is the most common and damaging E F Core performance bug. [pause short]
+
+In the mistake version, we fetch a list of orders using To List Async. [pause short] That's query number one. [pause short] Then, we loop through those orders and print the customer's name. [pause short] Because the customer wasn't loaded, [pause short] E F Core runs one new query per order to fetch the customer. [pause short] If you have ten orders, [pause short] you have one query for the list, [pause short] plus ten for the customers. [pause short] That's N plus one. [pause short]
+
+The fix is to use eager loading with Include. [pause short] By adding Include for the customer, [pause short] E F Core uses a SQL join to get everything in one go. [pause short] Now, it's just one query, [pause short] regardless of how many orders you have. [pause short]
+
+If you only need a few fields, [pause short] like just the customer's name, [pause short] a Select projection is even better. [pause short] You can project into a new object with the order ID and the customer name. [pause short] This is still one query with one join, [pause short] but it's narrower because it only fetches the columns you need. [pause short]
+
+The key to solving N plus one is to reshape the query to fetch everything in a single round trip. [pause short] Never try to make the individual small queries faster. [pause short]
+
+[pause long] Trap three, pulling more data into memory than the task needs. [pause short]
+
+In the mistake version, we call To List Async on the products table first. [pause short] This pulls every row and every column into memory. [pause short] Then, we filter for products under twenty dollars and select just the name. [pause short]
+
+The fix is to filter and project close to the database. [pause short] We put the Where and Select calls before the To List Async. [pause short] Now, the database narrows the rows and the columns, [pause short] and only the final result is sent over the wire. [pause short]
+
+Why is this dangerous? [pause short] Calling To List Async before filtering means you're pulling the whole table into C sharp just to throw most of it away. [pause short] This is the difference between client-side and server-side evaluation. [pause short] By keeping the work in the I Queryable chain, [pause short] E F Core turns it into a narrow WHERE and SELECT in SQL, [pause short] which the database can do very efficiently. [pause short]
+
+The rule of thumb is to keep your Where and Select as far to the left as possible, [pause short] as close to the data source as the logic allows, [pause short] and materialize only once at the very end. [pause short]
+
+[pause long] Trap four, missing As No Tracking on a read-only query. [pause short]
+
+Imagine a web endpoint that returns products as JASON. [pause short] In the mistake version, we just call To List Async. [pause short] By default, E F Core tracks these entities. [pause short]
+
+The fix is to add As No Tracking before the To List Async. [pause short]
+
+Why is this dangerous? [pause short] Every tracked entity costs a snapshot of its original values and an entry in the change tracker. [pause short] This uses memory and CPU. [pause short] If you're just returning a read-only list and you'll never call Save Changes, [pause short] you're paying this cost for zero benefit. [pause short] On a high-traffic endpoint, this becomes a real, avoidable tax. [pause short]
+
+The rule is simple. [pause short] Ask yourself, [pause short] will anything this query returns be modified and saved? [pause short] If the answer is no, [pause short] As No Tracking is free performance. [pause short]
+
+[pause long] Trap five, unnecessary intermediate To List calls breaking composition. [pause short]
+
+In the mistake version, we have a query for products with stock, [pause short] and we call To List right there. [pause short] Then we apply another filter for price and call To List again. [pause short]
+
+The fix is to compose first and materialize once. [pause short] We chain both Where clauses together and then call To List Async at the end. [pause short] Now, both filters are translated to SQL in one round trip. [pause short]
+
+Why is this dangerous? [pause short] An intermediate To List does two things. [pause short] First, it forces the data to load earlier than necessary. [pause short] Second, it silently switches the query from LINQ to Entities to LINQ to Objects. [pause short] The second filter for price never even reaches the database, [pause short] it runs in memory. [pause short] By keeping the chain as an I Queryable, [pause short] E F Core can translate the whole thing together more efficiently. [pause short]
+
+[pause long] An analogy to help this stick. [pause short]
+
+Imagine ordering supplies for five hundred stores from a central warehouse. [pause short] The efficient way is to make one big list and send one truck on a well-planned route. [pause short] That's like using Include or a good projection. [pause short] The trap is sending five hundred separate trucks, [pause short] one for each store. [pause short] Technically, every store gets its supplies, [pause short] but you've wasted a huge amount of fuel and time. [pause short] N plus one happens exactly like that, [pause short] one line of ordinary-looking code at a time. [pause short]
+
+[pause long] Under the hood, how to actually verify a query's real cost. [pause short]
+
+Instead of guessing, use this checklist. [pause short]
+
+Step one, look at the actual generated SQL. [pause short] You can call To Query String on any I Queryable to see the exact SQL E F Core will run. [pause short] Or, use logging to watch the statements as they're sent. [pause short] If you see the same shape of query repeating in a loop, [pause short] you've found an N plus one problem. [pause short]
+
+Step two, measure, don't estimate. [pause short] Use a profiler to see real round trips and row counts against realistic data. [pause short] For in-memory performance, use Benchmark Dot Net for repeatable measurements. [pause short]
+
+Step three, test against realistic data volumes, not toy datasets. [pause short] These traps are invisible with ten rows [pause short] but obvious with ten thousand. [pause short] A query that feels fast locally proves nothing about its behavior in production. [pause short]
+
+Step four, don't guess. [pause short] All these traps are detectable. [pause short] Repeated enumeration and N plus one show up in logs. [pause short] Missing As No Tracking shows up in memory profiling. [pause short] Over-fetching shows up as too many columns in your SQL. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think N plus one only matters for huge datasets. [pause short] While it's more visible at scale, [pause short] the extra trips are still there for small sets. [pause short] The real danger is that the code passes review because the symptoms are mild, [pause short] but the defect is still there. [pause short] When the data grows, the code breaks. [pause short]
+
+Second, some think As No Tracking and repeated enumeration are unrelated. [pause short] Actually, they compound. [pause short] A tracked query that's enumerated multiple times pays the tracking cost every single time. [pause short] Fixing both is what makes a query genuinely optimized. [pause short]
+
+[pause long] When should you use this checklist? [pause short]
+
+Apply this scrutiny when you're reviewing code that loops over a collection and touches a navigation property or runs a query inside that loop. [pause short] Also, check any query whose results are used more than once in a method, [pause short] any purely read-only endpoint, [pause short] or any LINQ chain that has a To List call before the final line. [pause short]
+
+But don't over-apply it. [pause short] Not every intermediate To List is wrong. [pause short] Sometimes you need a concrete snapshot before changing a collection, [pause short] or you need to break a step that E F Core can't translate. [pause short] And don't spend hours micro-optimizing a low-traffic admin tool. [pause short] Measure first, then spend your effort. [pause short]
+
+The rule of thumb is, filter and project as early as possible, [pause short] materialize exactly once, [pause short] and fetch related data in the original query. [pause short] When in doubt, [pause short] look at the SQL and measure. [pause short]
+
+[pause long] A mental model to take away. [pause short]
+
+One query, once, as narrow as possible, and as close to the data as possible. [pause short]
+
+Remember these points. [pause short] An I Queryable re-runs on every materialization, [pause short] so materialize once, deliberately. [pause short] A loop that queries per item is N plus one, [pause short] so fetch related data in the original query instead. [pause short] Filter and project before materializing, not after. [pause short] If you aren't saving changes, use As No Tracking. [pause short] An intermediate To List silently ends translation for everything after it. [pause short] And when you're unsure, [pause short] look at the SQL and measure. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Repeated enumeration of an un-materialized I Queryable re-runs the whole query every time. [pause short] N plus one queries are the most common E F Core bugs, [pause short] and you fix them with Include or a well-shaped projection. [pause short] Always filter and project before materializing to keep the work on the server. [pause short] As No Tracking is free performance for any query that won't be saved. [pause short] Unnecessary intermediate To List calls force early materialization and stop SQL translation. [pause short] Finally, verify a query's real cost with To Query String, logging, or a profiler against realistic data volumes. [pause short]
+
+That's the end of this lesson on avoiding LINQ performance traps. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on. [pause short]

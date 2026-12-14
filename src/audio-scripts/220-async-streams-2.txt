@@ -1,0 +1,109 @@
+Merging async streams. [pause short] By the end of this lesson, you'll know how to handle several async streams at once, [pause short] how to use channels to coordinate them, [pause short] and where the hidden costs of async streams lie. [pause short]
+
+Earlier in this course, you met I async enumerable of T and await foreach. [pause short] This is a sequence of values where getting the next one might require waiting, [pause short] and you consume them one item at a time. [pause short] That's fine for a single stream. [pause short] But what if you have several independent async streams, [pause short] like multiple live sensor feeds, several A P I sources, or several open connections? [pause short] You'll want to process items from all of them as they arrive, [pause short] rather than draining one stream completely before starting the next. [pause short]
+
+This is harder than it sounds. [pause short] A single await foreach loop is sequential by design. [pause short] It can't race ahead to check a second stream while it's waiting on the first. [pause short] To get real concurrency across multiple streams, you need a coordination point. [pause short] In this lesson, you'll build that point using a Channel of T as a merge point for multiple producers. [pause short] We'll also look at how cancellation works with internal awaits, [pause short] and we'll examine the per item overhead of async streams so you know when it actually matters. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Merging async streams means combining several independent I async enumerable sources into a single stream. [pause short] A consumer can then use await foreach over that single stream. [pause short] Items show up in whatever order they become available across all the sources, [pause short] not grouped by which source produced them. [pause short]
+
+Now for the technical definition. [pause short] A single await foreach loop calls Move Next Async on one enumerator, [pause short] one call at a time. [pause short] This is inherently sequential. [pause short] There's no built in language tool to await foreach over several sources at once, interleaved by arrival time. [pause short] To do this, you need an explicit fan in. [pause short] This means one or more producer tasks, each draining its own source stream and writing into a single shared, thread safe hand off point. [pause short] This is exactly what a Channel of T does. [pause short] The consumer then await foreach s over the channel, [pause short] seeing a merged stream of everything the producers wrote. [pause short]
+
+You might wonder why you can't just use Task dot When All. [pause short] Task dot When All coordinates a fixed set of tasks that each produce one final value. [pause short] An async stream produces many values over an open ended period of time. [pause short] You want to react to each item as it shows up, [pause short] not wait for every stream to finish before seeing anything. [pause short] That's a different kind of problem, [pause short] which is why merging streams needs its own pattern. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that naively combining streams is either slow or unfair. [pause short] Imagine you have three live async streams, [pause short] like three exchange feeds. [pause short] You need to react to whichever one has a new item as soon as it does. [pause short] If you just loop through each stream and call await foreach on the first one, [pause short] you'll drain stream one completely before ever looking at stream two or three. [pause short] Even if stream two has ten items waiting, you won't see them. [pause short] That's not concurrent processing, [pause short] it's just processing them one after another. [pause short]
+
+What's needed is genuine concurrency. [pause short] Each source stream should advance independently on its own schedule, [pause short] with items surfacing to the consumer in the order they actually arrive. [pause short]
+
+The solution is to use a channel as a fan in point. [pause short] Give every source stream its own independent producer task, [pause short] and have them all write into one shared Channel of T. [pause short] Then, let a single consumer read from that channel. [pause short] Each producer advances at its own pace. [pause short] The channel is a thread safe, purpose built structure that handles multiple concurrent writers and one reader. [pause short] This avoids the danger of hand rolling your own shared state coordination. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's visualize merging N async streams through a channel. [pause short] Stream one, stream two, and stream three each have their own producer task. [pause short] These all go into one shared Channel of T. [pause short] That channel then feeds into a single consumer's await foreach loop. [pause short] Each producer advances independently, [pause short] and the consumer sees a single, arrival ordered stream. [pause short]
+
+[pause long] How it works. [pause short]
+
+Here's how to build the merge, step by step. [pause short]
+
+Step one, create one shared channel. [pause short] Every producer writes into the same Channel of T, [pause short] and the consumer reads from that same channel's reader. [pause short]
+
+Step two, spawn one producer task per source stream. [pause short] Each task runs its own await foreach over its own source, [pause short] writing each item into the channel as soon as it arrives. [pause short] No producer waits on any other producer. [pause short]
+
+Step three, complete the channel once every producer is done. [pause short] You use Task dot When All over the producer tasks, [pause short] then call channel dot Writer dot Complete. [pause short] This is what lets the consumer's loop end naturally instead of waiting forever. [pause short]
+
+Step four, the consumer await foreach s over the channel. [pause short] This is a simple, sequential loop. [pause short] The concurrency already happened upstream among the producers, [pause short] so the consumer just sees a single merged stream. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a general purpose merge helper. [pause short] This method, called Merge Async, combines any number of async streams of the same type into one. [pause short]
+
+First, it creates an unbounded channel using Channel dot Create Unbounded of T. [pause short]
+
+Then, it defines a local async function called Pump Async. [pause short] This function takes a source stream and uses await foreach to read items from it. [pause short] It uses source dot With Cancellation to handle the cancellation token. [pause short] Each item it receives is written to the channel using await channel dot Writer dot Write Async. [pause short]
+
+Next, it creates an array of producer tasks by selecting each source and calling Pump Async. [pause short]
+
+To handle completion, it uses Task dot When All on the producers. [pause short] It attaches a Continue With block that calls channel dot Writer dot Try Complete, [pause short] passing in any exceptions that occurred. [pause short] This ensures a failure in one source surfaces to the consumer rather than vanishing. [pause short]
+
+Finally, it uses await foreach over channel dot Reader dot Read All Async, [pause short] and uses yield return to send each item back to the caller. [pause short]
+
+[pause long] A real world example. [pause short]
+
+Imagine a trading dashboard subscribed to live price ticks from several exchanges. [pause short] You'd have three streams: nyse stream, nasdaq stream, and lse stream. [pause short]
+
+You'd pass these into the Merge Async method. [pause short] Then, you'd use await foreach to get each Price Tick. [pause short] Inside the loop, you'd call dashboard dot Update Price. [pause short] This reacts to whichever exchange ticks first. [pause short] NYSE, NASDAQ, and LSE all advance independently, [pause short] and nothing waits for one feed to be exhausted before reacting to another. [pause short]
+
+Without this merge, you'd have to poll each connection in a round robin, [pause short] which adds latency. [pause short] Or you'd drain one exchange fully before looking at the others, [pause short] which wouldn't work for endless live streams. [pause short] The channel based merge is fair and low latency. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a newsroom with one inbox. [pause short] Picture several foreign correspondents, [pause short] each filing reports independently as news happens in their own city. [pause short] Nobody waits for the Tokyo correspondent to finish their whole day's reports before the London correspondent can file. [pause short] Each report drops into one shared inbox the moment it's ready. [pause short] A single editor works through that inbox in the order reports actually arrive. [pause short] The inbox is the channel, [pause short] the correspondents are the producer tasks, [pause short] and the editor's pass through the inbox is the consumer's await foreach. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+First, let's talk about cancellation. [pause short] You know about dot With Cancellation on the consuming side, [pause short] and the Enumerator Cancellation attribute for wiring tokens into async iterator parameters. [pause short] But merging streams raises the stakes. [pause short] An iterator method can have internal awaits that aren't part of the Move Next Async call, [pause short] like a retry delay or a connection handshake. [pause short] Every single one of those internal awaits needs the token passed to it explicitly, [pause short] or it won't observe cancellation at all. [pause short]
+
+In our Merge Async example, the token appears in three places. [pause short] First, on source dot With Cancellation, [pause short] so a producer stops pulling from a slow source. [pause short] Second, on channel dot Writer dot Write Async, [pause short] so a producer stuck waiting for channel capacity can unblock. [pause short] And third, on the consumer's own channel dot Reader dot Read All Async. [pause short] If you miss any of these, cancelling the token might stop one part of the pipeline while leaving another running. [pause short]
+
+Next, let's look at per item overhead. [pause short] As we've seen, an async method is a state machine. [pause short] Resuming that state machine after a suspension point is real work. [pause short] An async iterator combines two kinds of suspension: pausing at an await, [pause short] and pausing at a yield return. [pause short] Every call to Move Next Async is effectively a resume and run operation on that state machine. [pause short]
+
+If your stream produces a few items with real I O waits, [pause short] this overhead is irrelevant. [pause short] But for a hot async stream producing millions of small items per second, [pause short] this state machine overhead becomes a measurable cost. [pause short] It's generally larger than the cost of a plain synchronous iterator, [pause short] which is just an ordinary method call. [pause short]
+
+To compare, a plain synchronous iterator uses a single state machine resumed with an ordinary method call. [pause short] An async iterator uses a state machine combining both suspension types, [pause short] resumed via Move Next Async, [pause short] which means more moving parts per item. [pause short] The takeaway is to measure your throughput before assuming a hot async stream is free. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some think await foreach is already concurrent because it's async. [pause short] That's not true. [pause short] A single await foreach over a single I async enumerable is strictly sequential. [pause short] It calls Move Next Async, waits for it to complete, processes the item, [pause short] and only then calls Move Next Async again. [pause short] Async here means it doesn't block a thread while waiting, [pause short] it doesn't mean multiple items are processed at once. [pause short]
+
+Second, don't try to parallelize a single stream by calling Move Next Async concurrently from multiple threads on the same enumerator. [pause short] Enumerator members aren't thread safe. [pause short] Doing this creates a race condition on the enumerator's internal state. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one is forgetting to propagate a producer's exception into the merged stream. [pause short] If you start producers with a bare Task dot Run or ignore their results, [pause short] a failure in one source vanishes into an unobserved task. [pause short] Use channel dot Writer dot Try Complete with the exception, [pause short] so the consumer actually sees the error. [pause short]
+
+Mistake two is passing a token to the outer loop but not to internal awaits. [pause short] For example, using dot With Cancellation on the consumer loop, [pause short] but not passing the token to channel dot Writer dot Write Async inside the producer. [pause short] You must thread the token into every internal await along the whole pipeline. [pause short]
+
+Mistake three is assuming a hot async stream has negligible overhead without measuring. [pause short] Don't use I async enumerable for extremely high frequency, low latency production [pause short] purely out of habit. [pause short] Profile your throughput first. [pause short] For very tight loops, batching items or using a plain synchronous producer feeding a channel may be faster. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use this pattern when you have genuinely independent sources, [pause short] like multiple live feeds or paginated sources that should be consumed concurrently. [pause short] It's also right when fairness matters, [pause short] and you need items processed in arrival order across sources. [pause short]
+
+Don't use it for a single stream, [pause short] a plain await foreach is enough. [pause short] And remember to measure your performance at extreme throughput. [pause short]
+
+[pause long] A mental model. [pause short]
+
+One stream equals a plain await foreach, which is inherently sequential. [pause short] Many streams concurrently equals one producer task per source, [pause short] all writing into one shared Channel of T, [pause short] with one consumer reading the result. [pause short]
+
+Remember that await foreach doesn't mean multiple items are in flight at once. [pause short] The Channel of T is your coordination point, [pause short] not manual locking or shared collections. [pause short] Thread your cancellation token into every internal await. [pause short] And remember that each Move Next Async is a state machine resume, [pause short] which is cheap, but adds up at extreme speeds. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A single await foreach is sequential, [pause short] so concurrency across multiple streams requires a coordination point. [pause short] A Channel of T is an excellent merge point, [pause short] where independent producers write and one consumer reads the arrival ordered result. [pause short]
+
+Always route producer exceptions into the channel using Try Complete [pause short] so failures reach the consumer. [pause short] A cancellation token must be threaded into every internal await in the pipeline, [pause short] because nothing propagates it automatically. [pause short] Finally, remember that each Move Next Async call is a state machine resume, [pause short] which is worth measuring for high frequency streams. [pause short]
+
+That's the end of this lesson on merging async streams. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

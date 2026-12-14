@@ -1,0 +1,165 @@
+Reflection. [pause short] In this lesson, [pause short] you'll discover how code can inspect and run other code at runtime, [pause short] and finally understand how so many dot net tools work their magic behind the scenes. [pause short]
+
+Every dependency injection container, [pause short] every jason serializer, [pause short] every object relational mapper, [pause short] and every test runner you've ever used has been reading your code's own metadata back to itself, [pause short] at runtime, [pause short] this whole time. [pause short]
+
+Think about what actually has to happen for System dot Text dot Json to turn your Customer object into text containing a name like Alice and a balance of one hundred. [pause short] Nobody wrote a custom line of code that says, read the Name property, [pause short] and then read the Balance property. [pause short] The serializer has never seen your Customer class before. [pause short] You wrote it, [pause short] the serializer didn't. [pause short] And yet it correctly discovers every public property, [pause short] reads its name, [pause short] reads its value, [pause short] and writes it out. [pause short]
+
+Or think about A S P dot net Core's dependency injection container. [pause short] You register an order service interface to an order service implementation, [pause short] and somehow, [pause short] without you writing a single line to create an OrderService with its three constructor arguments, [pause short] it just works. [pause short] Even for a constructor the container has never seen before. [pause short]
+
+Both of these rely on the exact same underlying capability. [pause short] Code that inspects other code's structure, [pause short] its types, methods, and properties, [pause short] while the program's running, [pause short] and acts on what it finds. [pause short] That's called reflection. [pause short] Once you understand it, [pause short] an enormous amount of how does that even work in the dot net world completely stops being magic. [pause short]
+
+In this lesson, [pause short] you'll learn what reflection actually is, [pause short] meet the core types like Type, [pause short] Assembly, [pause short] MethodInfo, [pause short] and PropertyInfo, [pause short] see how to invoke a method dynamically, [pause short] explore the real-world tools you've already benefited from, [pause short] and look at the real, measurable performance costs that motivate modern alternatives. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] Normally, [pause short] when you write customer dot Withdraw and pass fifty, [pause short] you know at compile time exactly which method you're calling. [pause short] The compiler checked it, [pause short] and that exact call's baked directly into the compiled program. [pause short]
+
+Reflection's the opposite. [pause short] It lets code ask, [pause short] while running, [pause short] what methods does this object's type actually have? [pause short] It discovers the answer as data, [pause short] like a text name and a list of parameters, [pause short] rather than knowing it up front. [pause short] Then, [pause short] it can call whichever method it found based on that discovered information, [pause short] instead of you having written the method's name directly in your source code. [pause short]
+
+Now for the technical definition. [pause short] Reflection's the ability of a dot net program to inspect its own metadata, [pause short] or another assembly's metadata, [pause short] at runtime. [pause short] That metadata includes type definitions, [pause short] members, [pause short] and attributes. [pause short] Reflection lets you dynamically create instances, [pause short] get and set field and property values, [pause short] and invoke methods based on that inspected information, [pause short] rather than through code the compiler resolved beforehand. [pause short] It's built on the fact that every compiled dot net assembly carries rich metadata describing every single type and member it contains, [pause short] right alongside the executable code. [pause short] The C L R, [pause short] and your program, [pause short] can always read that metadata back. [pause short]
+
+Let's compare ordinary code to reflection side by side. [pause short]
+
+With ordinary code, [pause short] such as customer dot Withdraw with fifty, [pause short] the method's resolved at compile time. [pause short] The compiler checks that the call's valid before you run anything, [pause short] and it's fast because it's a direct, statically known call. [pause short]
+
+With reflection, [pause short] you might ask the type for a method called Withdraw as a string, [pause short] and then invoke it on the customer with an array containing fifty. [pause short] The method's resolved by name, [pause short] as text, [pause short] at runtime. [pause short] There's no compile-time check that Withdraw even exists, [pause short] so a simple typo only fails when this code actually runs. [pause short] And it's slower, [pause short] because there's genuine lookup and dispatch overhead on every single call. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why reflection exists, [pause short] look at the problem it solves. [pause short]
+
+Some genuinely useful tools have to work with types they've never seen before. [pause short] Types written by someone else, [pause short] compiled long after the tool itself was created. [pause short] A jason library ships as a compiled package long before your Customer class exists. [pause short] It can't have a hand-written check asking if the object's a Customer for a type it knows nothing about. [pause short] A dependency injection container needs to construct arbitrary services registered by application code that it has no advance knowledge of. [pause short] Without a way to discover a type's shape at runtime, [pause short] none of that generality's possible. [pause short] Every library'd require developers to hand-write serialization or construction code for every single type, [pause short] by hand, [pause short] forever. [pause short]
+
+This created a clear need. [pause short] Developers needed a way for code to ask a type about itself. [pause short] What properties do you have? [pause short] What're their names? [pause short] What're their types? [pause short] What constructors are available? [pause short] And then, [pause short] code needed to act on those answers generically, [pause short] without the calling code having to know the specific type ahead of time. [pause short]
+
+The solution's the System dot Reflection namespace, [pause short] built directly on top of the metadata that every dot net assembly already carries. [pause short] Any type, [pause short] any assembly, [pause short] and any method, [pause short] whether known at compile time or not, [pause short] can be inspected and used through a uniform set of reflection types. [pause short] That's exactly what makes generic, [pause short] type-agnostic infrastructure code like serializers, [pause short] D I containers, [pause short] O R Ms, [pause short] and test runners possible in the first place. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Here's how the reflection type family fits together. [pause short]
+
+At the top level sits Assembly. [pause short] That represents a loaded dot D L L or dot E X E file, [pause short] and everything defined inside it. [pause short]
+
+An Assembly contains many Type objects. [pause short] A Type's the runtime representation of a class, [pause short] a struct, [pause short] an interface, [pause short] or an enum. [pause short]
+
+And each Type has many member objects. [pause short] Specifically, [pause short] MethodInfo, [pause short] PropertyInfo, [pause short] FieldInfo, [pause short] and ConstructorInfo. [pause short] These represent individual members that you can discover, [pause short] read, [pause short] write, [pause short] or invoke. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the steps of discovering and invoking members with reflection. [pause short]
+
+Step one's to get a Type object, [pause short] which's your entry point into reflection. [pause short]
+
+You can get it in three ways. [pause short] If the type's known at compile time, [pause short] use typeof Customer. [pause short] That's the most common case. [pause short] If you already have an instance at runtime, [pause short] call customer dot GetType. [pause short] Or, [pause short] for the truly dynamic case where you only have a name from a config file, [pause short] call Type dot GetType and pass the full name as a string, [pause short] such as MyApp dot Customer. [pause short] Every one of these approaches returns the same kind of object. [pause short] A Type instance's your runtime handle for everything reflection can tell you about a class. [pause short]
+
+Step two's to discover members. [pause short]
+
+You can call type dot GetProperties to get an array of PropertyInfo objects. [pause short] You can call type dot GetMethod and pass the name Withdraw as a string to get a MethodInfo. [pause short] Or you can call type dot GetConstructors to get an array of ConstructorInfo objects. [pause short] Each result's data describing a member, [pause short] such as its name, [pause short] what type declared it, [pause short] and its parameter types. [pause short] You're reading a description, [pause short] not calling anything yet. [pause short]
+
+Step three's to create an instance, [pause short] if you don't already have one. [pause short]
+
+You can call Activator dot CreateInstance and pass the Type object. [pause short] This dynamically finds and runs a matching constructor for you. [pause short]
+
+Step four's to read, [pause short] write, [pause short] or invoke, [pause short] using the member you discovered. [pause short]
+
+To read a property, [pause short] call balanceProp dot GetValue and pass the instance. [pause short] To write a property, [pause short] call balanceProp dot SetValue, [pause short] passing the instance and the new value, [pause short] like five hundred. [pause short] To call a method dynamically, [pause short] call withdraw dot Invoke, [pause short] passing the instance and an array containing the arguments, [pause short] such as fifty. [pause short]
+
+Notice that Invoke always takes the target object and an array of objects for the arguments. [pause short] That means every argument, [pause short] including value types like numbers, [pause short] has to be passed as a general object. [pause short] That requirement's the direct cause of boxing costs, [pause short] which we'll look at under the hood in a moment. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a concrete example using our Customer class. [pause short]
+
+Customer has a Name property initialized to an empty string, [pause short] a decimal Balance property, [pause short] and a Withdraw method that subtracts an amount from the balance. [pause short]
+
+In our program, [pause short] we create a customer named Alice with a balance of one hundred. [pause short] Then we call customer dot GetType to get its Type object. [pause short]
+
+First, [pause short] we loop through every property returned by type dot GetProperties. [pause short] Inside the loop, [pause short] we call prop dot GetValue on our customer, [pause short] and print prop dot Name equals value. [pause short] This prints Name equals Alice, [pause short] followed by Balance equals one hundred. [pause short] Notice that this loop works for any type in your entire application, [pause short] not just Customer. [pause short]
+
+Next, [pause short] we look up the Withdraw method dynamically by calling type dot GetMethod with the string Withdraw. [pause short] Then we call withdraw dot Invoke, [pause short] passing customer and an array with thirty decimal. [pause short] When we print customer dot Balance afterwards, [pause short] it shows seventy. [pause short]
+
+The big takeaway here's that none of the reflection code mentions Name, [pause short] Balance, [pause short] or Withdraw as compile-time identifiers. [pause short] That property-printing loop'd print the properties of an Order, [pause short] a Car, [pause short] or a User without changing a single character. [pause short] It's completely generic, [pause short] discovered entirely while running. [pause short]
+
+[pause long] Real-world examples. [pause short]
+
+You've already used at least four major kinds of tools built directly on reflection. [pause short]
+
+First, [pause short] dependency injection containers. [pause short] When you call services dot AddScoped for an interface and implementation, [pause short] the container reflects over the implementation's constructor to discover what parameters it needs. [pause short] It resolves each dependency recursively, [pause short] and then invokes the constructor. [pause short]
+
+Second, [pause short] jason serializers. [pause short] When you call JsonSerializer dot Serialize, [pause short] it reflects over your type's public properties to know what to write out. [pause short] It uses each property name as the jason key, [pause short] unless an attribute tells it otherwise. [pause short]
+
+Third, [pause short] object relational mappers like Entity Framework Core. [pause short] When mapping a Customer class to a database table, [pause short] E F Core reflects over properties to discover column names and data types. [pause short] When reading data back from a sequel query, [pause short] it sets those properties using reflection. [pause short]
+
+Fourth, [pause short] test frameworks like xUnit or NUnit. [pause short] When you mark test methods with Fact or Test attributes, [pause short] the test runner reflects over the compiled assembly to find every method carrying that attribute. [pause short] Then it invokes each discovered method to run your tests. [pause short]
+
+On the page, [pause short] there's a simple sketch of how a container works. [pause short] A class called SimpleContainer keeps a dictionary mapping types to existing instances. [pause short] It has a method called CreateWithDependencies that takes a Type. [pause short] It grabs the first constructor using GetConstructors, [pause short] calls GetParameters on it, [pause short] looks up each parameter's type in the dictionary, [pause short] gathers the arguments into an array, [pause short] and calls ctor dot Invoke. [pause short]
+
+When you register a logger and ask the container to build an OrderService, [pause short] it discovers that OrderService needs a logger, [pause short] grabs it from the dictionary, [pause short] and creates the service. [pause short] That's the real pattern behind modern D I containers, [pause short] working for any type you register without hard-coding a thing. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference as reading the box instead of already knowing the product. [pause short]
+
+Ordinary code's like using a tool you know by heart. [pause short] You reach into your toolbox and grab your favorite screwdriver by name, [pause short] because you know exactly what it is and how to hold it. [pause short]
+
+Reflection's like being handed a sealed cardboard box labeled only, [pause short] some kind of tool. [pause short] You've never seen what's inside before. [pause short] But you have a set of universal instructions for examining any box. [pause short] You open it up, [pause short] read the label to see what it is, [pause short] check what buttons or attachments it has, [pause short] and use it based on what you find. [pause short]
+
+A jason serializer never gets to know your Customer class the way you do when you write customer dot Name. [pause short] It has to inspect the box, [pause short] read the description, [pause short] and act on what it discovers every single time. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Why's reflection slower than normal code? [pause short] There're four concrete reasons. [pause short]
+
+First, [pause short] member lookup's a string search, [pause short] not a direct address. [pause short] Calling type dot GetMethod with Withdraw searches through the type's metadata by name right when you call it. [pause short] In a normal method call, [pause short] the compiler already figured out the exact memory address ahead of time and baked a direct instruction into the compiled file. [pause short]
+
+Second, [pause short] value-type arguments and return values get boxed. [pause short] MethodInfo dot Invoke takes an array of object for arguments, [pause short] and returns an object. [pause short] Every value type you pass in, [pause short] like our fifty decimal amount, [pause short] must be wrapped in a heap object to fit that signature. [pause short] Any value type returned gets boxed on the way out too. [pause short] That's extra memory allocation on every call. [pause short]
+
+Third, [pause short] the jit compiler can't inline across an Invoke boundary. [pause short] With a normal method call, [pause short] the jit can often copy the body of a small method directly into the calling code, [pause short] removing the call overhead completely. [pause short] But calls routed through Invoke go through a dynamic dispatch pipeline that the jit can't see through. [pause short] Inlining isn't an option here. [pause short]
+
+Fourth, [pause short] think about where this matters. [pause short] If a method's called once during application startup, [pause short] like registering a few services when your app boots, [pause short] this overhead doesn't matter at all. [pause short] It happens once, [pause short] taking a fraction of a millisecond. [pause short]
+
+But paying that overhead on every single request in a high-throughput web A P I, [pause short] or inside a tight loop processing millions of records, [pause short] is a completely different story. [pause short] Multiplying that cost by millions of calls creates a measurable bottleneck. [pause short] That exact performance cost's why modern dot net introduced source generators, [pause short] which generate fast, direct code at compile time instead. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three areas that often cause confusion. [pause short]
+
+First, [pause short] reflection isn't the same thing as the dynamic keyword. [pause short] Dynamic defers type checking to runtime automatically, [pause short] using ordinary looking syntax. [pause short] The compiler quietly generates reflection-like lookup code behind the scenes for you. [pause short] Reflection, [pause short] on the other hand, [pause short] is the explicit, [pause short] lower-level A P I that you call yourself using methods like GetMethod and Invoke. [pause short] Dynamic's built on top of that same dynamic dispatch machinery, [pause short] just wrapped in friendlier syntax. [pause short]
+
+Second, [pause short] reflection can access private members too, [pause short] which has big implications. [pause short] By passing BindingFlags dot NonPublic combined with BindingFlags dot Instance into your search, [pause short] reflection can read or invoke private fields, [pause short] properties, [pause short] and methods. [pause short] It bypasses access modifiers completely. [pause short] While that's helpful for specialized testing or debugging tools, [pause short] it also means private's only a compile-time barrier. [pause short] From reflection's perspective, [pause short] nothing's truly hidden. [pause short]
+
+Third, [pause short] slow doesn't mean never use it. [pause short] It means know where you're using it. [pause short] Reflection's used routinely and correctly during app startup, [pause short] container configuration, [pause short] and one-time scanning. [pause short] The problem's only when reflection runs repeatedly inside hot paths. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake's calling GetMethod or GetProperty repeatedly inside a hot loop. [pause short] On the page, [pause short] an example loops through millions of items and calls item dot GetType dot GetMethod on every single iteration. [pause short] That repeats the expensive string lookup millions of times. [pause short] Instead, [pause short] look up the MethodInfo once before the loop begins, [pause short] or cache the results in a dictionary keyed by type. [pause short] The lookup itself's repeatable work you don't need to redo for every element. [pause short]
+
+The second mistake's assuming a member always exists and skipping the null check. [pause short] If you write type dot GetMethod for Withdraw and chain dot Invoke right onto it, [pause short] you're taking a big risk. [pause short] GetMethod returns null when no matching method's found, [pause short] rather than throwing an error. [pause short] A tiny typo in the method name'll cause a NullReferenceException when your code runs. [pause short] There's no compile-time safety net here, [pause short] so always check for null or use the question mark dot operator when calling Invoke. [pause short]
+
+The third mistake's reaching for reflection when a simpler, [pause short] statically typed tool already works. [pause short] Some developers use reflection to call methods they already know about at compile time just because it feels flexible. [pause short] If you know the type and method name in advance, [pause short] call it directly. [pause short] An interface, [pause short] a delegate, [pause short] or generics'll solve the problem with full compile-time safety and much better performance. [pause short] Save reflection for when the type genuinely isn't known until runtime. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use reflection when you're building infrastructure that must work with types it can't know about in advance, [pause short] like a serializer, [pause short] a D I container, [pause short] a plugin system, [pause short] or a test runner. [pause short] Use it for one-time or startup scanning, [pause short] such as finding types marked with a custom attribute when an app boots. [pause short] And use it for tooling and diagnostics, [pause short] like inspecting an object's properties for debugging or logging. [pause short]
+
+Avoid reflection in hot execution paths. [pause short] That includes per-request logic in high-traffic web A P Is, [pause short] tight numeric loops, [pause short] or anything called thousands of times a second. [pause short] For those scenarios, [pause short] use direct calls, [pause short] interfaces, [pause short] delegates, [pause short] or compile-time source generators. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Ordinary code means the compiler already knows what you're calling. [pause short] It's fast, [pause short] checked, [pause short] and direct. [pause short]
+
+Reflection means code discovers what exists as data, [pause short] then acts on what it finds. [pause short] It's flexible, [pause short] unchecked until runtime, [pause short] and slower per call. [pause short]
+
+Type's the front door. [pause short] And MethodInfo, [pause short] PropertyInfo, [pause short] FieldInfo, [pause short] and ConstructorInfo are descriptions of individual members that you can inspect, [pause short] read, [pause short] write, [pause short] or invoke. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Reflection inspects and acts on a program's own metadata at runtime, [pause short] discovering members as data instead of knowing them at compile time. [pause short]
+
+The core building blocks are Type, [pause short] Assembly, [pause short] MethodInfo, [pause short] and PropertyInfo. [pause short] A Type exposes the members an assembly defines, [pause short] and member info objects let you read, [pause short] write, [pause short] or invoke them. [pause short]
+
+D I containers, [pause short] jason serializers, [pause short] O R Ms, [pause short] and test frameworks are all real, [pause short] everyday tools built directly on reflection. [pause short]
+
+Reflection's noticeably slower than direct calls because of string lookups, [pause short] boxing of value types during invocation, [pause short] and the lack of jit inlining. [pause short] That overhead's completely fine during startup, [pause short] but should be kept out of hot performance paths. [pause short]
+
+That's the end of this lesson on reflection. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

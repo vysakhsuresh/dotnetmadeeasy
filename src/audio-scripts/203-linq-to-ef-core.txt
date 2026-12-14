@@ -1,0 +1,131 @@
+LINQ to E F Core. [pause short] In this lesson, you'll learn how E F Core turns your C sharp LINQ queries into database sequel, [pause short] and exactly where that translation machinery runs out. [pause short]
+
+Earlier lessons showed you the core promise of E F Core: [pause short] write LINQ against your database context, [pause short] and it becomes sequel. [pause short] That's true, [pause short] and it's very useful to know. [pause short] But saying it becomes sequel is doing a lot of quiet work behind the scenes. [pause short]
+
+How does a tree of C sharp objects turn into a working SELECT statement? [pause short] Why do some LINQ expressions translate without any trouble while others fail at runtime? [pause short] And what's E F Core doing underneath to make this whole process fast enough for real production apps? [pause short]
+
+In this lesson, we'll answer all three questions. [pause short] We'll build directly on what you learned about I Queryable of T and expression trees, [pause short] walking through the actual translation pipeline step by step. [pause short] You'll see what translates cleanly, [pause short] what causes a hard failure since E F Core three dot zero, [pause short] and how E F Core keeps your queries running fast. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] E F Core is an implementation of I Queryable of T. [pause short] In the language of our earlier mechanics lessons, it's a LINQ provider. [pause short] When you chain LINQ methods onto a Db Set of T, you're not running code immediately. [pause short] Instead, you're building an expression tree piece by piece. [pause short] E F Core's provider reads that tree and translates it into a request for data from your database. [pause short]
+
+Now for the technical definition. [pause short] E F Core's translation isn't a single step. [pause short] It's a multi-stage pipeline. [pause short] First, your LINQ query creates an expression tree using methods on Queryable. [pause short] Next, E F Core compiles that tree into an internal representation called a query model. [pause short] Then, a chain of pipeline components takes over. [pause short] A query translator, an optimizer, and a provider-specific sequel generator work together to turn that query model into a parameterized sequel command string. [pause short]
+
+Let me show you how this happens in code. [pause short] Imagine you create a query variable by taking context dot Products, [pause short] adding a Where filter for prices greater than twenty and categories matching Electronics, [pause short] sorting with OrderBy on Name, [pause short] and projecting with Select to get back just the Name and Price. [pause short] At that point, the query variable is still just an expression tree in memory. [pause short] Nothing has run against the database yet. [pause short] It's only when you call an execution method like To List Async that the full translation pipeline kicks in and fetches your data. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why this pipeline exists, you need to see the big problem it solves. [pause short] C sharp and sequel are completely different languages with completely different rules. [pause short] They don't just look different. [pause short] They think about data differently. [pause short] C sharp works with objects, method calls, and boolean checks evaluated one item at a time. [pause short] Sequel works with sets of rows declaratively, using a database query optimizer that never touches C sharp objects. [pause short] To run LINQ against a database, something has to bridge those two completely different execution models automatically and reliably. [pause short]
+
+That's where E F Core's provider comes in. [pause short] It comes with a known vocabulary of C sharp expression patterns. [pause short] It recognizes property accesses, comparisons, standard LINQ operators, and a long list of familiar dot net methods. [pause short] Whenever it sees a pattern it recognizes, it maps it straight to the matching sequel equivalent. [pause short] The provider doesn't try to translate arbitrary C sharp code, because that's impossible. [pause short] Instead, it recognizes enough of a known vocabulary to cover almost every real-world query, [pause short] and it stops with a clear exception the moment you ask for something outside that dictionary. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let me trace the journey from your LINQ query down to executed sequel. [pause short]
+
+Step one is your LINQ query itself. [pause short] As you chain LINQ operators, it builds an expression tree. [pause short] This tree is pure data describing your intent. [pause short] It hasn't executed yet. [pause short]
+
+Step two is E F Core's query translator. [pause short] It walks the expression tree, checking each node against its rules, and converts it into an internal query representation that doesn't depend on any specific database. [pause short]
+
+Step three is the provider-specific sequel generator. [pause short] It takes that internal query representation and translates it into actual sequel text for your target database, whether that's SQL Server, PostgreSQL, SQLite, or something else. [pause short] The exact sequel syntax will differ depending on your database provider, even for the exact same LINQ query. [pause short]
+
+Step four is creating a parameterized sequel command. [pause short] Any literal values in your query become parameter placeholders like at p zero or at p one. [pause short] Values are never glued directly into the sequel text. [pause short] Instead, the command string and its parameters are sent to the database together as a separate payload. [pause short]
+
+Step five is database execution and materialization. [pause short] The database runs the command and returns raw data rows. [pause short] E F Core then takes those rows and turns them back into C sharp objects or projections for you to use. [pause short]
+
+[pause long] How it works. [pause short]
+
+Now let me explain why E F Core always generates parameterized sequel. [pause short] There are two major reasons. [pause short]
+
+The first reason is security. [pause short] E F Core never builds sequel by gluing values into the command string. [pause short] If your query checks whether p dot Price is greater than twenty, E F Core turns that into WHERE p dot Price is greater than at p zero, [pause short] and binds twenty separately as parameter data. [pause short] This is the exact same safety discipline you learned when building parameters by hand. [pause short] Instructions and data travel separately, [pause short] preventing sequel injection automatically across every query without any extra work from you. [pause short]
+
+The second reason is performance through query plan caching. [pause short] Most relational databases save time by caching execution plans keyed on the exact sequel text. [pause short] The text WHERE Price is greater than at p zero is identical whether at p zero is twenty or five thousand. [pause short] That means the database can reuse the same cached execution plan over and over. [pause short] If E F Core glued values into the text directly, generating separate strings for twenty and five thousand, the database would treat them as completely separate queries and waste time building new plans for every single value. [pause short]
+
+[pause long] A simple example. [pause short]
+
+What E F Core can translate is much broader than beginners usually think. [pause short] Standard LINQ operators and many everyday dot net methods have known sequel equivalents. [pause short]
+
+Imagine a query on context dot Products. [pause short] You call Where to check if Name Starts With Wireless and Price is greater than ten. [pause short] You call another Where to check if Category To Upper equals ELECTRONICS. [pause short] You call Order By Descending on Created At, [pause short] call Take twenty, [pause short] and finally call To List Async. [pause short]
+
+None of those methods look like database code, [pause short] but E F Core recognizes every single one. [pause short] It turns Starts With into a sequel LIKE pattern with a percent sign, [pause short] turns To Upper into the sequel UPPER function, [pause short] turns Take twenty into SELECT TOP twenty, [pause short] and turns Order By Descending into ORDER BY DESC. [pause short] All filter values become parameters like at p zero, at p one, and at p two. [pause short]
+
+This is the normal, everyday experience with E F Core. [pause short] The overwhelming majority of your filtering, sorting, and paging needs will translate cleanly without any special tricks. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's compare a translatable query with an untranslatable one, side by side. [pause short] Suppose a reporting endpoint needs to format product prices for display. [pause short]
+
+In the translatable version, you use Select on context dot Products, [pause short] combining p dot Name with a dash and calling p dot Price To String formatted as currency, [pause short] then call To List Async. [pause short] This translates cleanly because string formatting and standard currency formats map directly to sequel string functions. [pause short]
+
+In the untranslatable version, you write a custom static helper method called Calculate Display Price. [pause short] Inside that helper, you use a C sharp switch expression to check if the category is Clearance, returning custom text like final sale, [pause short] and otherwise returning the formatted price. [pause short] Then you try to use that helper method inside your LINQ Select call. [pause short]
+
+When you run that second query, E F Core throws an Invalid Operation Exception immediately. [pause short] Why? [pause short] Because Calculate Display Price is arbitrary C sharp code. [pause short] E F Core doesn't know what's inside that method body, and there's no generic way to convert custom C sharp logic into sequel. [pause short]
+
+Ever since E F Core three dot zero, the provider refuses to silently load the entire Products table into memory to finish that calculation. [pause short] It fails right away at query execution time. [pause short] To fix it, you have two choices. [pause short] You can either express the logic using translatable sequel pieces inside the query, [pause short] or you can run To List Async first to fetch a narrowed set of rows, and then apply your custom formatting in memory using plain C sharp. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of E F Core as a skilled courtroom interpreter working with a real dictionary. [pause short]
+
+If a sentence is built entirely from words in the interpreter's dictionary, they translate it accurately every time without hesitation. [pause short] But if someone uses a slang term or a made-up word that isn't in the dictionary, a careful interpreter doesn't make an approximate guess. [pause short] In a courtroom, guessing could lead to dangerous mistakes. [pause short] So the interpreter stops and says clearly, I cannot translate that term reliably. [pause short]
+
+E F Core's translator works the exact same way. [pause short] It has a large, well-defined dictionary of recognized expressions. [pause short] When your query uses words from that dictionary, it translates them faithfully into sequel. [pause short] But when you use custom C sharp code outside that dictionary, it refuses the query outright with an exception, rather than making a bad guess or silently pulling down your whole database table. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let me explain what actually happens inside E F Core when translating queries, and how it stays fast. [pause short]
+
+First, the provider looks for specific expression node shapes, not arbitrary logic. [pause short] Property accesses like p dot Price, comparisons like greater than or equals equals, and calls to recognized methods like string dot Contains or Math dot Round all have explicit mapping rules inside the translator. [pause short] If a method isn't on that recognized list, there's no mapping rule, and E F Core can't guess what to do. [pause short]
+
+Second, since E F Core three dot zero, the framework fails loudly instead of silently. [pause short] Older versions of E F Core would often fall back to client-side evaluation without telling you. [pause short] They'd download an entire table into memory and finish the filter in C sharp. [pause short] That caused huge production outages when small test tables suddenly grew into massive live databases. [pause short] Today, E F Core throws an Invalid Operation Exception right away, so you catch untranslatable queries early during development. [pause short]
+
+Third, E F Core caches translated query shapes internally. [pause short] Turning an expression tree into sequel takes work. [pause short] E F Core doesn't repeat that translation from scratch every time you run the exact same LINQ query shape. [pause short] It caches the compiled sequel structure keyed on the shape of the expression tree. [pause short] When you run the same query again with different parameter values, E F Core reuses the cached translation instantly. [pause short] This shape caching happens automatically. [pause short] It's separate from explicit compiled queries using E F dot Compile Query, which is an advanced feature covered in the Enterprise Data module later. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+The first belief is that if a query compiles in C sharp, E F Core can definitely run it. [pause short] That isn't true. [pause short] Compiling and translating are two completely separate checks. [pause short] The C sharp compiler only checks syntax and type rules. [pause short] It has no idea what E F Core can translate, because translation rules live inside E F Core at runtime. [pause short] An untranslatable method compiles without any errors, and only fails when E F Core tries to translate the query at runtime. [pause short]
+
+The second belief is that query shape caching means you don't need to worry about performance. [pause short] Shape caching speeds up the translation step inside E F Core, but it says nothing about whether the resulting sequel is efficient. [pause short] A poorly written query that misses indexes or pulls back thousands of unneeded columns will still run slowly on your database server every time. [pause short] Caching removes translation overhead, but it doesn't replace writing good queries. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is assuming a dot net method should translate just because it looks simple. [pause short] Calling a custom extension method, a LINQ-to-Objects method like Batch of T, or an obscure date method often fails. [pause short] Translatability isn't about how simple code looks in C sharp. [pause short] It's strictly about whether E F Core has an explicit mapping rule for that exact method. [pause short] When in doubt, check your provider's documentation or test the query against a real database. [pause short]
+
+The second mistake is treating a runtime Invalid Operation Exception as a bug in E F Core. [pause short] Some developers try to wrap queries in broad try catch blocks to fall back to memory filtering. [pause short] Don't do that. [pause short] The exception is E F Core doing its job, warning you immediately so you can fix the query deliberately before sending it to production. [pause short]
+
+The third mistake is assuming all database providers translate LINQ identically. [pause short] A LINQ query that translates cleanly against SQL Server might translate differently, or not at all, against PostgreSQL or SQLite. [pause short] Each provider comes with its own sequel generator and its own list of supported methods. [pause short] Always test your queries against the actual database provider you plan to deploy with. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's summarize how to handle different query scenarios. [pause short]
+
+For standard filtering, sorting, projecting, and paging, write your query directly against I Queryable of T using standard LINQ operators and common dot net methods. [pause short] This is the well-tested, fully translatable path. [pause short]
+
+For custom logic that genuinely can't be expressed in sequel, like complex external formatting or calls to third-party C sharp libraries, split the work. [pause short] Use translatable LINQ filters first to narrow down your data, run To List Async to fetch that small result into memory, and then finish your custom logic using plain LINQ to Objects. [pause short]
+
+For queries that run very frequently on hot performance paths, remember that E F Core already caches translated query shapes automatically, and you can explore explicit compiled queries later in the course if you need even more speed. [pause short]
+
+And whenever you're unsure if a specific expression translates, test it and check the generated sequel log rather than guessing. [pause short]
+
+As a rule of thumb, stick to the well-known vocabulary of standard LINQ methods and simple property access. [pause short] E F Core will handle almost everything you need. [pause short] If you call a custom method inside a query, verify that it translates before relying on it. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of E F Core's provider as an interpreter with a finite dictionary. [pause short] It translates what's in its dictionary faithfully, and refuses what isn't with a clear exception. [pause short] Parameterized sequel keeps instructions and data separate for both security and query plan reuse. [pause short] Since E F Core three dot zero, untranslatable code throws an exception instead of silently loading full tables into memory. [pause short] And remember, just because a query compiles in C sharp doesn't mean it translates into sequel. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+E F Core is a LINQ provider that walks your expression tree, maps recognized nodes to an internal model, and emits sequel through a database-specific generator. [pause short]
+
+Generated sequel is always parameterized, keeping security tight against sequel injection and letting your database cache execution plans. [pause short]
+
+Most standard LINQ operators and common dot net methods translate cleanly, but custom C sharp methods fail unless E F Core has an explicit mapping rule for them. [pause short]
+
+Since E F Core three dot zero, untranslatable queries throw an Invalid Operation Exception at runtime, preventing silent full-table memory loads. [pause short]
+
+E F Core caches translated query shapes internally for high performance, with fully explicit compiled queries available as a further optimization later on. [pause short]
+
+That's the end of this lesson on LINQ to E F Core. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

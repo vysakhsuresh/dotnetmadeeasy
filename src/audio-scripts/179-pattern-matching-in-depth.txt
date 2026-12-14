@@ -1,0 +1,175 @@
+Pattern matching in depth. [pause short] In this lesson, you'll learn how to match the shape of whole lists, [pause short] tear records apart by position, [pause short] reach deep into nested properties safely, [pause short] and see how the compiler turns pattern switches into fast decision trees under the hood. [pause short]
+
+You already know how to check types and properties, [pause short] like checking whether an object is a circle with a radius greater than ten, [pause short] and you've used words like and, or, and not. [pause short] Those tools are great for asking what type something is, [pause short] and what its named properties look like. [pause short]
+
+But a lot of real data doesn't live in named properties. [pause short] It lives in sequences, like an array of scores. [pause short] How do you say, the first score is one hundred, and I want everything after it, [pause short] without slicing and counting indexes by hand? [pause short] And when you have a record like a Point with X and Y values, [pause short] can you match and unpack it in one go, [pause short] without repeating the property names X and Y? [pause short]
+
+There's another big question. [pause short] When you write a switch expression with ten pattern arms, [pause short] does the computer really test each arm one by one, like a long chain of if and else statements? [pause short] The honest answer is usually not. [pause short] Understanding how the compiler actually runs your patterns will help you trust them in serious, large-scale code. [pause short]
+
+In this lesson, we'll explore list patterns, [pause short] positional patterns that use a method called Deconstruct, [pause short] nested property patterns, [pause short] richer pattern combinations, [pause short] and the clever way the compiler runs them all. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the three new kinds of patterns this lesson brings to your toolbox. [pause short]
+
+The first kind is the list pattern. [pause short] With square brackets, you can match an exact sequence, [pause short] like matching one, two, and three in that exact order. [pause short] You can match specific ends and ignore the middle, [pause short] like matching a first element, [pause short] then two dots to skip the middle, [pause short] and then a last element. [pause short] Or you can capture the first element into a variable called head, [pause short] and use two dots with a variable called rest to grab the whole remaining slice. [pause short]
+
+The second kind is the positional pattern. [pause short] Instead of naming properties, you match values inside ordinary round brackets, [pause short] like matching a Point with zero and zero. [pause short] This works automatically for any positional record, [pause short] and it pairs naturally with property patterns too. [pause short]
+
+The third kind is the nested property pattern. [pause short] You can reach straight through multiple layers of objects, [pause short] like checking Customer dot Address dot Country equals U S. [pause short] Every single level along the way is completely null-safe. [pause short] If any link in that chain is missing, the pattern quietly fails to match, [pause short] replacing a clumsy chain of question mark dot checks. [pause short]
+
+Now for the technical definition. [pause short] List patterns arrived in C sharp eleven. [pause short] They let you match any collection that has an indexer and a count, [pause short] like arrays or a List of T, [pause short] against a target sequence shape. [pause short] You can use a slice pattern, written as two dots, [pause short] to represent a gap of any length. [pause short] A positional pattern matches a value against a list of patterns inside round brackets by calling that value's Deconstruct method, [pause short] or by using built-in tuple deconstruction. [pause short] All of these compose freely with type patterns, property patterns, relational checks, and words like and, or, and not, [pause short] inside is expressions and switch expressions. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why these patterns exist, let's look at the problems we faced without them. [pause short]
+
+Before list patterns, checking if an array starts with zero and has at least one more element was clumsy. [pause short] You had to write code checking that the array length is greater than or equal to two, [pause short] and that index zero equals zero. [pause short] That's easy to get wrong with off-by-one errors, [pause short] and it hides the actual business rule you're trying to express. [pause short]
+
+Before positional patterns, matching a record forced you to repeat property names, [pause short] even though the record's constructor already defined what each position means. [pause short] You had to write point is Point with curly brackets saying X is zero and Y is zero. [pause short] That's overly verbose. [pause short]
+
+Here's the modern solution. [pause short] To check if an array starts with zero and has more elements, [pause short] you write scores is, followed in square brackets by zero, comma, and two dots. [pause short] To check if a point is at the origin, [pause short] you write point is, followed in round brackets by zero, comma, zero. [pause short] Both read as a direct description of the exact shape you're testing. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the anatomy of list patterns. [pause short]
+
+Square brackets with one, two, and three means exactly those three elements, nothing more and nothing less. [pause short]
+
+Square brackets with one, comma, dot dot, means the sequence starts with one, followed by any number of elements. [pause short]
+
+Square brackets with dot dot, comma, nine, means the sequence ends with nine, with any number of elements before it. [pause short]
+
+Square brackets with first, comma, dot dot, comma, last, captures the first and last elements, and ignores whatever sits in the middle. [pause short]
+
+And square brackets with var head, comma, dot dot var rest, captures the first element into head, [pause short] and captures the entire remaining slice into a brand new array called rest. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's build up to these powerful patterns step by step. [pause short]
+
+Step one is using list patterns to match the shape of a sequence. [pause short] Imagine an array of integer scores holding ninety-five, eighty-eight, seventy-two, and one hundred. [pause short] If you write an if statement checking if scores matches var first, comma, dot dot var rest inside square brackets, [pause short] first gets the value ninety-five, [pause short] and rest becomes a new array holding eighty-eight, seventy-two, and one hundred. [pause short] If you write an if statement checking if scores matches three discards followed by one hundred inside square brackets, [pause short] it checks for an array of exactly four elements that ends in one hundred. [pause short] The underscores discard the values you don't care about. [pause short]
+
+Step two is positional patterns, which match through a method called Deconstruct. [pause short] Say you have a record called Point with two integer values, X and Y. [pause short] You create a point with three and zero. [pause short] You can check if the point matches var x, comma, zero inside round brackets. [pause short] That checks if Y is zero, while capturing X into a new variable called small x. [pause short] Or you can check if the point matches zero, comma, zero to test for the origin. [pause short] This works because records automatically generate a Deconstruct method. [pause short] Any custom class where you write a matching Deconstruct method can use positional patterns too. [pause short]
+
+Step three is nested property patterns, which let you reach deeper into an object. [pause short] Suppose an Order contains a Customer, and that Customer contains an Address with a Country. [pause short] To check if an order has a total over one thousand and ships to the United States, [pause short] you can write order is, with curly brackets containing Total greater than one thousand, [pause short] and Customer dot Address dot Country equals U S. [pause short] That single dotted path reaches three levels deep. [pause short] It's completely null-safe, so if the customer or address is null, the pattern evaluates to false without throwing any error. [pause short]
+
+Step four is combining everything into a composite pattern. [pause short] You can check if an order's Country is U S or C A, [pause short] its Total is greater than zero and less than or equal to five thousand, [pause short] and not Status is Cancelled. [pause short] Property patterns, relational ranges, and logical words like and, or, and not all fit together naturally. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a function called Describe that takes an array of integers and uses a switch expression on its shape. [pause short]
+
+The first arm matches empty square brackets, and returns the text, empty. [pause short]
+
+The second arm matches a single element inside square brackets, captured as var only, and returns single value, along with that number. [pause short]
+
+The third arm matches var first and var second inside square brackets, returning pair, along with both values. [pause short]
+
+The fourth arm matches var first, comma, dot dot, comma, var last inside square brackets. [pause short] It returns starts with first, and ends with last. [pause short]
+
+Let's see what happens when you call it. [pause short] Calling Describe with an empty array gives empty. [pause short] Calling it with just the number seven gives single value seven. [pause short] Calling it with one and two gives pair one, two. [pause short] And calling it with one, two, three, and four gives starts with one, ends with four. [pause short]
+
+Notice what happened. [pause short] Each arm describes a distinct shape, [pause short] and the compiler picks the first arm whose shape matches. [pause short] You didn't have to write a single length check or index lookup anywhere. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A classic real-world use for list patterns is parsing command line arguments. [pause short] The shape of the words determines what the command does. [pause short]
+
+Imagine a method called Run Command that takes an array of string arguments and switches over them. [pause short]
+
+The first arm matches square brackets with the string deploy, followed by var environment. [pause short] It returns, Deploying to that environment. [pause short]
+
+The second arm matches deploy, var environment, and dash dash force. [pause short] It returns, Force-deploying to that environment. [pause short]
+
+The third arm matches rollback, followed by dot dot var targets, [pause short] with a when guard checking that targets length is greater than zero. [pause short] It returns, Rolling back, followed by the list of targets. [pause short]
+
+The fourth arm matches square brackets with the string help, or empty square brackets. [pause short] It returns usage instructions. [pause short]
+
+And the final arm is an underscore discard, which catches anything else and returns, Unknown command. [pause short]
+
+Passing deploy and staging prints, Deploying to staging. [pause short] Passing deploy, prod, and dash dash force prints, Force-deploying to prod. [pause short] Passing rollback with two version numbers rolls them back. [pause short] And passing an empty array prints the usage instructions. [pause short]
+
+Now let's look at a domain example that combines positional patterns with records. [pause short] Imagine a Shipping Request record with a destination string, a weight in kilograms, and a boolean called Is Priority. [pause short]
+
+We can calculate the cost with a switch expression. [pause short] The first arm checks for two discards followed by the named property Is Priority colon true, charging forty dollars. [pause short] The second arm checks for Domestic, a weight less than or equal to five, and a discard, charging five dollars. [pause short] The third arm matches Domestic with any weight, charging twelve dollars. [pause short] The fourth arm matches International with a weight over twenty, charging seventy-five dollars. [pause short] The fifth arm matches any other International package for thirty-five dollars. [pause short] And the final discard arm catches anything else for fifteen dollars. [pause short]
+
+Notice that first arm. [pause short] Mixing positional discards with a named property pattern like Is Priority colon true is completely valid. [pause short] You can freely combine positional and property patterns in the same expression. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of inspecting a shipment at a warehouse. [pause short]
+
+A property pattern is like reading labeled stickers on a manifest. [pause short] You check the label that says weight, and verify it's over twenty. [pause short] You check the label that says destination, and verify it says International. [pause short]
+
+A positional pattern is like checking the shipment by its packing order instead. [pause short] You know the first item in the crate is the invoice, [pause short] the second item is the product, [pause short] and you don't care what the third item is. [pause short] You're checking things by where they sit rather than reading names. [pause short] Both inspect the same package, just using different cues. [pause short]
+
+A list pattern is like checking the entire pallet all at once. [pause short] You say, the first crate is fragile, and I don't care how many crates follow behind it. [pause short] You inspect the shape of the whole delivery in a single glance. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how the compiler turns a pattern switch into fast, efficient code. [pause short]
+
+First, it's not always a sequential if-chain. [pause short] Beginners often assume a switch with ten pattern arms checks the first arm, then the second, then the third, just like an if and else chain. [pause short] The compiler is much smarter than that whenever the arm shapes allow it. [pause short]
+
+When multiple arms test an object's type, the compiler groups those checks together, like a lookup table, [pause short] rather than re-testing the type on every single arm. [pause short] When arms check constant values like strings, integers, or enums, [pause short] the compiler can generate an actual jump table or hash dispatch. [pause short] A long list of string commands like deploy, rollback, and help isn't tested one by one in the worst case. [pause short]
+
+Second, the compiler builds a decision tree from your arms. [pause short] It looks at all the arms together, [pause short] figures out which properties or positions split the possibilities best, [pause short] and tests those first. [pause short] It also reuses test results across arms that share them, [pause short] so it doesn't read the same property over and over. [pause short] This optimization means writing ten pattern arms isn't ten times slower than a handcrafted decision tree. [pause short]
+
+Third, where order still matters. [pause short] Arm order matters whenever patterns overlap. [pause short] The first matching arm always wins, exactly like an if and else chain. [pause short] The compiler's behind-the-scenes reordering only changes how fast it evaluates, [pause short] it never changes which arm wins. [pause short] If two arms could match the same value, put the more specific one first. [pause short]
+
+Also, guard clauses written with when can't be folded into jump tables, [pause short] because they run custom code. [pause short] Arms with when clauses are evaluated in order after basic structural checks. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three points that often cause confusion. [pause short]
+
+First, a slice pattern creates a real array, not a lightweight view. [pause short] When you write var first, comma, dot dot var rest, [pause short] dot net allocates a brand new array for rest. [pause short] It's not a free window into the original memory. [pause short] For huge collections that you match often, keep that extra memory in mind. [pause short]
+
+Second, positional patterns require a Deconstruct method. [pause short] Writing round brackets with var a and var b only works if the type has a matching two-parameter Deconstruct method, or is a tuple. [pause short] It isn't a general shortcut for grabbing the first two values of any object. [pause short]
+
+Third, the compiler's optimizations don't mean arm order is irrelevant. [pause short] The compiler is free to rearrange tests internally to make execution faster, [pause short] but the observable result will always respect the order of your arms. [pause short] It will never pick a later matching arm over an earlier matching arm. [pause short] You're still in full control of which arm wins. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is putting two slice patterns in a single list pattern. [pause short] Writing dot dot, var middle, dot dot inside square brackets causes a compile error. [pause short] You can only have at most one slice pattern per list, [pause short] because having two would make it impossible to know where one slice ends and the next begins. [pause short]
+
+The second mistake is thinking empty square brackets matches anything. [pause short] Empty square brackets specifically means a sequence with zero elements. [pause short] It's not a wildcard. [pause short] If you want to match anything, use an underscore. [pause short]
+
+The third mistake is assuming you have to choose between positional patterns and property patterns. [pause short] As we saw in the shipping example, you can combine them in the same pattern, [pause short] using discards for position alongside a named property check. [pause short] Choose whatever makes each piece of your pattern clearest to read. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use list patterns when the shape of a sequence is what you're checking. [pause short] That includes parsing command line arguments, validating fixed-format arrays, and checking edge cases like empty collections. [pause short]
+
+Use positional patterns for records and tuples where positions have an intuitive meaning, [pause short] like coordinate pairs or colour values, [pause short] especially inside switch expressions. [pause short]
+
+Use nested property patterns instead of chains of question mark dot checks [pause short] whenever you need to check values deep inside an object graph safely. [pause short]
+
+And hold back on slicing list patterns inside performance-critical loops with large collections, [pause short] since capturing slices allocates new arrays. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A list pattern asks, does this sequence have this shape and length? [pause short]
+
+A positional pattern asks, do the deconstructed pieces look like this? [pause short]
+
+A nested property pattern asks, does this safe chain of properties look like this? [pause short]
+
+And the switch compiler builds a smart decision structure from all your arms, [pause short] ensuring your code runs fast while still guaranteeing the first matching arm wins. [pause short]
+
+Underneath it all, every pattern still compiles down to ordinary type checks, property lookups, indexers, and comparisons. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+List patterns match the shape and boundaries of collections, with at most one slice pattern allowed. [pause short]
+
+Positional patterns match through Deconstruct methods, which records provide automatically, [pause short] and they blend seamlessly with property patterns. [pause short]
+
+Nested property patterns let you reach multiple levels deep in one check, staying safe from null errors throughout. [pause short]
+
+The compiler optimizes switch expressions using jump tables and decision trees, [pause short] while always respecting your arm order for matching. [pause short]
+
+And remember that capturing a slice creates a real new array, so keep allocations in mind for heavy workloads. [pause short]
+
+That's the end of this lesson on pattern matching in depth. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

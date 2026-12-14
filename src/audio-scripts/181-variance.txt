@@ -1,0 +1,151 @@
+Variance. [pause short] In this lesson, you'll learn the formal reasons behind why out and in are completely type-safe, [pause short] why arrays have a dangerous legacy quirk, [pause short] and how to design your own variant interfaces. [pause short]
+
+Picture this line of code: [pause short] an array of strings assigned directly to a variable of type object array. [pause short] Then, on the next line, putting the number forty-two into that object array. [pause short] That code compiles without a single warning, [pause short] but the moment you run it, your program crashes with a runtime exception. [pause short] That single line is a twenty-five-year-old wart baked into the C L R, [pause short] and understanding exactly why it's unsafe is what makes covariant generics finally click. [pause short]
+
+You might already know that an I Enumerable of Dog can widen to an I Enumerable of Animal, [pause short] and an I Comparer of Animal can narrow to an I Comparer of Dog. [pause short] You know out and in are the keywords that make that legal. [pause short] What we're diving into today is the actual proof of why those generic rules are sound, [pause short] alongside the surprising fact that C sharp had an older, non-generic version called array covariance that isn't sound at all. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a quick recap. [pause short] Covariance, marked with out T, lets a more specific type argument substitute for a broader one. [pause short] An I Enumerable of Dog can be treated as an I Enumerable of Animal. [pause short] Contravariance, marked with in T, works in the opposite direction. [pause short] An I Comparer of Animal can be treated as an I Comparer of Dog. [pause short] Both features apply exclusively to generic interfaces and delegates, [pause short] never to classes or structs. [pause short]
+
+Now let's look at the precise reason behind this. [pause short] It's about positions in code, not vague intuition. [pause short] The rule isn't just a rough rule of thumb that covariance is for reading and contravariance is for writing. [pause short] It's a provable, structural fact about where the letter T is allowed to appear inside a member's signature. [pause short]
+
+An output position is a return type, [pause short] or an out parameter. [pause short] In that position, the member produces a T for whoever calls it. [pause short]
+
+An input position is an ordinary parameter, [pause short] or a parameter marked with the in keyword. [pause short] In that position, the member consumes a T provided by the caller. [pause short]
+
+A generic interface can only use out T if every single member, [pause short] across the entire interface, [pause short] uses T exclusively in output positions. [pause short] The compiler checks this exhaustively right where you declare the interface. [pause short] It's a hard compile-time rule, [pause short] and that's what makes generic variance provably safe rather than just usually fine. [pause short]
+
+Let's look at why I Enumerable of out T is sound. [pause short] Its current property returns a T, which is an output position. [pause short] And no member anywhere in the interface accepts a T as an input. [pause short] So a caller looking at it as an I Enumerable of Animal can only ever pull values out, [pause short] and every value pulled out really is an Animal, [pause short] because every Dog is an Animal. [pause short]
+
+Now consider why a hypothetical I List of out T would not be sound. [pause short] A list has an Add method that takes a T as a parameter. [pause short] That puts T squarely in an input position. [pause short] That single member breaks the output-only rule, [pause short] making out T illegal. [pause short] If C sharp allowed it anyway, [pause short] someone holding an I List of Animal view over a real List of Dog could call Add and pass in a Cat. [pause short] That would corrupt the underlying Dog list with a Cat, [pause short] which should never be allowed. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+C sharp didn't invent this strictness out of nowhere. [pause short] It had already shipped an unsafe version of covariance back in C sharp one, [pause short] years before generics existed. [pause short]
+
+Arrays have always allowed a derived-to-base widening conversion, [pause short] with no checks on whether you're reading or writing. [pause short] On the page, you'll see a string array with three slots, [pause short] assigned directly to an object array variable. [pause short] That compiles cleanly because arrays are unconditionally covariant. [pause short] Then, the code stores forty-two into the first slot. [pause short] That also compiles, [pause short] because an object array accepts any object, including a boxed integer. [pause short] But at runtime, it blows up with an Array Type Mismatch Exception, [pause short] because the real array in memory is a string array, and forty-two isn't a string. [pause short]
+
+This isn't ancient history that got fixed. [pause short] It's still true in modern dot net. [pause short] Arrays of reference types are covariant, [pause short] with no out or in restrictions, [pause short] and the C L R only catches violations by running a type check on every single write you make to an array element. [pause short]
+
+When generics arrived in C sharp two, [pause short] and generic variance arrived in C sharp four, [pause short] language designers had arrays as a clear warning. [pause short] They needed a way to give developers the convenience of variance, [pause short] without repeating that mistake. [pause short] They wanted rules checked entirely at compile time, [pause short] with zero runtime overhead and zero chance of a type-mismatch crash. [pause short]
+
+Their solution was twofold. [pause short] First, restrict variance to generic interfaces and delegates, [pause short] which define pure contracts without storing data directly. [pause short] Second, enforce the direction-of-use rule exhaustively at the declaration. [pause short] Where arrays trade safety for runtime checks that can fail, [pause short] generic interfaces refuse to compile if the design is unsafe. [pause short] An I List of T both reads and writes, [pause short] so it can't be marked out or in, [pause short] and the bug is stopped before your program ever runs. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Here are two very different safety stories side by side. [pause short]
+
+With legacy arrays from C sharp one, [pause short] covariance is unconditional, with no concept of out or in. [pause short] The compiler lets an unsafe write slip right through, [pause short] leaving the C L R to catch it at runtime with a safety check, [pause short] which can throw an Array Type Mismatch Exception. [pause short]
+
+With generic interfaces in C sharp four and later, [pause short] variance is only allowed when you explicitly write out or in, [pause short] and every member is checked. [pause short] The compiler rejects unsafe members outright. [pause short] No runtime check is needed, [pause short] and a type-mismatch exception is impossible. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through writing your own variant generic interface, step by step. [pause short]
+
+Step one: start with the contract you need. [pause short] Suppose we want a factory called I Producer of T, [pause short] with a single method called Produce that returns a T. [pause short]
+
+Step two: check the direction of T across every member. [pause short] Produce returns a T, which is an output position. [pause short] There are no other members, [pause short] so every use of T in this interface is output-only. [pause short]
+
+Step three: add the out keyword to T. [pause short] The compiler verifies the signatures and accepts it. [pause short] Now, if you have a Dog Producer class that implements I Producer of Dog, [pause short] you can safely assign an instance of it to an I Producer of Animal variable. [pause short] That widening is safe covariance. [pause short]
+
+Step four: do the same for contravariance. [pause short] Define an interface called I Consumer of in T, [pause short] containing a method called Consume that takes a T as a parameter. [pause short] Here, T is only ever an input, so using in is legal. [pause short] An Animal Consumer implementing I Consumer of Animal can be assigned to an I Consumer of Dog variable. [pause short] That narrowing is safe contravariance. [pause short]
+
+If you try to sneak a Peek method returning T into that I Consumer interface, [pause short] the code immediately fails to compile. [pause short] The compiler catches the direction violation the moment you type it. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the array hole and the generic equivalent side by side. [pause short]
+
+Imagine classes for Animal, Dog, and Cat, where Dog and Cat both inherit from Animal. [pause short]
+
+With arrays, creating a Dog array with three slots and assigning it to an Animal array variable is completely legal. [pause short] Then, setting the first element to a new Cat compiles without issue, [pause short] because as far as the compiler knows, Cat is an Animal. [pause short] But at runtime, dot net throws a System dot Array Type Mismatch Exception, [pause short] because the real array in memory only holds Dogs. [pause short]
+
+Now try the generic version. [pause short] If you create a List of Dog, [pause short] trying to assign it to a List of Animal variable produces a compile-time error. [pause short] List of T is invariant, period. [pause short] Assigning it to an I List of Animal fails too, [pause short] because I List has no out or in annotation. [pause short] But assigning that list to an I Enumerable of Animal works cleanly, [pause short] because I Enumerable of out T is strictly read-only and provably safe. [pause short] The array version risks a crash in production, [pause short] while the generic interface catches the mistake before you ever run the app. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A notification pipeline is a great place to see both directions of variance working side by side. [pause short]
+
+Imagine a base Notification class with a Message property, [pause short] and a derived Order Shipped Notification class that adds an Order Id. [pause short]
+
+We define a covariant source, [pause short] an interface called I Notification Source of out T, [pause short] constrained where T is a Notification. [pause short] It has a single method, Get Next, which hands notifications out. [pause short]
+
+We also define a contravariant handler, [pause short] an interface called I Notification Handler of in T, [pause short] also constrained where T is a Notification. [pause short] It has a Handle method that takes a notification in. [pause short]
+
+Next, we create an Order Shipped Source that implements the source interface for Order Shipped Notifications, [pause short] returning a notification with the message Shipped and an ID of forty-two. [pause short] We also create a General Notification Handler that implements the handler interface for the base Notification type, [pause short] printing the message to the console. [pause short]
+
+Now see how both work together. [pause short] We create our Order Shipped Source and widen it to an I Notification Source of Notification. [pause short] That's covariance. [pause short] Then we create our General Notification Handler and narrow it to an I Notification Handler of Order Shipped Notification. [pause short] That's contravariance. [pause short] Finally, we pass the notification produced by our source straight into our handler, [pause short] and it logs Shipped. [pause short]
+
+The general handler was written once against the base Notification class, [pause short] yet it works seamlessly with any specific notification subtype, [pause short] without writing extra code. [pause short] That is the power of variance. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a building inspector checking doorways. [pause short]
+
+Array covariance is like a building where every doorway is unlocked by default, [pause short] and a security guard stands behind each door, [pause short] ready to tackle anyone carrying the wrong item through. [pause short] It works most of the time, [pause short] but only because someone is standing guard every single second. [pause short] It wastes effort checking every valid visitor, [pause short] and if an edge case slips past, something dangerous gets inside. [pause short]
+
+Generic interface variance is like a certified inspector who walks through the building blueprints before construction even begins. [pause short] The inspector verifies that a door is structurally designed to swing in only one direction. [pause short] Once certified by the out or in keyword, [pause short] no guard is needed at that door, [pause short] because misusing it is physically impossible. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Why can only interfaces and delegates be variant? [pause short]
+
+First, variance is a compile-time check over a contract, not over storage. [pause short] An interface declares which members exist and what their parameters look like. [pause short] It says nothing about how data is held in memory. [pause short] The compiler can inspect the interface signatures and verify that T only appears as an output or an input. [pause short] Classes and structs, on the other hand, have actual fields holding data. [pause short] Storage inherently supports both reading and writing, [pause short] so there's no way to restrict a field to only one direction. [pause short]
+
+Second, the compiler can mathematically prove that covariant assignments are safe. [pause short] If an interface uses out T, [pause short] every member only ever produces values of type T. [pause short] Widening a reference from I of Dog to I of Animal changes nothing about what comes out: [pause short] a Dog genuinely is an Animal. [pause short] And because no member accepts T as input, [pause short] no caller can inject a non-Dog into the underlying object. [pause short]
+
+Third, why couldn't arrays be fixed retroactively? [pause short] Array covariance predates generics by years. [pause short] Removing it would break decades of existing code that relies on it compiling. [pause short] The C L R keeps the runtime Array Type Mismatch Exception check as a necessary safety net, [pause short] a pragmatic compromise for backward compatibility. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First: if arrays can be covariant unconditionally, why can't List of T? [pause short] Array covariance isn't proof that unconditional covariance is a good idea. [pause short] It was a design compromise made before C sharp had the tools to do better. [pause short] Generic variance was designed with the benefit of hindsight, [pause short] which is why it's strictly limited to safe cases. [pause short]
+
+Second: variance belongs to generic interfaces and delegates specifically, [pause short] not to generics as a whole. [pause short] A generic class or struct is always invariant, [pause short] no matter how you use its type parameters internally. [pause short]
+
+Third: that runtime check for arrays has a real performance cost. [pause short] Because array covariance can't be verified at compile time, [pause short] every single write to an element of a reference-type array triggers an implicit type check inside the C L R. [pause short] It's usually small, [pause short] but it's extra work on every write, [pause short] which generic interfaces avoid completely. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is widening an array reference and writing through it. [pause short] On the page, a method takes an object array and populates it with a default value. [pause short] If you pass a string array and try to populate it with the number forty-two, [pause short] the program crashes at runtime. [pause short] Avoid APIs that take widened array references for writing. [pause short] Use specific element types, or generic collections where the compiler protects you. [pause short]
+
+The second mistake is trying to force a mixed read-and-write interface to be variant. [pause short] If an I Repository interface has a Get By Id method returning T, [pause short] and an Add method taking T, [pause short] marking T with out will fail to compile. [pause short] Don't fight the compiler. [pause short] If you need variance, split the contract into a read-only variant interface and a separate invariant read-write interface. [pause short]
+
+The third mistake is assuming a covariant interface makes the underlying object immutable. [pause short] Viewing a List of Dog through an I Enumerable of Animal stops you from adding items through that specific reference. [pause short] But if another part of your code still holds the original List of Dog reference, [pause short] it can still add or remove items whenever it wants. [pause short] Variance restricts the view, not the object itself. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Mark your generic interface with out T when it's genuinely read-only, [pause short] like a source, a factory, or a producer that only ever hands T back to the caller. [pause short]
+
+Mark your generic interface with in T when it's genuinely a sink or handler, [pause short] like a comparer, a validator, or an event consumer that only accepts T. [pause short]
+
+Never fight the compiler to force variance onto an interface that both reads and writes T. [pause short] Split the interface into separate roles instead. [pause short]
+
+And avoid designing new methods that accept covariant arrays for writing. [pause short] Choose List of T or generic collections so type errors are caught during compilation. [pause short]
+
+As a rule of thumb: [pause short] if an interface only hands out T, mark it out. [pause short] If it only takes in T, mark it in. [pause short] If it does both, or you aren't sure, leave it invariant. [pause short] The compiler will tell you immediately if your annotation is safe. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Array covariance is unconditional, unchecked at compile time, [pause short] and backed by a runtime safety net that can fail. [pause short]
+
+Generic interface variance is conditional, [pause short] strictly verified by the compiler, [pause short] and architecturally impossible to misuse. [pause short]
+
+Only interfaces and delegates can be variant, [pause short] because only a contract without storage can guarantee one-way traffic. [pause short] Variance isn't a vague slogan about reading and writing. [pause short] It's a provable rule about parameter positions, checked every single time. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Using out T is sound because the compiler proves T is used exclusively in output positions across every member, [pause short] preventing incompatible values from being written in. [pause short]
+
+Array covariance is a legacy C sharp one feature that allows widening without direction checks, [pause short] which can throw an Array Type Mismatch Exception at runtime. [pause short]
+
+Writing your own variant interface requires checking the direction of T for every member, [pause short] and the compiler enforces this rule strictly. [pause short]
+
+Variance applies only to generic interfaces and delegates, [pause short] never to classes or structs. [pause short]
+
+And when an interface needs to both produce and consume T, like I List of T, [pause short] it stays invariant by design. [pause short]
+
+That's the end of this lesson on variance. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,199 @@
+Lambda internals. [pause short] By the end of this lesson, you'll be able to tell whether any lambda expression allocates memory on the heap, [pause short] just by looking at how it's written. [pause short]
+
+Whether a lambda allocates memory isn't a mystery. [pause short] It has a precise, mechanical answer once you know what the compiler actually builds under the hood. [pause short]
+
+You've probably written hundreds of lambdas already. [pause short] Expressions like x arrow x times 2, [pause short] or o arrow o dot Total greater than 100, [pause short] or an empty parameter list arrow Console dot Write Line done. [pause short] On the surface, they all look like the same sort of thing, [pause short] a small expression with an arrow. [pause short]
+
+But to the compiler, they aren't the same at all. [pause short] Some compile into a private static method with a single delegate instance that's cached permanently. [pause short] That instance is created once, reused forever, and allocates nothing on its millionth call. [pause short] Others compile into something much heavier, [pause short] a hidden class created fresh every single time the surrounding method runs. [pause short]
+
+You already know how the garbage collector and Gen zero allocation work, [pause short] and that heap allocation is fast in dot net, but never completely free. [pause short] This lesson connects that knowledge directly to lambdas, [pause short] showing you which kind you're writing and why. [pause short]
+
+By the end, asking whether a lambda allocates won't be a guess that needs a profiler to answer. [pause short] It'll be something you can work out just by reading the code itself. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A lambda expression isn't really a runtime feature at all. [pause short] It's purely compile-time syntax. [pause short] By the time your program actually runs, the lambda you wrote doesn't exist as a lambda anymore. [pause short] The C sharp compiler, named Roslyn, has already rewritten it into ordinary C sharp constructs. [pause short] It turns it into a normal method, [pause short] sometimes a whole extra class, [pause short] and a delegate value pointing at it. [pause short] Which shape it takes depends entirely on one single question, [pause short] does the lambda need to read any state from outside its own parameters? [pause short]
+
+Now for the technical definition and the three strategies the compiler uses. [pause short]
+
+Depending on what your lambda references, the compiler picks one of three paths. [pause short]
+
+First, when there are no captures at all. [pause short] The lambda only uses its own parameters and static members. [pause short] The compiler turns it into a private static method. [pause short] Crucially, it generates code to build the delegate wrapping that method just once. [pause short] It stores that single delegate instance in a compiler-generated static field, [pause short] and reuses it every single time the line runs. [pause short]
+
+Second, when it captures local variables, but not this. [pause short] The lambda reads a local variable or parameter from the surrounding method. [pause short] The compiler creates a hidden display class, [pause short] also known informally as a closure class. [pause short] That class gets a field for every captured variable, [pause short] and the lambda becomes an instance method on that hidden class. [pause short] Each time the enclosing method runs and hits that lambda, [pause short] it allocates a fresh instance of the display class on the heap. [pause short]
+
+Third, when it captures this only. [pause short] The lambda reads instance fields or properties from its containing object, [pause short] but no local variables. [pause short] The compiler can turn the lambda directly into a private instance method on the surrounding class itself. [pause short] No separate display class is required, [pause short] because the existing this reference already holds all the state the lambda needs. [pause short]
+
+None of this is a secret detail. [pause short] It's standard, documented compiler behavior, [pause short] visible as soon as you decompile the intermediate language of a compiled app. [pause short]
+
+Let's contrast two examples directly. [pause short]
+
+For a capture-free lambda like x arrow x times 2, [pause short] it becomes a private static method. [pause short] The delegate instance is created once, cached, and reused forever. [pause short] After the very first call, allocation per call is zero. [pause short]
+
+For a capturing lambda like x arrow x times multiplier, [pause short] it becomes an instance method on a compiler-generated display class. [pause short] A new delegate instance is created every time. [pause short] The allocation per creation includes both the display class object and the delegate object itself. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why this mechanism exists, let's start with the core problem. [pause short]
+
+Intermediate language in C sharp has methods, [pause short] but a method by itself has nowhere to store a captured variable for very long. [pause short] A method's local variables live on the stack, [pause short] and they vanish the moment the method returns. [pause short]
+
+Yet if you create a lambda like x arrow x greater than threshold inside a method, [pause short] that lambda might need to keep working long after the surrounding method has finished and its stack frame is gone. [pause short] Something has to hold on to the threshold value for as long as the lambda and its delegate are alive. [pause short]
+
+Here's how the compiler solves that problem. [pause short]
+
+The compiler uses a familiar trick, [pause short] it puts the captured state into fields on an object. [pause short] Objects allocated on the managed heap outlive the method that created them, [pause short] which is exactly what the garbage collector is designed to manage. [pause short]
+
+A display class isn't exotic at all. [pause short] It's an ordinary class generated by the compiler with regular fields. [pause short] It uses the exact same fast Gen zero allocation and collection as any class you write yourself. [pause short]
+
+However, that extra machinery is only built when there's actually state to hold. [pause short] When a lambda captures nothing, there's nothing that needs to outlive the method. [pause short] So the compiler skips the display class and per-call allocation completely. [pause short] And because a capture-free delegate does the exact same thing every time, [pause short] it only ever needs to be built once. [pause short]
+
+So here's the key insight. [pause short] The compiler isn't doing extra work for fun. [pause short] It applies the minimum machinery each lambda requires. [pause short] A capture-free lambda needs no extra storage beyond its parameters, so it gets none. [pause short] A capturing lambda needs a durable home for what it captured, [pause short] so it gets a heap-allocated object to hold that state. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's look at how the compiler makes its decision, step by step like a checklist. [pause short]
+
+You write a lambda. [pause short]
+
+First, the compiler asks, does it read any local variable or parameter from the enclosing scope? [pause short]
+
+If the answer is no, [pause short] it becomes a private static method with a cached, singleton delegate. [pause short]
+
+If the answer is yes, [pause short] the compiler asks a second question, [pause short] does it capture only this, or instance members, with no local variables? [pause short]
+
+If yes, [pause short] it becomes a private instance method directly on the enclosing class, with no new class created. [pause short]
+
+If no, because local variables are captured, [pause short] it creates a brand new display class, [pause short] which gets instantiated on every activation. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at what the compiler generates under the hood in two main cases. [pause short]
+
+First, case one, a capture-free lambda. [pause short]
+
+In your code, you write a Func of int comma int named doubler, set to x arrow x times 2. [pause short]
+
+Behind the scenes, the compiler generates a private static nullable Func of int comma int field to hold a cached delegate, [pause short] along with a private static method that takes an integer x and returns x times 2. [pause short]
+
+At your call site, it uses the null-coalescing assignment operator to check if the cached delegate is null. [pause short] If it's null, it creates a new Func of int comma int wrapping the static method and assigns it to the cache field. [pause short]
+
+The first time that line executes, the cache field is empty, so the delegate gets created and stored. [pause short] Every subsequent time that line runs, even during a completely separate invocation of the surrounding method, the cached delegate is reused. [pause short] After that first creation, zero allocations take place. [pause short]
+
+Now for case two, a capturing lambda. [pause short]
+
+In your code, you have a method called Make Multiplier that receives an integer parameter called factor, [pause short] and returns a Func of int comma int defined as x arrow x times factor. [pause short] Here, factor is captured from the method. [pause short]
+
+Behind the scenes, the compiler creates a hidden display class. [pause short] That display class contains a public integer field called factor, [pause short] and a method that takes x and returns x times this dot factor. [pause short]
+
+Inside Make Multiplier, every single call creates a new instance of that display class, [pause short] sets its factor field to the incoming factor parameter, [pause short] and returns a new Func of int comma int pointing to the display class instance method. [pause short]
+
+So every call to Make Multiplier allocates a fresh display class object on the heap to store that call's factor value, [pause short] plus a fresh delegate wrapping it. [pause short] Caching isn't possible here because each call legitimately needs its own separate copy of factor. [pause short] Reusing an instance across calls would give wrong answers, not just bad performance. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's see this in a complete code example. [pause short]
+
+We have a program class with two static methods returning a Func of int comma bool. [pause short]
+
+The first method, Get Is Even Check, returns x arrow x remainder 2 equals equals 0. [pause short] It captures nothing. [pause short]
+
+The second method, Get Is At Least, takes an integer parameter called minimum, [pause short] and returns x arrow x is greater than or equal to minimum. [pause short] It captures minimum. [pause short]
+
+In the Main method, we call Get Is Even Check twice, saving the results in check 1 and check 2. [pause short] Then we call Reference Equals on check 1 and check 2 and print the result. [pause short] It prints True. [pause short] Both variables point to the exact same cached delegate object in memory. [pause short]
+
+Next, we call Get Is At Least with 5, saving it to at Least 5. [pause short] Then we call Get Is At Least with 10, saving it to at Least 10. [pause short] Calling Reference Equals on at Least 5 and at Least 10 prints False. [pause short] They're two completely different delegate instances, each wrapping its own captured minimum value. [pause short]
+
+Reference Equals lets us observe the compiler's two strategies directly. [pause short] Because Get Is Even Check captures nothing, both calls return the identical cached instance. [pause short] Because Get Is At Least captures a variable that changes between calls, [pause short] it must allocate a fresh display class and delegate each time. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's see how this plays out in a real application. [pause short]
+
+Imagine an order report service that filters orders for an online store. [pause short]
+
+We have an Order record with an integer Id, a decimal Total, and a boolean Is Cancelled. [pause short]
+
+Inside Order Report Service, we have three methods. [pause short]
+
+The first method is called Get Active Orders Wasteful. [pause short] It accepts a list of orders and a request ID string. [pause short] It writes a log message containing the request ID. [pause short] Then it filters the orders using link Where, [pause short] passing o arrow not o dot Is Cancelled. [pause short] Even though request ID was passed to the method, [pause short] notice that the lambda body itself only uses its parameter o. [pause short] So despite receiving request ID in the method, [pause short] this specific lambda captures nothing from the scope and compiles cleanly into a cached static delegate. [pause short]
+
+The second method is Get Orders Above. [pause short] It accepts a list of orders and a minimum total decimal. [pause short] It filters orders using o arrow o dot Total greater than or equal to minimum total. [pause short] Because minimum total varies per call and is referenced inside the lambda, [pause short] this lambda legitimately captures minimum total. [pause short] A fresh display class and delegate are allocated on every call. [pause short]
+
+The third method is Get Cancelled Orders. [pause short] It takes a list of orders and filters them with o arrow o dot Is Cancelled. [pause short] This lambda is completely capture-free. [pause short] Across the entire lifetime of your application, it allocates a delegate exactly once, on its very first run, and reuses it forever. [pause short]
+
+The allocation in Get Orders Above is necessary and reasonable, [pause short] because minimum total really does change every time. [pause short] Get Cancelled Orders, on the other hand, costs nothing after its first call. [pause short] The goal isn't to eliminate every single capture, [pause short] but to recognize which lambdas capture state and why. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Here's a helpful analogy, a laminated sign versus a custom backpack. [pause short]
+
+A capture-free lambda is like a laminated instruction sign bolted to a wall. [pause short] It was created once, it never changes, and everyone who walks past reads the exact same sign. [pause short] Nobody needs to print a new sign for each person. [pause short] That's your cached, reused delegate. [pause short]
+
+A capturing lambda is like packing a custom backpack for a specific trip. [pause short] The details for each trip, your captured variables, are different every time. [pause short] You can't reuse yesterday's packed bag because today's trip needs different gear. [pause short] You need a new backpack filled with today's exact contents every single time you set out. [pause short] That's your display class, allocated fresh for each call to hold the values that specific run needs. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's connect this back to how memory works under the hood. [pause short]
+
+First, a display class is just an ordinary heap object, nothing more. [pause short] It has no special privileges. [pause short] It gets allocated in Gen zero using the exact same fast pointer bump as any other short-lived object. [pause short] If the delegate doesn't escape the method, the display class becomes garbage quickly and gets cleaned up cheaply during the next Gen zero collection. [pause short]
+
+Second, what happens when a captured variable outlives its stack frame? [pause short] Usually, a simple local value-type variable lives on the stack. [pause short] But if a lambda captures it, that variable might need to survive after the method returns, [pause short] because someone might call the returned delegate later. [pause short] The compiler can't leave it on the stack. [pause short] Moving the variable into a field on a display class solves this, [pause short] because heap objects aren't tied to a stack frame's lifespan. [pause short] That's why capturing forces a heap allocation, even for a simple integer local. [pause short]
+
+Third, why is capturing this cheaper than capturing local variables? [pause short] When a lambda only reads instance members using this, the compiler doesn't need to invent new storage. [pause short] The current instance already exists on the heap. [pause short] The compiler turns the lambda into a private instance method on that existing class, [pause short] using this as the delegate target. [pause short] No extra display class object is allocated. [pause short]
+
+Fourth, answering the question in practice. [pause short] Determining if a lambda allocates comes down to asking whether it references anything beyond its own parameters, [pause short] and at most, members of this. [pause short] If it reads any outer local variable, expect an allocation per call. [pause short] If not, expect it to cost nothing after its first run. [pause short] This is a mechanical fact about your compiled code, not a guess or rule of thumb. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, thinking a lambda's own parameter counts as a capture. [pause short] In x arrow x times 2, x is the lambda's own parameter. [pause short] It's passed in fresh on every call, so it's never captured. [pause short] Only variables defined outside the lambda count as captured variables. [pause short]
+
+Second, assuming static caching means the lambda's logic is frozen. [pause short] The compiler caches the delegate precisely because a capture-free lambda has no per-call state. [pause short] Given the same input, it always runs the exact same code. [pause short] If you need the logic to change based on outer values, [pause short] that need to capture outer values is what stops it from being cached in the first place. [pause short]
+
+Third, thinking every lambda inside a loop reallocates on every iteration. [pause short] If a lambda inside a loop captures nothing, it still gets built and cached just once when the code first runs. [pause short] The loop running over and over doesn't force new allocations. [pause short] It's only when the lambda captures a variable that changes on each iteration that a fresh display class gets created on every pass. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is capturing a variable the lambda doesn't actually need. [pause short] You might leave a debugging print statement inside a lambda that references a local variable from the surrounding method. [pause short] That turns what could have been a free, cached static delegate into an allocating display class. [pause short] Keep lambdas referencing only what they truly need, [pause short] and remove leftover debug references. [pause short]
+
+The second mistake is expecting caching on lambdas that genuinely need to capture data. [pause short] In our order filtering example, filtering by 50 versus 200 requires different threshold values. [pause short] They logically can't share a single delegate instance. [pause short] Accept that allocation as the proper cost of parameterized logic, [pause short] rather than trying to force every lambda to be capture-free. [pause short]
+
+The third mistake is over-optimizing code that rarely runs. [pause short] Rewriting a startup method or a button click handler to avoid a small lambda allocation usually makes the code harder to read for no real performance gain. [pause short] Allocation costs matter in hot paths like tight loops or per-request code in high-volume services. [pause short] For quiet code paths, prioritize clear, readable code. [pause short]
+
+[pause long] When should you use this knowledge? [pause short]
+
+Reach for this knowledge when profiling shows memory pressure from LINQ chains or callbacks in hot paths. [pause short] Knowing how lambdas compile tells you exactly what to look for. [pause short]
+
+Prefer capture-free lambdas or plain methods in high-frequency loops when per-call state isn't needed. [pause short] It's an easy win once you know how it works. [pause short]
+
+Use this understanding to make sense of decompiled code when you see generated names like display class zero. [pause short]
+
+And remember, don't refactor ordinary, low-frequency code just to avoid closures. [pause short] Readability and correctness come first outside of measured hot paths. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Here's a simple mental model. [pause short]
+
+Captures nothing turns into a private static method with one cached delegate, forever. [pause short]
+
+Captures locals turns into a hidden display class with a fresh delegate on every activation. [pause short]
+
+Captures only this turns into a private instance method on the existing class, with no extra class needed. [pause short]
+
+Asking whether a lambda allocates comes down to asking, does it reference anything beyond its own parameters? [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Let's recap the main takeaways. [pause short]
+
+A lambda with no captured state compiles to a private static method. [pause short] The compiler caches a single delegate instance, allocating nothing after the very first run. [pause short]
+
+A lambda that captures local variables compiles to an instance method on a hidden display class, [pause short] which is allocated fresh on the heap every time the method runs. [pause short]
+
+A lambda that captures only this can become a private instance method directly on the containing class, [pause short] allocating no extra display class because the instance already exists. [pause short]
+
+This is standard compiler behavior, using ordinary heap objects that are managed by Gen zero garbage collection. [pause short]
+
+And asking whether a lambda allocates can be answered by inspection. [pause short] Does it reference anything outside its own parameters besides this? [pause short] If not, it's free after the first run. [pause short] If so, expect an allocation on every call. [pause short]
+
+That's the end of this lesson on lambda internals. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

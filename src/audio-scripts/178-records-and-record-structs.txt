@@ -1,0 +1,127 @@
+Records and record structs. [pause short] In this lesson, you'll learn what the compiler creates for your records, [pause short] how inheritance works with them, [pause short] and the crucial mutability trap between record classes and record structs. [pause short]
+
+You might already know records from earlier lessons. [pause short] They give you value-based equality, [pause short] a clean To String method, [pause short] and with expressions, [pause short] all from a single line of code. [pause short] That's great, but production code demands more. [pause short] You need to know what code the compiler builds behind your back, [pause short] how records behave when one inherits from another, [pause short] and one very dangerous surprise. [pause short] A record struct isn't automatically immutable like a class record is. [pause short] If you miss that, you'll build value types that invite nasty bugs, [pause short] all hidden behind the safe-sounding word record. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a quick recap. [pause short] A record is a type declaration that gives you compiler-made value equality, [pause short] a readable To String, [pause short] and support for with expressions. [pause short] When you write record, or record class, they mean the exact same thing, [pause short] which is a reference type. [pause short] When you write record struct, you apply all that same machinery to a value type. [pause short]
+
+Now, let's tackle the mutability rule that trips everyone up. [pause short] This is the most important fact in this lesson. [pause short] A positional record class creates init-only properties by default. [pause short] That means it's immutable, so you can't change it after creation. [pause short] But a positional record struct creates ordinary mutable get and set properties by default. [pause short] Even though both use the word record, their default behavior is completely opposite. [pause short]
+
+On the page, you can see this in action. [pause short] A record class called Point with an X and Y can't be changed. [pause short] But a record struct called Coord with an X and Y compiles just fine when you change its X property to ninety-nine. [pause short] It's completely mutable. [pause short] To make a record struct truly immutable, you must say so explicitly by writing readonly record struct Coord. [pause short] If you try to change X on that one, the compiler stops you with an error. [pause short]
+
+So let's compare the two side by side. [pause short]
+
+A record or record class is a reference type. [pause short] Its positional properties are init-only by default. [pause short] It supports inheritance from another record class. [pause short] And it's immutable unless you deliberately add mutable properties. [pause short]
+
+A record struct is a value type. [pause short] Its positional properties are mutable by default, with ordinary getters and setters. [pause short] It can't inherit from anything, because structs never allow inheritance. [pause short] And you must declare it as a readonly record struct if you want it to be immutable. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Before C sharp ten, we had a real problem. [pause short] If you wanted value-type benefits like stack allocation, copying by value, and no pressure on the garbage collector, [pause short] plus automatic value equality, [pause short] you had to write everything by hand. [pause short] You spent time overriding Equals, Get Hash Code, and To String for every struct, [pause short] writing the exact repetitive boilerplate that records were created to avoid. [pause short]
+
+Developers needed the convenience of records for small, frequently copied value types too, [pause short] without losing the performance perks of structs. [pause short]
+
+So C sharp ten added record struct. [pause short] It brings the same equality, printing, deconstruction, and with expressions to value types. [pause short] But the language designers decided to make record structs mutable by default. [pause short] Why? [pause short] Because ordinary structs in C sharp have always been mutable by default. [pause short] Making record structs different from normal structs would have caused its own confusion. [pause short] The trade-off is that you have to opt in to immutability yourself, [pause short] by typing readonly record struct. [pause short]
+
+[pause long] The big picture. [pause short]
+
+There are four variants here, with four different defaults. [pause short]
+
+First, writing record Point gives you a reference type that's immutable by default. [pause short]
+
+Second, writing record class Point is completely identical to plain record, since class is implied either way. [pause short]
+
+Third, writing record struct Point gives you a value type that's mutable by default, which is the trap to watch out for. [pause short]
+
+And fourth, writing readonly record struct Point gives you an immutable value type, which is what most developers actually want. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at how record inheritance works, which is strictly a class feature. [pause short]
+
+First, record classes can inherit from other record classes. [pause short] In the example, a Circle record with a Name and a Radius inherits from a Shape record with just a Name. [pause short] Circle gets all of Shape's members, [pause short] and the compiler-made equality checks both the base properties and the derived properties. [pause short] Two circles are only equal if both their name and their radius match. [pause short]
+
+Second, record structs cannot inherit from anything. [pause short] If you try to make a Circle two D record struct inherit from a Shape two D record struct, [pause short] the code won't compile. [pause short] That's not a limitation of records, [pause short] it's the fundamental rule of C sharp structs. [pause short] Value types never support inheritance, because they're sealed. [pause short] However, a record struct can implement interfaces, just like any other struct. [pause short]
+
+Third, equality in an inheritance chain is type-aware. [pause short] Imagine a Shape variable pointing to a Circle with the name A and radius five, [pause short] and another Shape variable pointing to a plain Shape with the name A. [pause short] If you compare them with equals equals, the result is False. [pause short] That's because records compare the actual runtime type, not just property values. [pause short] A Circle and a plain Shape with the same name are never equal, because they aren't the same kind of object. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the standard way to write an immutable, value-typed coordinate. [pause short]
+
+We declare a readonly record struct called Geo Coordinate, taking a Latitude and a Longitude. [pause short] We create one with coordinates for London. [pause short] Then we create a second one using a with expression, changing just the Latitude. [pause short]
+
+The with expression works just like it does on classes. [pause short] It doesn't modify the existing value, it makes a brand new one. [pause short] When we print the original coordinate, it displays its name and values clearly. [pause short] When we check if the two coordinates are equal, it returns False because the latitude differs. [pause short] And checking its type shows it's a genuine struct, [pause short] so there's zero heap allocation for the coordinate itself. [pause short] For a readonly record struct, using with is the only way to get an updated value. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A game or simulation that tracks thousands of position updates every frame is where readonly record struct really shines. [pause short] You get value semantics and equality checks without allocating memory on the heap every single time. [pause short]
+
+On the page, there's a readonly record struct called Grid Cell, holding a Row and a Column. [pause short] Then there's a Pathfinding Grid class that keeps track of visited cells and obstacles using hash sets. [pause short] When you try to visit a cell, it checks if the cell is an obstacle or if it's already in the visited set. [pause short]
+
+Because Grid Cell is a readonly record struct, it works as a key in sets and dictionaries right out of the box, [pause short] using its generated Equals and Get Hash Code methods. [pause short] It lives on the stack or inline inside the set's storage, [pause short] avoiding thousands of heap allocations. [pause short] And because it's immutable, a cell can never accidentally change after you put it in the set. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of two label makers. [pause short]
+
+The record class is like a label maker that prints sealed, laminated labels by default. [pause short] You can't scratch out the text or alter it. [pause short] If you want a change, you have to print a fresh label using with. [pause short]
+
+The record struct is like a label maker from a different shop. [pause short] By default, it prints on dry-erase tape. [pause short] Anyone can write over it, unless you specifically buy the laminated model, [pause short] which is the readonly record struct. [pause short]
+
+Both label makers print labels that look identical at a glance, [pause short] which is why it's so easy to grab the wrong one. [pause short] You have to check the box to know if what you're holding can be changed later. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see what the compiler actually generates when you declare a positional record. [pause short]
+
+A one-line record called Point with an X and Y expands into a full class implementing I Equatable of Point. [pause short] It gets init-only properties for X and Y, [pause short] a constructor that sets them, [pause short] and an Equals method that checks both the runtime type and every property. [pause short] It generates the equals equals and not equals operators, [pause short] a Get Hash Code method that combines the properties, [pause short] a clean To String method, [pause short] and a Deconstruct method. [pause short]
+
+To support with expressions, the compiler adds a protected copy constructor and a hidden clone method. [pause short] When you use with, C sharp calls that hidden clone method and updates whatever properties you specified. [pause short] The copy constructor is protected so derived records can call it when they inherit. [pause short]
+
+Now, what about a record struct? [pause short] It generates that same basic shape, but adapted for value types. [pause short] There are no virtual members, because structs are always sealed, [pause short] and equality doesn't need to check runtime types because a struct's declared type is always its actual type. [pause short] Its properties are standard get and set properties, unless you add the readonly keyword. [pause short] And it doesn't need a hidden clone method for with expressions, [pause short] because structs already copy their full values naturally when assigned. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First, many developers assume that being a record means a type is immutable. [pause short] That's completely false for record structs. [pause short] The word record guarantees generated equality, printing, and with expressions, [pause short] but it doesn't guarantee immutability for structs. [pause short] Only readonly record struct does that. [pause short]
+
+Second, people get confused about record inheritance versus normal struct and class inheritance. [pause short] Record classes follow the same single-inheritance rules that classes have always followed. [pause short] The big difference is that record equality is type-aware across the hierarchy, [pause short] which handles cross-type comparisons correctly for you. [pause short]
+
+Third, you might notice that a record struct's Equals method isn't virtual. [pause short] That's completely fine. [pause short] Class records need virtual equality for inheritance, [pause short] but structs cannot be inherited from anyway, [pause short] so there's no need for virtual dispatch. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is writing record struct when you wanted an immutable value type. [pause short] If you write a Money record struct with an Amount and Currency, it compiles, [pause short] but every property is secretly mutable. [pause short] Always write readonly record struct to enforce immutability. [pause short]
+
+The second mistake is trying to make a record struct inherit from another record. [pause short] You can't write a Derived record struct that inherits from a Base record struct. [pause short] If you need an inheritance tree, use record class. [pause short] If you need value types, share properties by composing structs instead. [pause short]
+
+The third mistake is assuming a derived record's equality only checks its own properties. [pause short] If you compare a Shape and a Circle that both have the name X, [pause short] calling Equals returns False. [pause short] Generated equality checks the runtime type first, [pause short] so different kinds of records are never considered equal. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use a record class for most of your data models, [pause short] such as data transfer objects, domain events, and state snapshots, [pause short] especially when they belong in an inheritance hierarchy. [pause short]
+
+Use a readonly record struct when your data is small, [pause short] copied or compared frequently, [pause short] used as keys in sets or dictionaries, [pause short] and you want to avoid heap allocations. [pause short] Coordinates and grid cells are perfect examples. [pause short]
+
+Avoid plain, mutable record structs almost everywhere. [pause short] If you catch yourself writing record struct, stop and put readonly in front of it, [pause short] unless you have a very specific need for mutable data. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A record or record class is a reference type, immutable by default, and supports inheritance. [pause short] A record struct is a value type, mutable by default, and never supports inheritance. [pause short] And a readonly record struct is the immutable value type you almost always want. [pause short] Remember, the word record promises generated equality and printing, [pause short] but it never promises immutability for structs. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A positional record automatically gets type-aware equality, Get Hash Code, To String, deconstruction, and support for with expressions. [pause short]
+
+Record classes generate init-only properties and are immutable by default, [pause short] while record structs generate mutable get and set properties by default. [pause short]
+
+Always use readonly record struct when you want an immutable value type. [pause short]
+
+Record classes support inheritance, but record structs do not. [pause short]
+
+And finally, reach for record structs when you want value semantics and zero heap allocations for small, frequently compared data. [pause short]
+
+That's the end of this lesson on records and record structs. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,153 @@
+Advanced generics. [pause short] In this lesson, you'll learn what really happens under the hood when your generic code runs, [pause short] how dot net balances blazing-fast performance with compact memory use, [pause short] and two powerful modern C sharp capabilities: generic math and self-referencing constraints. [pause short]
+
+Every List of string and every List of Customer you've ever created shares the exact same compiled machine code. [pause short] Every List of int gets its own. [pause short] That single fact explains more about generics performance than almost anything else. [pause short]
+
+In earlier lessons, you learned how to write generic classes, [pause short] add constraints, [pause short] and work with variance on generic interfaces. [pause short] That was the how-to-write-it part. [pause short] This lesson is about what actually happens once your code is compiled and running. [pause short] C sharp generics are built very differently from generics in languages like Java, [pause short] and that difference has major consequences for performance and what you can build. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's look at the core idea: code sharing. [pause short]
+
+Imagine you create a generic class called Box of T, [pause short] with a single field called Value. [pause short] Then you use it three times: [pause short] as a Box of string, a Box of Customer, and a Box of int. [pause short] Under the hood, the Common Language Runtime, or C L R, doesn't treat all three the same way. [pause short] It divides generic types into two distinct groups, [pause short] based on how they're stored in memory. [pause short]
+
+Every reference type is stored as a pointer, [pause short] which is always the same size, [pause short] eight bytes on modern sixty-four-bit systems. [pause short] A value type, on the other hand, is stored directly inline, [pause short] and different value types have completely different shapes and sizes. [pause short]
+
+Because of this, all reference-type versions share one compiled native implementation. [pause short] Box of string, Box of Customer, and Box of object all use the exact same native machine code. [pause short] The just-in-time compiler, or jit, compiles the code once, [pause short] treating T generically as a pointer. [pause short] It doesn't generate any extra machine code when you introduce another reference type. [pause short]
+
+Value types work the opposite way. [pause short] Box of int, Box of double, and Box of goo id each get their own separate, specialized native implementation. [pause short] The jit generates a distinct version for every distinct value type T. [pause short] That creates more native machine code, [pause short] but it completely avoids boxing and gives your processor full opportunities to optimize and inline that code. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why the C L R was designed this way, consider the problem language designers faced. [pause short]
+
+A generic system has two competing goals that fight each other. [pause short] First, you want to avoid boxing value types. [pause short] That was the whole reason C sharp added generics in the first place, [pause short] replacing old collections like Array List that stored everything as an object. [pause short] Second, you don't want to drown the system in a mountain of nearly identical machine code for every reference type you ever use, [pause short] which would bloat your files and slow down the jit compiler for zero real benefit. [pause short]
+
+Value types genuinely need specialized code. [pause short] A four-byte int and a sixteen-byte goo id sit in memory in completely different ways. [pause short] They can't share one native implementation without boxing, [pause short] which would destroy performance. [pause short]
+
+Reference types are different. [pause short] At the processor level, one pointer looks just like any other pointer. [pause short] Generating fresh machine code for every reference type would be pure waste. [pause short]
+
+The solution is code sharing by category. [pause short] The C L R produces one shared, canonical native implementation for all reference types, [pause short] using pointer-sized storage underneath while supplying exact type checks when needed. [pause short] And it produces a distinct, fully specialized native implementation for every value type. [pause short] This achieves both goals at once: [pause short] zero boxing for value types, and zero code bloat for reference types. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Here's how to picture the outcome from one single List of T source file. [pause short]
+
+When you look at reference types, [pause short] List of string, List of Customer, and List of object all point down to one single compiled implementation in memory. [pause short]
+
+When you look at value types, [pause short] List of int, List of double, and List of goo id each point down to their own private, custom-built compiled implementation. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace the journey from your C sharp source code to native machine code. [pause short]
+
+Step one: the compiler emits one set of generic I L. [pause short] The C sharp compiler compiles your Box of T class into a single block of Intermediate Language, [pause short] leaving T as an open placeholder. [pause short] This happens just once, no matter how many types you eventually use with Box. [pause short]
+
+Step two: at jit time, the runtime decides whether to share or specialize. [pause short] The first time your running program touches Box of Customer, the jit compiles native machine code for it. [pause short] Because Customer is a reference type, that machine code is written generically enough to work for any reference type. [pause short] Later, when the program meets Box of Invoice for the first time, the jit reuses that existing code instead of compiling all over again. [pause short]
+
+But when the program first uses Box of int, the jit compiles a fresh, specialized implementation, tailored specifically for a four-byte integer. [pause short] When Box of double appears, it gets another separate compilation, tailored for an eight-byte double. [pause short] Neither shares code with each other, or with the reference-type version. [pause short]
+
+Step three: the consequence for code size and startup. [pause short] If your program uses a generic type with dozens of different value types, [pause short] such as enums or small structs, [pause short] it creates more native machine code, [pause short] requiring more jit time and a larger memory footprint. [pause short] Reference types, on the other hand, converge onto shared code. [pause short] This is why ahead-of-time compiled and trimmed applications keep a close eye on value-type generic instantiations. [pause short]
+
+Now, let's look at how interface methods are called through generics. [pause short]
+
+Suppose you write a method called Max, [pause short] taking parameters a and b of type T, [pause short] with a constraint that T must implement I Comparable of T. [pause short] Inside, it checks if a dot Compare To of b is greater than or equal to zero. [pause short] If it is, it returns a, otherwise b. [pause short]
+
+When T is a reference type, calling Compare To goes through ordinary virtual dispatch, [pause short] using a lookup table to find the right method at runtime. [pause short]
+
+When T is a value type in a specialized instantiation, the jit knows the exact concrete type right then and there. [pause short] It can call Compare To directly, [pause short] often inlining the entire method into the caller with zero boxing and zero virtual call overhead. [pause short] That is a huge, direct performance win. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's explore static abstract members and generic math, introduced in C sharp eleven. [pause short]
+
+Before C sharp eleven, interfaces could only declare instance methods, never static ones. [pause short] That meant you couldn't write a generic method constrained to types that support the plus operator, [pause short] because operators in C sharp are always static. [pause short]
+
+Static abstract interface members removed that limitation. [pause short] Dot net now ships a family of interfaces in the System dot Numerics namespace, [pause short] centered around I Number of T, [pause short] enabling what's called generic math. [pause short]
+
+On the page, there's a method called Sum. [pause short] It takes an I Enumerable of T, [pause short] constrained where T implements I Number of T. [pause short]
+
+Inside, it initializes a variable called total to T dot Zero. [pause short] That's a static property accessed directly through the type parameter T. [pause short] Then, in a loop over the values, it runs total plus equals value, [pause short] using T's own addition operator declared by the interface. [pause short] Finally, it returns the total. [pause short]
+
+You can call this one single Sum method with an array of integers like one, two, and three, getting back six. [pause short] You can pass an array of doubles like one point five and two point five, getting back four point zero. [pause short] Or you can pass an array of decimals, getting back sixty. [pause short]
+
+Before this feature, you had to write duplicate overloads for int, double, and decimal, [pause short] or fall back on dynamic, which lost all compile-time safety and ran slowly. [pause short] With I Number of T, one method handles every numeric type cleanly. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A generic statistics helper for a reporting service shows how cleanly generic math replaces duplicate code. [pause short]
+
+On the page, there's a static class called Stats. [pause short] It has an Average method constrained where T implements I Number of T. [pause short] It starts total at T dot Zero, [pause short] sums the values using the plus operator, [pause short] and then divides the total by T dot Create Checked, passing in the count of values. [pause short] Create Checked safely turns the integer count into the target numeric type T. [pause short]
+
+It also has a Max method, which loops through the values and uses the greater-than operator directly on T, [pause short] because I Number of T includes comparison operators as well. [pause short]
+
+You can call Stats dot Average with an array of decimals for revenue figures, [pause short] or an array of doubles for student test scores. [pause short] The exact same method handles both, fully type-safe and fully compiled. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a universal remote control versus a custom-molded phone case. [pause short]
+
+A reference-type generic is like a universal remote. [pause short] The exact same physical device works for a Sony, a Samsung, or an L G television. [pause short] From the remote's point of view, they're all just a T V, [pause short] like a pointer to something in memory. [pause short] You build one device, and you reuse it everywhere. [pause short]
+
+A value-type generic is like a custom phone case. [pause short] A case molded for one specific phone won't fit a different brand or model, [pause short] even if they look similar, [pause short] because their physical dimensions and buttons don't line up. [pause short] You need a genuinely separate mold for every distinct phone model. [pause short] In the same way, the runtime needs specialized machine code for every distinct value type. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at self-referencing generic constraints. [pause short]
+
+On the page, there's an interface called I Comparable To of T, [pause short] with a constraint that says: where T implements I Comparable To of T. [pause short] It defines a single method, Compare To, taking another T and returning an int. [pause short]
+
+Below it, a Money class implements I Comparable To of Money. [pause short] Money passes itself into the generic interface. [pause short] Its Compare To method takes another Money object and compares their decimal amounts. [pause short]
+
+This pattern closes the loop. [pause short] It guarantees at compile time that a Money object can only ever be compared against another Money object, [pause short] never against some completely unrelated type that happens to implement the same interface. [pause short]
+
+Standard dot net interfaces like I Comparable of T and I Equatable of T use this exact pattern. [pause short] And generic math builds directly on top of it. [pause short] The operators on I Number of T are defined in terms of T operating on T, [pause short] which only works because the type implements the interface with itself. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three areas where developers often get confused. [pause short]
+
+First, people sometimes think C sharp generics are erased at runtime, like Java's generics. [pause short] They aren't. [pause short] Java generics throw away type details during compilation, [pause short] which is why primitive values in Java always end up boxed when used with generics. [pause short] C sharp generics are reified, [pause short] meaning the runtime keeps full, rich type information alive. [pause short] Code sharing for reference types is an optimization the C L R chooses because it's safe, [pause short] not because it forgot the types. [pause short]
+
+Second, static abstract interface members are not the same as ordinary static methods on a class. [pause short] When you call a static method on a class, you name the class directly, with no polymorphism. [pause short] A static abstract member is called through a type parameter, like T dot Zero. [pause short] The actual code that runs depends on which concrete type T is at that call site. [pause short]
+
+Third, code sharing doesn't mean reference types become the same type. [pause short] List of string and List of Customer share machine code behind the scenes, [pause short] but in your C sharp code, they remain completely separate, incompatible types. [pause short] You can't assign one to the other. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is assuming that an interface constraint automatically prevents boxing in all situations. [pause short] When you call an interface method on a value type inside a specialized generic method, it doesn't box. [pause short] But if you cast that value type to an interface variable, [pause short] or pass it to a method expecting a non-generic interface parameter, [pause short] it boxes immediately. [pause short] Keep your code generic all the way through to stay boxing-free. [pause short]
+
+The second mistake is creating dozens of generic instantiations over tiny structs or enums without considering code size. [pause short] Each unique value type triggers a fresh batch of compiled machine code. [pause short] For standard desktop or web apps, this rarely causes trouble, [pause short] but for mobile apps or trimmed ahead-of-time deployments, it can bloat the binary. [pause short] Be aware of the trade-off. [pause short]
+
+The third mistake is writing self-referencing constraints when you don't actually need them. [pause short] Writing where T implements I Thing of T adds complexity. [pause short] Only use it when you need to enforce at compile time that operations, like comparisons or arithmetic, stay strictly within the same type family. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for static abstract interface members and generic math when writing calculations, [pause short] statistics, [pause short] or financial algorithms that should work across int, double, decimal, and custom numeric types without duplicate code. [pause short]
+
+Reach for self-referencing generic constraints when creating a family of types that compare or combine with each other, [pause short] and you need the compiler to forbid mixing different types. [pause short]
+
+And keep the code-sharing model in your head as a mental map. [pause short] You don't need to change how you write everyday business code, [pause short] but it gives you a clear explanation for startup performance, memory footprints, and jit behavior. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Reference types share one compiled implementation, [pause short] because all pointers look the same. [pause short]
+
+Value types get a fresh, specialized compiled implementation, [pause short] because their memory layouts genuinely differ. [pause short]
+
+Static abstract members require every implementing type to supply its own static members, [pause short] powering generic math. [pause short]
+
+And self-referencing constraints ensure T operates only on itself, [pause short] locking down comparisons at compile time. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+All reference-type instantiations of a generic class share one compiled native implementation, [pause short] while every value-type instantiation gets its own specialized native code. [pause short]
+
+Calls through interface constraints use virtual lookups for reference types, [pause short] but can be called directly or inlined for value types, [pause short] giving you high speed without boxing. [pause short]
+
+Static abstract interface members allow interfaces to mandate static members and operators, [pause short] enabling generic math through types like I Number of T. [pause short]
+
+Self-referencing constraints keep operations safely inside one type family, [pause short] enforced by the compiler. [pause short]
+
+And remember, C sharp generics are reified, [pause short] preserving full type details at runtime so you get safety and peak performance together. [pause short]
+
+That's the end of this lesson on advanced generics. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

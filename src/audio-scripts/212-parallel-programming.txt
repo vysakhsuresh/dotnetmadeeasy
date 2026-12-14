@@ -1,0 +1,133 @@
+Parallel programming. [pause short] In this lesson, you'll learn how dot net puts multiple processor cores to work at once, [pause short] how that differs from async and await, [pause short] and how to run independent tasks together with Parallel dot Invoke. [pause short]
+
+Async and await frees a thread from waiting. [pause short] Parallel programming puts multiple cores to work at the same instant. [pause short] They solve two completely different problems. [pause short]
+
+Throughout the async programming lessons, you've been learning how to avoid blocking a thread while it waits for a network response, a database query, or a file read. [pause short] That was always about waiting, never about work. [pause short] But what happens when there's no waiting involved at all, [pause short] just a genuinely huge amount of calculation? [pause short] Think about resizing ten thousand images, [pause short] recalculating risk scores for every account in a portfolio, [pause short] or running a numerical simulation across a massive grid of data points. [pause short]
+
+Awaiting doesn't help here. [pause short] There's nothing to wait on, because the C P U is already fully busy the entire time. [pause short] Virtually every modern machine has four, eight, sixteen, or even more processor cores. [pause short] If you run all that work on a single core while the others sit idle, [pause short] you're leaving most of your hardware's power completely untouched. [pause short]
+
+In this lesson, you'll meet the second half of concurrent programming in dot net, called parallel programming. [pause short] It's built around the Task Parallel Library, or T P L, and its Parallel class. [pause short] You'll see exactly how it differs from async and await, [pause short] learn how Parallel dot Invoke runs a handful of independent operations at once, [pause short] and understand Degree of Parallelism, the idea that anchors all the parallel lessons ahead. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the everyday explanation. [pause short] Parallel programming means splitting a chunk of work into pieces and running those pieces at the exact same instant, on different C P U cores, [pause short] so the whole job finishes sooner than it would on just one core. [pause short] Suppose resizing one image takes one hundred milliseconds, and you need to resize eight of them. [pause short] One core takes eight hundred milliseconds. [pause short] Eight cores, each handling one image at the same time, can finish in roughly one hundred milliseconds. [pause short] The work isn't avoided or hidden, [pause short] it's genuinely divided among more workers. [pause short]
+
+Now let's look at the technical definition. [pause short] The Task Parallel Library, or T P L, is the set of dot net A P I s, mostly in System dot Threading dot Tasks, built for this kind of data and task parallel execution. [pause short] Its easiest starting point is the static Parallel class, which gives you three core tools. [pause short] First is Parallel dot Invoke, which takes a fixed set of independent actions and runs them at once. [pause short] Second is Parallel dot For, which runs a numeric loop in parallel, from an inclusive starting number up to an exclusive ending number, running an action for each number. [pause short] Third is Parallel dot For Each, which runs a parallel loop over any collection of items, running an action for each item. [pause short]
+
+Under the hood, all three are built on ordinary Task objects scheduled onto the Thread Pool. [pause short] What Parallel adds on top is the bookkeeping. [pause short] It splits up the work, decides how many pieces to run at once, and waits for every piece to finish, [pause short] so you don't have to write that coordination yourself with raw Task dot Run calls. [pause short]
+
+Keep in mind that this lesson sets up the next one. [pause short] We'll introduce Parallel dot Invoke and Parallel dot For here, [pause short] and then Parallel dot For Each gets its own full lesson right after this, [pause short] because it's the member of the family you'll reach for most often in real code, and it deserves a closer look at partitioning, Parallel Options, and thread safety. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+First, let's look at the problem. [pause short] Async and await was never meant to speed up computation. [pause short] Think back to the first async lesson, where we saw that asynchronous doesn't make an operation faster, [pause short] it changes what the thread does while waiting. [pause short] If you take a C P U heavy method and sprinkle async and await on it without ever waiting on anything real, [pause short] you haven't made it faster. [pause short] You've just added extra state-machine overhead around a loop that still runs on one thread, on one core, just as slowly as before. [pause short]
+
+It's easy to mix these up, because both problems fall under concurrency and both involve Task. [pause short] Yet they solve two genuinely different problems. [pause short]
+
+With I O bound work using async and await, the thread is waiting on something external, like a network, a disk, or a database. [pause short] The C P U isn't the bottleneck, the wait is. [pause short] The goal is to free the thread during the wait instead of wasting it, [pause short] solving the problem of one core sitting around doing nothing while it waits. [pause short] That's what the async lessons were all about. [pause short]
+
+With C P U bound work using parallel programming, the thread is genuinely busy computing something. [pause short] There's no external wait at all, so the C P U itself is the bottleneck. [pause short] The goal is to use more cores at once so more calculation happens per second, [pause short] solving the problem of one core working flat out while all the remaining cores sit idle. [pause short] That's what we're covering starting with this lesson. [pause short]
+
+So here's what we actually need. [pause short] For C P U bound work, we need a way to take a chunk of computation, [pause short] split it into independent pieces, [pause short] and hand those pieces to however many C P U cores are actually available, [pause short] so they run genuinely at the same time, not one after another, and not one thread juggling all of it alone. [pause short]
+
+The solution is the Task Parallel Library. [pause short] Its Parallel class does this for you with minimal manual thread management. [pause short] You describe the work, whether that's a fixed set of actions or a loop over a collection, [pause short] and the T P L splits it across the Thread Pool's worker threads, [pause short] runs those parts on separate cores at the same time, [pause short] and waits for everything to finish before returning control to your code. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Picture four independent, C P U heavy reports that need to be generated, [pause short] with no network calls and no disk waits, just pure calculation taking one second each. [pause short]
+
+On the page, there's a timeline comparing one core against four cores. [pause short] Running sequentially on one core, it runs Report A for one second, then Report B, then Report C, then Report D, taking four seconds in total. [pause short] Running in parallel on four cores, Core one runs Report A, Core two runs Report B, Core three runs Report C, and Core four runs Report D, [pause short] all starting at zero seconds and running at the exact same instant. [pause short] Because all four genuinely overlap on separate cores, the whole job takes roughly one second. [pause short]
+
+Notice how that looks similar to the Task dot When All timeline from earlier, where several things finish in the time of the slowest one. [pause short] Underneath, though, the mechanism is completely different. [pause short] Task dot When All got its speedup by not wasting threads while waiting, often without using an extra thread at all. [pause short] Parallel programming gets its speedup by genuinely running on separate C P U cores at the same instant, [pause short] real simultaneous computation rather than the absence of blocking. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through what Parallel dot Invoke does, step by step. [pause short]
+
+Step one, you hand it a fixed set of independent actions. [pause short] Each one is a delegate, usually a lambda, that takes no arguments and returns nothing, called an Action. [pause short] Crucially, they must not depend on each other's results. [pause short]
+
+Step two, the T P L schedules each action as work for the Thread Pool. [pause short] As many of them as there are available worker threads and cores can start running at essentially the same moment. [pause short]
+
+Step three, Parallel dot Invoke blocks the calling thread until every action finishes. [pause short] Unlike Task dot When All, which you await asynchronously, Parallel dot Invoke is a synchronous, blocking call. [pause short] It's meant to be used from a thread that's expected to be busy anyway, often running inside a background or worker context, [pause short] not from a thread you're trying to keep responsive. [pause short]
+
+Step four, if any action throws an error, Parallel dot Invoke collects every exception. [pause short] Once all actions have finished or failed, it throws a single Aggregate Exception containing every failure that occurred, [pause short] not just the first one. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Parallel dot Invoke is the right fit when you have a small, fixed, known number of independent C P U bound operations. [pause short]
+
+In the example on the page, we call Parallel dot Invoke and pass it three lambdas. [pause short] The first calls Generate Sales Report, [pause short] the second calls Generate Inventory Report, [pause short] and the third calls Generate Tax Report. [pause short] Right after that call, Console dot Write Line prints that all three reports are done. [pause short]
+
+Let's walk through it. [pause short] Each lambda is a self-contained, C P U heavy task with no dependency on the others. [pause short] All three can start running at essentially the same instant on separate cores, assuming the machine has at least three cores free. [pause short] And Parallel dot Invoke itself doesn't return until all three are complete, [pause short] so that Write Line only runs once every single one has finished. [pause short] Remember, it's a blocking call, not something you await. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now picture a nightly batch job that needs to validate three completely independent, computation-heavy datasets before moving to the next stage of a pipeline. [pause short]
+
+In the code on the page, a method called Run Nightly Validation wraps a Parallel dot Invoke call inside a try and catch block. [pause short] It passes three lambdas to Parallel dot Invoke. [pause short] One calls Validate Pricing Rules with a pricing snapshot, [pause short] one calls Validate Inventory Counts with an inventory snapshot, [pause short] and one calls Validate Tax Tables with a tax snapshot. [pause short] If any of them fail, the catch block catches an Aggregate Exception. [pause short] It loops over each inner exception inside Inner Exceptions, [pause short] logs each failure with a message saying a nightly validation step failed, [pause short] and then rethrows the exception. [pause short] If all three succeed, it logs that nightly validation completed successfully. [pause short]
+
+Each validation crunches through an in-memory dataset, comparing prices against rules, reconciling counts, and checking tax tables, with no network or disk waiting at all. [pause short] Running them one after another would waste two of the machine's cores for the whole duration. [pause short] Parallel dot Invoke lets all three run together, [pause short] and catching Aggregate Exception ensures that if both the pricing and tax checks fail, you find out about both failures, not just whichever happened to be reported first. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of one chef versus a kitchen full of chefs. [pause short] Imagine a kitchen that needs to chop vegetables, grill meat, and bake bread. [pause short] Those are three genuinely independent, hands-on tasks, and none of them involves standing around waiting for a delivery. [pause short] One chef doing all three, one after another, takes the sum of all three durations. [pause short] Three chefs, each given one task and working at the same time, finish in roughly the time of the slowest single task. [pause short]
+
+Notice how this differs from the buzzer analogy in the async lessons, where one person placed an order and walked off to do something else while waiting for the food. [pause short] Here, nobody's waiting on an outside delivery. [pause short] Every chef is actively, continuously working the entire time. [pause short] That's C P U bound parallel work, [pause short] more hands genuinely busy at once, rather than one hand freed up during idle time. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look inside at how partitioning works to divide work across available cores. [pause short] Every member of the Parallel class follows the same general model. [pause short] It takes a body of work, splits or partitions it into pieces, and hands each piece to a worker task drawn from the Thread Pool. [pause short] For Parallel dot Invoke, the pieces are just the actions you passed in, so each one becomes its own unit of scheduled work. [pause short] For Parallel dot For and Parallel dot For Each, partitioning is more involved, because a range of numbers or a whole collection has to be sliced into chunks first, [pause short] which is what the next lesson covers in depth. [pause short]
+
+Now let's look at Degree of Parallelism. [pause short] The degree of parallelism is how many pieces of work are genuinely executing at the exact same instant. [pause short] It's bounded by two things. [pause short] First, your available C P U cores. [pause short] You can't have more truly simultaneous threads of execution than physical cores to run them on. [pause short] Beyond that count, the operating system is just rapidly switching between threads, not running them at the exact same instant. [pause short] Second, any explicit limits you set. [pause short] Even with plenty of cores free, you might deliberately cap how many pieces run at once through Parallel Options dot Max Degree Of Parallelism, which we'll cover in full next lesson, [pause short] so you leave headroom for other work on the machine or respect a downstream resource's own concurrency limits. [pause short]
+
+By default, the T P L lets the degree of parallelism scale up to roughly the number of available cores, managed dynamically by the Thread Pool's scheduling rules. [pause short] You rarely need to think about the exact number. [pause short] What matters is that parallel doesn't mean unlimited simultaneous work. [pause short] It means as much genuinely simultaneous work as the hardware and your limits actually allow. [pause short]
+
+Let's compare three key ideas side by side. [pause short] Concurrency means multiple operations are in progress during overlapping time, and it doesn't require multiple cores, which is what async and await achieves for I O. [pause short] Parallelism means multiple operations are running at the literal same instant on separate cores, which requires multiple cores and is what this lesson is about. [pause short] And Degree of Parallelism is how many pieces of work are running simultaneously right now, bounded by your cores and any explicit cap you set. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two misunderstandings that catch people out. [pause short]
+
+First, concurrent and parallel aren't two words for the same thing. [pause short] Every example in the async programming part of this course was concurrent, meaning multiple operations were in flight during overlapping time. [pause short] Yet they were rarely parallel in the strict sense, because I O bound async work often has no dedicated thread actively computing anything during the wait. [pause short] There's nothing running at the same instant because nothing is running at all. [pause short] Parallel programming, by contrast, is specifically about genuine simultaneous execution on multiple cores. [pause short] All parallel work is concurrent, [pause short] but not all concurrent work is parallel. [pause short] This lesson is squarely about that second, stricter idea. [pause short]
+
+Second, more parallelism isn't automatically more speed. [pause short] A machine with eight cores can't run a hundred pieces of C P U bound work a hundred times faster just because you throw them all at Parallel dot Invoke at once. [pause short] At most eight of them can be genuinely simultaneous, and the rest queue up and wait their turn, just as if you'd split the work into eight groups yourself. [pause short] Parallelism speeds things up only up to the number of available cores, and even that has overhead costs, [pause short] so it isn't a magic multiplier beyond what your hardware can actually do at once. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is reaching for Parallel dot Invoke to run I O bound operations at the same time, such as wrapping three independent network calls inside it. [pause short] Independent I O bound work belongs to Task dot When All, not Parallel dot Invoke. [pause short] Because Parallel dot Invoke is a blocking call built for C P U bound work, using it for I O ties up a thread for each call while it waits synchronously, [pause short] which brings back the exact thread-wasting problem the async lessons exist to avoid. [pause short]
+
+The second mistake is calling Parallel dot Invoke from a thread you're trying to keep responsive, like a U I thread or a request-handling thread, and expecting it to stay responsive while the work runs. [pause short] Parallel dot Invoke blocks the calling thread until everything finishes. [pause short] If that thread needs to stay free, dispatch the whole parallel operation onto a background thread first, for example with Task dot Run, rather than calling it directly on the thread you need to keep free. [pause short]
+
+The third mistake is using Parallel dot Invoke for a huge, dynamic collection of items, like building a giant array of thousands of lambdas and passing them all in. [pause short] Parallel dot Invoke is meant for a small, fixed, known-in-advance set of distinct operations. [pause short] When you want to run the same operation across every item in a large collection, Parallel dot For Each from the next lesson is the right tool, [pause short] because it partitions the collection efficiently instead of requiring you to build a huge list of delegates by hand. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use Parallel dot Invoke for a small, fixed set of independent C P U bound operations, just a handful of distinct calculations you know in advance. [pause short]
+
+When you want to run the same operation across a large collection, reach for Parallel dot For or Parallel dot For Each, which is next lesson's territory. [pause short]
+
+Don't use it for I O bound waiting like network calls, database queries, or file I O. [pause short] Use async with Task dot When All instead. [pause short]
+
+And don't use it for tiny, trivial work, because the overhead of scheduling and coordinating parallel work can outweigh doing something genuinely fast on one core. [pause short]
+
+Here's a handy rule of thumb, coming back to the question this whole section keeps returning to. [pause short] Is the thread waiting, or is it working? [pause short] If it's waiting on something external, that's async and await territory. [pause short] If it's genuinely, continuously crunching numbers with nothing to wait on, and there's more than one independent chunk of that crunching to do, that's what the Parallel class exists for. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Async and await means, don't waste a thread while it waits. [pause short] Parallel programming means, use more cores at once so busy work finishes sooner. [pause short]
+
+Keep these three points in mind. [pause short] I O bound goes with async, await, and Task dot When All, while C P U bound goes with Parallel. [pause short] Degree of Parallelism is how many pieces genuinely run at the same instant, bounded by your cores and any cap you set. [pause short] And Parallel dot Invoke is for a small, fixed set of independent actions, while Parallel dot For Each in the next lesson is for looping over a whole collection. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Async and await is for I O bound work, freeing a thread instead of letting it wait idly. [pause short] Parallel programming is for C P U bound work, using multiple cores to genuinely finish computation faster. [pause short]
+
+The Task Parallel Library's Parallel class, through Invoke, For, and For Each, partitions work across the Thread Pool and runs the pieces on separate cores at once. [pause short]
+
+Degree of Parallelism is how many pieces of work run genuinely simultaneously, bounded by available cores and any explicit limit you set. [pause short]
+
+Parallel dot Invoke runs a small, fixed set of independent operations at once, blocks until all of them finish, [pause short] and collects every exception into a single Aggregate Exception rather than surfacing just the first one. [pause short]
+
+Parallel isn't a free multiplier for I O bound work, and it isn't automatically faster for tiny operations. [pause short] It earns its keep specifically on genuine, sizeable C P U bound computation. [pause short]
+
+That's the end of this lesson on parallel programming. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

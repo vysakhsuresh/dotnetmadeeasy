@@ -1,0 +1,145 @@
+Memory allocation. [pause short] In this lesson, you'll discover how dot net hands out memory for brand-new objects, [pause short] why that process is so blisteringly fast, [pause short] and why cheap to allocate still doesn't mean free. [pause short]
+
+You already know that the garbage collector cleans up unused memory in generations, [pause short] doing most of its work cheaply inside generation zero, [pause short] which we often call Gen zero. [pause short] But that raises a natural question. [pause short] When you write new Customer, [pause short] where does that memory actually come from in the first place? [pause short]
+
+In languages without a garbage collector, getting memory usually means asking an allocator to search through a list of scattered, empty spaces to find one that fits. [pause short] That search can take real time. [pause short] Does dot net do that? [pause short]
+
+It doesn't. [pause short] And the reason it doesn't connects directly to what you've learned about generations. [pause short] Because Gen zero is compacted after every collection, [pause short] giving you a clean, unbroken stretch of empty space, [pause short] handing out memory can be reduced to one of the simplest things a computer can do. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short version. [pause short] Allocating a new object in Gen zero is usually nothing more than moving a pointer forward. [pause short]
+
+Think of the runtime as keeping a marker at the next free address. [pause short] Handing out memory for a new object takes just three quick steps. [pause short] Check that there's enough room. [pause short] Hand back the address where the marker is currently sitting. [pause short] And then move the marker forward, past the space your new object just claimed. [pause short] There's no searching for an open slot, [pause short] and no bookkeeping to track odd gaps between objects. [pause short] That's because every time Gen zero runs a collection, [pause short] the surviving objects are pushed tightly together, [pause short] leaving all the free space in one single, uninterrupted block. [pause short]
+
+In technical terms, this technique is called bump-pointer allocation, [pause short] or bump allocation for short. [pause short] It only works because compaction guarantees that all the free space sits in one continuous stretch at the end. [pause short] It's an active guarantee the garbage collector maintains on purpose, not an accident of good luck. [pause short]
+
+Now compare that with a typical unmanaged allocator, [pause short] like the classic memory allocation functions you see in C. [pause short] That kind of allocator uses what's called a free list. [pause short] It has to search through a list or a tree of scattered, empty blocks of all different sizes to find one big enough for your request. [pause short] The time it takes can swing wildly depending on how fragmented memory has become. [pause short]
+
+With dot net's bump-pointer approach in Gen zero, [pause short] checking room, handing back the address, and advancing the pointer takes just a tiny handful of processor instructions. [pause short] There's no searching, [pause short] and no fragmentation bookkeeping when your object is created. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why dot net was built this way, think about what a typical C sharp program does all day. [pause short]
+
+A modern web service, or an app doing lots of text processing and data queries with link, creates objects constantly. [pause short] It creates data transfer objects, [pause short] temporary query results, [pause short] formatted text, [pause short] and small helper functions behind the scenes. [pause short] If every single one of those objects required searching through a scattered list of empty memory slots, [pause short] the act of creating objects would become a noticeable drag on your entire program. [pause short] You'd be forced to constantly worry about how many objects you create, [pause short] which defeats the goal of writing clean, expressive C sharp code. [pause short]
+
+Dot net solves this by connecting two designs together. [pause short] The garbage collector does a little bit of extra work during a collection by sliding surviving objects together. [pause short] It pays that small cost during collections, which happen relatively rarely, [pause short] specifically so that allocating memory, which happens millions of times, can be practically instantaneous. [pause short] It's a deliberate trade-off, [pause short] and an elegant piece of engineering. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Picture Gen zero as a long, straight shelf. [pause short]
+
+On the left side of the shelf are all the objects currently in use. [pause short] Right next to the last object sits the allocation pointer, like a bookend. [pause short] Everything to the right of that bookend is guaranteed to be completely empty. [pause short]
+
+When you create a new object, dot net places it right where the bookend is sitting. [pause short] Then it slides the bookend to the right, by the exact size of your new object. [pause short] What's left to the right is still wide open, ready for the next object. [pause short]
+
+Your program keeps creating objects, and the bookend keeps sliding along the shelf. [pause short] Eventually, the shelf fills up. [pause short] That's when a Gen zero collection triggers. [pause short] The garbage collector throws away what's no longer needed, [pause short] slides all the remaining objects back together on the left, [pause short] and puts the bookend right beside them. [pause short] The rest of the shelf is wide open again, [pause short] ready for another burst of lightning-fast allocations. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace what happens behind the scenes during a single allocation. [pause short]
+
+First, your code asks for a new object, like creating an instance of an Order class. [pause short] The runtime checks whether the current Gen zero allocation pointer, plus the size of that Order, still fits inside Gen zero's budget. [pause short] Most of the time, there's plenty of room. [pause short]
+
+Second, the pointer is handed out and moved forward. [pause short] The memory address where the pointer was sitting becomes the address of your new Order. [pause short] Then the runtime bumps the pointer forward by the exact size of the Order, including a small hidden header. [pause short] That leaves the pointer sitting in the perfect spot for the next allocation. [pause short] This step is essentially just an addition and a comparison. [pause short] It's one of the cheapest things a computer can do. [pause short]
+
+Third, dot net initializes the object. [pause short] Every object on the heap gets a small fixed header, [pause short] which stores information like what type it is, [pause short] along with flags for thread locking and hash codes. [pause short] Dot net wipes the newly claimed memory to zeros, [pause short] and then your constructor runs to fill in the actual fields. [pause short] Wiping the memory and running your constructor takes real time, [pause short] which is why bumping the pointer is only part of the full cost of making an object. [pause short]
+
+And fourth, when Gen zero eventually fills up, a collection restores that clean open space. [pause short] The garbage collector reclaims dead objects, compacts the survivors, [pause short] resets the allocation pointer right behind them, [pause short] and the cycle starts all over again. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a short method that formats customer names. [pause short]
+
+On the page, there's a method called Format Names that takes a list of Customer objects. [pause short] Inside, it creates a new List of string called results. [pause short] That's one heap allocation for the list itself, plus another for its internal array. [pause short]
+
+Then, a loop goes through every customer in the list. [pause short] On each iteration, it builds an interpolated string combining the customer's first and last name, [pause short] and adds it to the results list. [pause short] As the list grows, it might also replace its internal array with a larger one. [pause short] Finally, the method returns the list of names. [pause short]
+
+If you pass in one thousand customers, this method creates roughly one thousand small strings, [pause short] plus the list and its backing arrays. [pause short] Every single one of those allocations is a tiny, cheap Gen zero bump allocation. [pause short]
+
+This is completely normal, idiomatic C sharp. [pause short] You shouldn't avoid writing clean code like this out of fear that allocating is expensive. [pause short] For short-lived objects like these, the allocation itself isn't a problem at all. [pause short]
+
+Where it does matter is volume. [pause short] If this method runs millions of times every second under intense server load, [pause short] the sheer number of Gen zero collections it triggers is what will eventually show up in a performance profiler. [pause short] It's not any single allocation that slows things down, [pause short] it's the total volume over time. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Consider a high-traffic web service converting thousands of incoming jason requests every second. [pause short]
+
+Each request creates an entire tree of data objects during deserialization, [pause short] some temporary query sequences while validating the input, [pause short] and a response object at the end. [pause short] Because of bump allocation, every single one of those objects is created almost instantly. [pause short] No single line of that code looks slow on its own. [pause short]
+
+Now multiply that across tens of thousands of requests per second. [pause short] The total volume of allocations becomes the real variable that controls your performance. [pause short] It decides how quickly Gen zero fills up, and how often the garbage collector has to step in. [pause short]
+
+If a service produces twice as much garbage per request, [pause short] it triggers twice as many Gen zero collections. [pause short] Even though each collection is short, [pause short] having them happen thousands of times a second burns meaningful processor time, [pause short] which can cause occasional delays in your server's response times. [pause short]
+
+This is why developers working on high-performance paths, [pause short] like the core loops of a busy server, [pause short] sometimes turn to advanced tools like object pooling or a feature called Span of T. [pause short] You'll learn about those in later lessons. [pause short] The goal of using them isn't to speed up an individual allocation, [pause short] but to reduce the overall volume of garbage so collections happen less often. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between a fresh roll of tickets and a box of loose ones. [pause short]
+
+Bump-pointer allocation is like pulling tickets from a brand-new roll. [pause short] The next ticket is always right there. [pause short] You tear it off in one quick motion, without searching. [pause short] That's only possible because the roll is neatly wound and completely unbroken, [pause short] just like Gen zero after compaction. [pause short]
+
+A free-list allocator is like a big cardboard box of loose tickets, [pause short] where some have already been used, returned out of order, and tossed back in with unused ones. [pause short] Every time someone asks for a ticket, you have to dig around in the box to find one that's genuinely blank. [pause short] That digging takes time, and you never quite know how long it will take. [pause short]
+
+Here's where to be careful with the ticket roll comparison, though. [pause short] Tearing off the ticket is almost instant. [pause short] But writing the person's name on it, stamping it, and filing a copy still takes time. [pause short] That's your object header and constructor. [pause short] The cheap part is claiming the space, not everything that comes after. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look deeper at what cheap really means, and what it doesn't mean. [pause short]
+
+First, there's object header overhead. [pause short] Every reference-type object on the heap carries a small, fixed-size header next to its fields. [pause short] This holds a pointer to its type information, [pause short] along with a sync block index used for things like thread locking and hash codes. [pause short] On modern sixty-four bit systems, this overhead is usually sixteen bytes per object. [pause short] That's tiny for a large object, [pause short] but if you wrap a single four-byte number inside a class, [pause short] that sixteen-byte header makes up the biggest part of the object's footprint. [pause short] A large collection of tiny objects will always take up more memory than the fields alone suggest. [pause short]
+
+Second, dot net uses Thread-Local Allocation Buffers, or T L A B s. [pause short] In a program with many threads running at once, [pause short] if every thread shared the exact same allocation pointer, [pause short] they'd have to wait in line and lock the pointer every single time an object was created. [pause short] That would ruin performance. [pause short] Instead, the runtime hands each thread its own private slice of Gen zero. [pause short] Each thread bumps its own private pointer without any waiting or locking, [pause short] only grabbing a new slice from the shared pool once in a while. [pause short] That's what keeps allocations flying even on massive server machines. [pause short]
+
+Third, cheap to allocate is not the same as free to own. [pause short] Bumping the pointer is practically free. [pause short] But clearing the memory, running the constructor, and filling up Gen zero so that a collection gets triggered are all real costs down the road. [pause short] Dot net makes allocation as cheap as humanly possible, [pause short] but pretending it has zero cost will catch up with you at high scale. [pause short]
+
+Fourth, value types can skip this entire mechanism, [pause short] as long as they stay off the heap. [pause short] A local variable holding a value type, like a plain number, lives on the stack. [pause short] It gets cleaned up automatically the moment its method finishes, [pause short] with no garbage collection involved at all. [pause short] That's a major performance advantage, and it's the topic of our next lesson. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+The first is the idea that allocation is practically free, so you never have to think about it. [pause short] That goes too far. [pause short] Any single allocation is indeed very cheap, especially compared to unmanaged languages. [pause short] But every object brings header overhead and constructor time, [pause short] and high allocation volume forces more frequent collections. [pause short] Cheap per allocation is true. [pause short] Free in aggregate is not. [pause short]
+
+The second confusion is thinking that dot net never searches for free space anywhere on the heap. [pause short] The bump pointer applies specifically to Gen zero, where compaction guarantees one contiguous block. [pause short] It doesn't apply to the Large Object Heap, [pause short] which isn't compacted by default. [pause short] For very large objects, dot net does maintain a free list and search for open gaps. [pause short]
+
+The third misunderstanding is believing that fewer allocations always means better code. [pause short] Don't twist clean, readable code into complex manual loops just to avoid a couple of small temporary objects. [pause short] The garbage collector was built specifically so you could write natural code without stressing over everyday allocations. [pause short] Saving allocations is an optimization for measured bottlenecks, not a style you should apply to every line of code you write. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is prematurely stripping allocations out of ordinary business logic. [pause short] Rewriting a clear link query into a complicated manual loop in code that runs only a few times per second hurts readability for almost no real gain. [pause short] Keep your code readable first, and only optimize code that a profiler proves is running hot. [pause short]
+
+The second mistake is ignoring garbage collector pauses in genuine high-throughput paths. [pause short] It's easy to say that each allocation takes only a few nanoseconds, so it doesn't matter. [pause short] But at scale, aggregate volume is what drives collection frequency. [pause short] In hot loops handling thousands of operations a second, look at total allocation volume, not just individual cost. [pause short]
+
+The third mistake is forgetting about object headers when calculating memory usage. [pause short] If you estimate how much memory a million small objects will take up by adding up their fields, [pause short] you'll be surprised when real memory usage is much higher. [pause short] Remember that sixteen-byte header on every single object. [pause short] That's one reason why a struct, which has no separate header when unboxed, can be much more memory-efficient for high volumes of tiny data. [pause short]
+
+[pause long] Why does this matter for your code? [pause short]
+
+You don't directly control the allocation pointer, [pause short] but knowing how it works helps you make the right design choices. [pause short]
+
+For almost all application code, like business logic, request handlers, and queries, write natural C sharp. [pause short] The allocation cost is genuinely small, and the runtime is built around making that pattern fast. [pause short]
+
+In measured hot paths, watch your allocation rate rather than individual cost. [pause short] That's the metric that predicts garbage collection pressure. [pause short]
+
+When planning memory for large numbers of small objects, remember the fixed sixteen-byte header. [pause short]
+
+And keep this in mind as we head into our next lessons. [pause short] Understanding heap allocation sets you up perfectly to understand stack versus heap, [pause short] and boxing, which is one of the most common ways developers accidentally create unnecessary heap allocations. [pause short]
+
+Here's the rule of thumb to remember. [pause short] Don't fear allocation, [pause short] dot net's bump allocator makes it remarkably cheap. [pause short] But do respect allocation volume in measured hot paths, [pause short] because total volume is what drives garbage collection. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Gen zero allocation is tearing a ticket off a fresh roll. [pause short] You check there's room, hand it over, and move the marker. [pause short] Compaction is what keeps the roll unbroken. [pause short] And the object header is a small, fixed cost attached to every ticket. [pause short] Cheap per allocation is not the same as free in volume. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Allocating memory in Gen zero is a bump-pointer operation, [pause short] made possible because compaction guarantees that free space is always one continuous block. [pause short] This makes it vastly faster than general-purpose allocators that have to search through scattered lists of empty memory. [pause short]
+
+Cheap is not free. [pause short] Every object carries a fixed sixteen-byte header, constructors still need to run, [pause short] and high allocation rates force more frequent collections. [pause short]
+
+Write clean, natural C sharp by default, [pause short] and reserve allocation optimizations for code proven to be hot by a profiler. [pause short]
+
+And finally, value types that avoid the heap skip this entire process by living safely on the stack. [pause short]
+
+That's the end of this lesson on memory allocation. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

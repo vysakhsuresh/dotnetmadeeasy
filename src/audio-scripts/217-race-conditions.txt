@@ -1,0 +1,181 @@
+Race conditions. [pause short] By the end of this lesson, you'll know exactly what a race condition is, [pause short] why code like counter plus plus isn't as simple as it looks, [pause short] and how to fix or completely prevent these subtle timing bugs in your dot net apps. [pause short]
+
+Same code, [pause short] same input, [pause short] but a different answer every time you run it. [pause short] That happens because two threads arrived in a slightly different order this time. [pause short]
+
+People often use the phrase race condition loosely, [pause short] as a shortcut for something going wrong with threads. [pause short] But a race condition is a specific, precisely defined bug. [pause short] Understanding what it really is will make every tool you use for thread safety make sense, [pause short] rather than feeling like a ritual you perform because someone told you to. [pause short]
+
+Here's the uncomfortable part. [pause short] A race condition can sit in your codebase for months, [pause short] pass every single test run, [pause short] survive code review, [pause short] and ship to production without trouble, [pause short] until the timing is just right, [pause short] or rather, just wrong. [pause short]
+
+In this lesson, you'll get a precise definition of a race condition, [pause short] build one yourself with a shared counter that's reproducibly wrong, [pause short] see why counter plus plus isn't the single step it looks like, [pause short] understand why these bugs are so hard to debug, [pause short] and tour the standard fixes, [pause short] ending with the strongest fix of all: making the bug impossible by removing shared changeable state entirely. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A race condition is what happens when two or more threads touch the exact same piece of data at the same time, [pause short] at least one of them is changing it, [pause short] and nobody coordinated the order. [pause short] Whether your program works or breaks ends up depending on pure timing, [pause short] which is precisely the one thing you can't control. [pause short]
+
+Now for a precise definition. [pause short] A race condition occurs when what your program does depends on the relative timing or order of multiple threads accessing shared, changeable state without sufficient synchronization to make that access safe. [pause short] Three ingredients must all be present together for a race condition to even be possible. [pause short]
+
+First, shared state. [pause short] That means more than one thread can reach the same piece of data, [pause short] like a field, a static variable, or a captured variable. [pause short]
+
+Second, mutable state. [pause short] That means the data can change after it's created, [pause short] so there's something to overwrite. [pause short]
+
+And third, unsynchronized access. [pause short] At least one thread writes to it, [pause short] and nothing coordinates the order in which threads read or write. [pause short]
+
+Here's the single most important idea in this lesson. [pause short] If you remove any one of those three ingredients, [pause short] the race condition becomes structurally impossible. [pause short] Not unlikely, [pause short] impossible. [pause short]
+
+Let me be clear about what a race condition isn't. [pause short] It isn't just a bug that happens with threads. [pause short] It isn't a deadlock, [pause short] where threads stop entirely. [pause short] In a race condition, threads keep running and produce a wrong answer. [pause short] It isn't code that's slow under load. [pause short] It's specifically shared, [pause short] mutable, [pause short] and unsynchronized data, [pause short] with an outcome that depends on timing. [pause short] Every example in this lesson has all three ingredients, [pause short] and every fix works by removing at least one of them. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why race conditions exist, let's look at code that looks like one step, [pause short] but is actually several. [pause short]
+
+Most C sharp statements that look like a single action are, at the machine level, several separate steps. [pause short] Counter plus plus reads as increment the counter, [pause short] one idea, one line. [pause short] But the processor can't add one directly inside memory. [pause short] It has to bring the current value into a temporary register, [pause short] do the arithmetic there, [pause short] and write the result back. [pause short] That's three steps, not one. [pause short] On a single thread, nobody ever notices, [pause short] because nothing else can run in between those three steps. [pause short] The instant a second thread can also read, modify, and write that same location, [pause short] the gap between those steps becomes a place where information can be lost. [pause short]
+
+Multithreaded code exists precisely to let multiple pieces of work happen at the same time. [pause short] But at the same time means the runtime is free to interleave those three-step operations from different threads in essentially any order it likes. [pause short] What's needed is a way to either make sure that interleaving can't corrupt shared data, [pause short] or make sure there's no shared, mutable data for the interleaving to corrupt in the first place. [pause short]
+
+That's exactly what synchronization tools and concurrent collections in dot net exist to provide. [pause short] They make a multi-step operation on shared state act, from every other thread's point of view, as if it happened all at once. [pause short] We're building the bug first, [pause short] so those tools land as answers to a problem you've actually watched happen. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's visualize the three ingredients coming together. [pause short]
+
+First, ingredient one: shared state. [pause short] A field, a static variable, or a variable captured by multiple tasks, [pause short] reachable from more than one thread. [pause short]
+
+Plus, ingredient two: mutable state. [pause short] The value can change after creation, [pause short] because there's a write happening somewhere by at least one of the threads involved. [pause short]
+
+Plus, ingredient three: unsynchronized access. [pause short] Nothing, like a lock, Interlocked operation, or a concurrent collection, coordinates the order of that access. [pause short]
+
+The result is that a race condition is possible. [pause short] The outcome now depends on the unpredictable relative timing of the threads involved, [pause short] a genuine race with no guaranteed winner. [pause short]
+
+Notice this never mentions how many threads you have or how often it runs. [pause short] Two threads, running for a fraction of a second on a lightly-loaded system, are enough. [pause short] It's not about scale, [pause short] it's about having all three ingredients present at once. [pause short]
+
+[pause long] How it works: counter plus plus isn't one step. [pause short]
+
+Let's trace the classic textbook example. [pause short]
+
+Counter plus plus looks like a single atomic instruction, [pause short] but it compiles to three steps. [pause short] Step one is read, loading the current value into a local variable. [pause short] Step two is add, computing the new value. [pause short] Step three is write, storing it back into memory. [pause short]
+
+Now watch what happens when two threads run this sequence against the same counter without synchronization. [pause short]
+
+At time zero, the counter in memory is ten. [pause short]
+
+At time one, Thread A reads the counter and gets ten. [pause short]
+
+At time two, Thread B reads the counter and also gets ten. [pause short]
+
+At time three, Thread A adds one, getting eleven in its local variable. [pause short]
+
+At time four, Thread B adds one, getting eleven in its local variable. [pause short]
+
+At time five, Thread A writes eleven back to the counter. [pause short]
+
+At time six, Thread B writes eleven back to the counter. [pause short]
+
+Two increments happened. [pause short] The counter should read twelve, [pause short] but it reads eleven. [pause short] Thread B read the value before Thread A's write landed, [pause short] computed its own new value from that same stale ten, [pause short] and then overwrote Thread A's update. [pause short] Thread A's increment isn't wrong and doesn't throw an error. [pause short] Its update just vanished from the counter's point of view. [pause short] This is called a lost update, [pause short] and it's the single most common shape a race condition takes. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Here's that same lost update bug, scaled up into code you can run and watch fail. [pause short]
+
+We start with an integer called counter set to zero. [pause short] We create a list of tasks, called tasks. [pause short] In a loop that runs one thousand times, we call Task dot Run, [pause short] and inside each task, another loop runs one thousand times, calling counter plus plus. [pause short]
+
+After the loop, we call await Task dot When All on tasks, [pause short] and then print the counter with Console dot Write Line. [pause short]
+
+One thousand tasks, each incrementing counter one thousand times, should produce one million. [pause short] But run this on a multi-core machine under real concurrency, [pause short] and the printed total is reliably below one million. [pause short] Even worse, it gives a different number nearly every time you run it. [pause short]
+
+Why? [pause short] All three ingredients are present. [pause short] Counter is shared across every task, [pause short] it's mutable, changing one million times, [pause short] and there's no synchronization around the read, add, and write steps. [pause short]
+
+If you ran this ten times, you wouldn't expect the same wrong number ten times. [pause short] That variability, a different unpredictable answer on every run, is the signature fingerprint of a race condition. [pause short] A bug that reproduces identically every time is almost always something else. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Swap counter for something a business cares about, [pause short] and the same bug gets a name like overselling. [pause short]
+
+Picture an inventory service class tracking remaining stock for a popular item with a private integer field called stock remaining, set to three. [pause short] It has a method called Try Reserve that returns a boolean. [pause short] Inside, it checks if stock remaining is greater than zero. [pause short] If so, it does stock remaining minus minus and returns true. [pause short] Otherwise, it returns false. [pause short]
+
+With only three items left and a spike of concurrent checkout requests, [pause short] two customers can both run Try Reserve at the same time on the thread pool. [pause short] Both check stock remaining and see three before either decrement lands. [pause short] Both get told that reservation succeeded. [pause short] The store has now promised the exact same last item to two different customers. [pause short] That's a real customer incident, [pause short] born from the exact same lost update shape, just wearing business clothes. [pause short]
+
+To fix this, we can use a lock statement to close the gap between checking and acting. [pause short]
+
+We add a private readonly object called lock to our inventory service. [pause short] Inside Try Reserve, we wrap the check and the stock remaining minus minus inside a lock block using that lock object. [pause short] Now, the check and decrement happen as one indivisible step. [pause short] The lock removes ingredient three, unsynchronized access, without removing the sharing itself. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Imagine a joint bank account with one hundred dollars in it, [pause short] and two ATM withdrawals happening at almost the exact same instant, [pause short] one for seventy dollars and one for fifty dollars, [pause short] at two different machines. [pause short]
+
+Each machine independently checks the balance. [pause short] Is one hundred dollars greater than or equal to seventy? Yes. [pause short] Is one hundred dollars greater than or equal to fifty? Yes. [pause short] Both machines approve the withdrawal. [pause short] Then each machine subtracts its amount. [pause short] Machine one writes thirty dollars, [pause short] and machine two writes fifty dollars, overwriting the balance. [pause short] The bank has just handed out one hundred and twenty dollars from a one hundred dollar account. [pause short]
+
+The balance was shared by both machines, [pause short] it was mutable, [pause short] and it was unsynchronized, because neither machine coordinated with the other about the order of check and act. [pause short] That's every race condition in this lesson, dressed up as an expensive banking bug. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let me explain why counter plus plus isn't atomic at the processor level. [pause short]
+
+At the intermediate language level, a field increment compiles down to separate load, add, and store instructions. [pause short] There's no single CPU instruction in the general case that C sharp emits to increment a shared field with a guarantee that no other thread can interleave. [pause short] Even plain field reads and plain field writes can be affected by the memory model under concurrency. [pause short]
+
+The takeaway isn't to memorize which specific operations are safe. [pause short] It's to assume ordinary reads and writes of shared changeable state aren't automatically safe, [pause short] and reach for an explicit synchronization tool whenever more than one thread touches mutable data. [pause short]
+
+This is why Interlocked dot Increment exists as a distinct API. [pause short] It maps directly to a genuine hardware-level atomic instruction, [pause short] doing in one indivisible step what counter plus plus takes three separate steps to do. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let me clear up three common points of confusion. [pause short]
+
+First, a race condition isn't a deadlock. [pause short] These get lumped together as threading bugs, but they're nearly opposite failure modes. [pause short] A race condition is threads that keep running and quietly produce a wrong result. [pause short] A deadlock is threads that stop running entirely, each waiting on the other forever, producing no result at all. [pause short]
+
+Second, saying it didn't happen on my machine isn't evidence that it can't happen. [pause short] A race condition's window of opportunity might be a few nanoseconds. [pause short] On a lightly-loaded single-core dev machine, that window may almost never get hit. [pause short] Under production concurrency, with real multi-core parallelism, the exact same code hits that window constantly. [pause short] The bug was there the whole time. [pause short]
+
+Third, saying it passed every test isn't proof of correctness for concurrent code. [pause short] A traditional unit test runs deterministically. [pause short] Concurrent code doesn't work that way. [pause short] Running the exact same test a thousand times might pass all thousand times, [pause short] just because the unlucky interleaving never happened to occur during those runs. [pause short] Passing tests aren't evidence of correctness here. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to avoid. [pause short]
+
+Mistake one is assuming a simple-looking operation is atomic. [pause short] Treating counter plus plus, list dot Add on a plain List of T, or a check-then-set pair in a dictionary as if a single line of C sharp guarantees one indivisible step is dangerous. [pause short] Assume the opposite by default for any operation on shared mutable state. [pause short]
+
+Mistake two is testing only on a single-core mental model. [pause short] Reasoning about concurrent code as if only one thread can truly be in it at a time is tempting when stepping through a debugger. [pause short] You need to reason about every possible interleaving of threads. [pause short] Given enough load and enough time, if an interleaving is possible, it'll eventually happen. [pause short]
+
+Mistake three is reaching for a lock as the only tool, out of habit. [pause short] Wrapping every piece of shared state in a lock without asking whether the state needed to be shared and mutable in the first place is a missed opportunity. [pause short] Ask first whether shared mutable state can be avoided entirely. [pause short]
+
+[pause long] When should I use each fix? [pause short]
+
+Every fix for a race condition works by removing one of the three ingredients. [pause short]
+
+First, the lock statement. [pause short] It removes unsynchronized access. [pause short] It's a general-purpose synchronization tool that protects a block of code touching shared state. [pause short]
+
+Second, Interlocked dot Increment or similar methods. [pause short] These also remove unsynchronized access. [pause short] Reach for them for simple single-value operations like incrementing, adding, or compare-and-swap, [pause short] because they're cheaper than a full lock for just that. [pause short]
+
+Third, a concurrent collection, like Concurrent Dictionary. [pause short] These remove unsynchronized access for shared collections specifically. [pause short] They're purpose-built to be thread-safe without you hand-rolling locking code around every operation. [pause short]
+
+And fourth, immutability. [pause short] This removes mutability itself. [pause short] It's the strongest fix of all, [pause short] removing the possibility at the design level rather than patching around it. [pause short]
+
+An object that's genuinely immutable after construction can't have a race condition on its state, [pause short] because ingredient two is gone. [pause short] There's no write for another thread's read to race against, [pause short] because there's no write ever. [pause short] That's why readonly struct and records are concurrency tools, not just clean code tools. [pause short] An immutable value can be freely read by any number of threads simultaneously, with zero synchronization and zero risk. [pause short] Designing shared data to be immutable eliminates an entire category of bug that locking merely manages. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A race condition is shared plus mutable plus unsynchronized, with timing deciding the outcome. [pause short]
+
+Remember, a simple operation like counter plus plus is really read, add, write, three separate steps. [pause short]
+
+Interleave those three steps across threads and an update can be silently lost, [pause short] with no crash, no exception, and no error message, just a quietly wrong number. [pause short]
+
+A different outcome on different runs is the signature of a race condition. [pause short]
+
+You can fix it by synchronizing access with a lock, Interlocked operations, or concurrent collections, [pause short] or even better, by removing mutability entirely. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Let me recap what we've covered. [pause short]
+
+A race condition requires all three ingredients at once: shared state, mutable state, and unsynchronized access. Remove any one and it can't happen. [pause short]
+
+Counter plus plus is not atomic. It's read, add, write, and another thread can interleave in the gap, silently losing an update. [pause short]
+
+Race conditions are notoriously hard to debug because they're non-deterministic. They may not reproduce on a given run, in testing, or on a lightly-loaded dev machine, and still be real under production concurrency. [pause short]
+
+Code passing tests is not evidence of correctness for concurrent code, because passing tests can coexist with a live race condition that just never got triggered. [pause short]
+
+Standard fixes like lock, Interlocked, and concurrent collections all work by adding synchronization around shared mutable state. [pause short]
+
+The strongest fix is immutability, because an object with no mutable state after construction has nothing for a race condition to happen to. [pause short]
+
+That's the end of this lesson on race conditions. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

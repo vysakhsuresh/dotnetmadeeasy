@@ -1,0 +1,101 @@
+Profiling dot net applications. [pause short] By the end of this lesson, you'll know how to find where your real app spends its time and memory, [pause short] and how to tie every performance tool you've learned into one practical workflow. [pause short]
+
+Here's a helpful way to think about it. [pause short] Benchmarking tells you which of two roads is faster. [pause short] Profiling tells you which road you're actually on. [pause short]
+
+By now, you have a full toolkit for making C sharp code use less memory and run faster. [pause short] You've met Span of T, Memory of T, Array Pool of T, ref and in, readonly structs, and stack alloc. [pause short] And in the last lesson, you learned how to prove that one rewrite beats another with Benchmark Dot Net. [pause short]
+
+Yet there's one big question none of that answers. [pause short] In your actual, running application, where are the time and memory really going? [pause short]
+
+Benchmark Dot Net can't answer that, because it needs you to already have two pieces of code to compare. [pause short] If you don't yet know which method, which loop, or which memory allocation is causing trouble, benchmarking has no target. [pause short] Profiling is what finds the target in the first place. [pause short]
+
+In this final lesson of the performance section, we'll draw the line clearly between profiling and benchmarking, [pause short] look at how C P U and memory profiling work, [pause short] meet dot net's own free command line tools, [pause short] and put everything together into one habit: profile, fix, and verify. [pause short]
+
+[pause long] Profiling versus benchmarking. [pause short]
+
+These two tools answer different questions, and they work best as a team. [pause short]
+
+Benchmarking, from the last lesson, answers one specific question: is approach A faster than approach B? [pause short] To use it, you have to already know the small, isolated pieces of code you want to compare. [pause short] It runs inside a controlled, artificial test setup, using a tool like Benchmark Dot Net. [pause short]
+
+Profiling, on the other hand, answers a much broader question: where does my real app actually spend its time and memory? [pause short] You don't need a guess upfront. [pause short] A profiler watches the whole running app and reports what it sees. [pause short] It runs against a real, live application under realistic conditions, or even in real production. [pause short] To do that, you use sampling or instrumentation profilers, dot net dash trace, dot net dash counters, or third-party profiling tools. [pause short]
+
+Notice that neither one replaces the other, and the order really matters. [pause short] The right order is always profile first, benchmark second. [pause short] First, profile your real app to discover which method, loop, or allocation is truly worth fixing, [pause short] because guessing by gut feeling is wrong surprisingly often. [pause short] Only after you've found that bottleneck should you reach for Benchmark Dot Net to compare fixes for it. [pause short]
+
+[pause long] C P U profiling. [pause short]
+
+When you want to see where processor time goes, there are two very different ways a profiler can watch your app. [pause short]
+
+The first kind is a sampling profiler. [pause short] It checks in on your running app at regular intervals, say hundreds of times a second, [pause short] and records what's on the call stack, which is the chain of methods currently running. [pause short] From all those snapshots, it builds a statistical picture. [pause short] Methods that show up in more snapshots are where your app spends more time. [pause short] Because checking in like this adds very little extra work, sampling has low overhead. [pause short] That makes it the standard default choice for live apps, including in production. [pause short] It won't catch every single tiny call, [pause short] but it reliably shows where the bulk of your time is going. [pause short]
+
+The second kind is an instrumentation profiler. [pause short] Instead of taking snapshots, it injects tracking code at the start and end of every method. [pause short] That lets it record exact call counts and exact timings for every call. [pause short] The catch is that all that tracking code adds real, sometimes heavy overhead of its own. [pause short] In fact, it changes the very timing it's trying to measure, and can slow the app down noticeably. [pause short] Because of that cost, instrumentation is best for a narrow area of code you already suspect, [pause short] not a whole running app, and rarely in production. [pause short]
+
+So neither approach is always better. [pause short] Sampling gives you a low-overhead big picture of the whole app, which is the right place to start. [pause short] Instrumentation gives you exact numbers at a real cost, which helps once you've narrowed things down and need fine detail. [pause short]
+
+[pause long] Memory and allocation profiling. [pause short]
+
+Memory profiling is the real-app partner to Benchmark Dot Net's Memory Diagnoser attribute from the last lesson. [pause short] Instead of measuring one isolated method in a test harness, a memory profiler watches your whole live app. [pause short] It answers a bigger question: across everything your app is doing right now, what's creating G C pressure? [pause short] By G C pressure, we mean extra work for the garbage collector, the part of dot net that cleans up unused memory. [pause short]
+
+Under the hood, a memory profiler hooks into the allocation and garbage collection events the dot net runtime already shares through its built-in event pipe. [pause short] It tracks which places in your code are allocating memory, how much they grab, and how often. [pause short]
+
+This is how you catch surprises. [pause short] For example, you might find out that a harmless-looking logging call buried deep inside a third-party library is causing most of your Gen zero allocations, [pause short] meaning short-lived objects that trigger frequent cleanups. [pause short] Testing your own code in isolation would never have spotted that, because the real culprit wasn't where you were looking. [pause short]
+
+[pause long] Dot net's own free diagnostic command line tools. [pause short]
+
+Before you reach for a heavy, paid third-party profiler, dot net already includes free, official C L I tools you can install globally. [pause short] Two of them are worth knowing right away. [pause short]
+
+The first tool is dot net dash counters, which gives you live, low-overhead numbers. [pause short] You attach it to a running dot net process, and it streams real-time stats straight to your terminal. [pause short] You can watch C P U usage, garbage collection heap size, how often each memory generation gets collected, allocation rate, how many tasks are waiting in the thread pool queue, and more. [pause short] It's light enough to run safely against a live app, even in many production setups, as a quick health check. [pause short] It won't point to an exact line of code, [pause short] yet in seconds it tells you whether you're dealing with a C P U problem, a memory allocation problem, a thread pool bottleneck, or something else. [pause short] That alone narrows your search enormously. [pause short]
+
+The second tool is dot net dash trace, which captures detailed traces for later study. [pause short] It records C P U activity or garbage collection events from a running dot net process over a window of time, [pause short] and saves everything to a file. [pause short] You can open that trace file later in tools like Perf View on Windows, or in Visual Studio's profiling views. [pause short] That gives you the sampling call-stack view we talked about, coming from your real app instead of a synthetic test. [pause short] It's the natural next step once dot net dash counters points you in a direction, [pause short] like high C P U or frequent Gen two collections, which are the slowest, heaviest cleanups. [pause short]
+
+Both tools belong to the official dot net dash diagnostics family. [pause short] They're free, they run on Windows, Mac, and Linux, and they're safe enough for live apps. [pause short] That makes them a much smoother starting point than setting up a full third-party suite before you even know what's wrong. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of profiling as a doctor's checkup, not a stopwatch on one exercise. [pause short]
+
+Benchmarking is like timing how fast you can do one push-up technique compared to another. [pause short] That's precise and helpful, [pause short] but only once you already know push-ups are the exercise that actually matters for your goal. [pause short]
+
+Profiling is like a full checkup: blood pressure, heart rate, and bloodwork. [pause short] First you take a broad, easy look across the whole body, just like dot net dash counters checking your vitals, to see what's worth investigating. [pause short] Then you follow up with a targeted scan, like dot net dash trace or a full profiler, on the area those vitals flagged. [pause short] Nobody sensible starts by timing your push-ups before knowing whether push-ups were ever the problem. [pause short] Yet that's the exact mistake you make when you skip profiling and jump straight to benchmarking or hand-tuning code. [pause short]
+
+[pause long] The workflow that ties everything together. [pause short]
+
+Every lesson in this performance section has been leading up to one three-step loop: measure, optimize, and verify, every single time. [pause short] This is how working dot net developers tackle performance, [pause short] not by guessing, and not out of order. [pause short]
+
+Step one is to profile first, so you find the real, measured bottleneck. [pause short] Start with dot net dash counters for a quick read on what kind of trouble you're facing, [pause short] whether it's heavy C P U work, high allocations, or threads waiting in line. [pause short] Then capture a trace with dot net dash trace, or use a sampling profiler, to pinpoint the exact method, loop, or call site to blame. [pause short] Not the one you assumed was slow, [pause short] the one the data actually points to. [pause short] This step alone prevents the most common performance mistake: tuning code that was never slow while the real bottleneck keeps running untouched. [pause short]
+
+Step two is to apply the right tool from your toolkit to that one hot path, meaning that busy stretch of code. [pause short] Now, and only now, bring in Span of T or Read Only Span of T to slice data without copying, [pause short] Array Pool of T to reuse buffers, [pause short] ref, in, and readonly structs to cut down on copying structs, [pause short] and stack alloc for small fixed buffers. [pause short] Apply them carefully to the exact method or loop profiling found, [pause short] instead of spraying them across the whole codebase on a hunch. [pause short] That's zero-allocation programming done right: earned by measurement, not added just because it sounds clever. [pause short]
+
+Step three is to benchmark so you verify the fix really helped before shipping it. [pause short] Use Benchmark Dot Net to compare the old and new versions of that hot path, [pause short] checking both the Mean speed and the Allocated memory column. [pause short] If the numbers don't improve, and sometimes they genuinely won't, that's useful feedback too. [pause short] It means the added complexity isn't worth it, so throwing out the rewrite is the smart call, not a failure. [pause short] Only changes that are proven needed by profiling and proven faster by benchmarking belong in your app long term. [pause short]
+
+And then, profile again later rather than assuming you're done forever. [pause short] Performance isn't a one-time job. [pause short] New features, new traffic patterns, and new libraries shift where the real bottleneck lives over time. [pause short] Running the same three-step loop again later keeps you reacting to real data instead of stale guesses. [pause short]
+
+So the whole workflow fits in one sentence: [pause short] measure first by profiling, optimize precisely with your toolkit on the real bottleneck, then verify with a benchmark, in that order every time. [pause short] Jumping straight to optimizing without measuring on both sides is the exact premature-optimization trap we warned about earlier, just wearing a different hat. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common misunderstandings. [pause short]
+
+First, some people think, I already ran a benchmark, so I don't need to profile. [pause short] A benchmark only tells you about the snippet you chose to test. [pause short] It says nothing about whether that snippet was ever slowing down your real app. [pause short] Profiling tells you where to aim the benchmark, [pause short] while benchmarking a method that was never slow in production is wasted effort. [pause short]
+
+Second, some people think sampling profilers are less accurate, so instrumentation must always be better. [pause short] Less exact doesn't mean less useful. [pause short] A sampling profiler's low overhead is what lets you run it safely against a live app without warping its speed. [pause short] Instrumentation's exactness costs real overhead, which makes it a poor fit when you first need a broad look at the whole app. [pause short]
+
+Third, some people think this performance toolkit should just be used everywhere as good practice. [pause short] That's the exact myth this lesson and the zero-allocation programming lesson exist to bust. [pause short] These tools are great, [pause short] yet the workflow that makes them pay off is profile, then fix, then verify on measured hot paths, [pause short] not rewriting your whole codebase on faith. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is optimizing by intuition instead of profiling first. [pause short] Maybe you spot a nested loop or a few link calls that look slow, [pause short] and you rewrite them without checking if the app spends real time there. [pause short] Developer intuition about where code is slow is famously wrong. [pause short] Profiling tools exist because the real answer is usually a surprise. [pause short]
+
+The second mistake is skipping the benchmark check after a fix. [pause short] You rewrite the method profiling flagged using Span of T, and ship it assuming it helped without measuring before and after. [pause short] Always close the loop with a benchmark, or another profiling pass for larger changes. [pause short] Thinking code should be faster and proving it's measurably faster are two very different things. [pause short]
+
+The third mistake is reaching for a heavy third-party profiler before trying dot net dash counters. [pause short] Setting up a big commercial suite right away takes time you might not need to spend, [pause short] when two minutes with dot net dash counters could already tell you what's going on. [pause short] Start with the free built-in tools. [pause short] They cost nothing, add very little overhead, and often narrow the problem down right away. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Profiling asks, where's my real app actually spending its time and memory, with no guess required. [pause short] Benchmarking asks, is candidate A faster or leaner than candidate B, once you already know what to compare. [pause short]
+
+Here's the loop to keep in your head. [pause short] Profile with dot net dash counters, dot net dash trace, or a sampling profiler to find the real bottleneck. [pause short] Optimize with the right tool on that one hot path, not everywhere. [pause short] Benchmark with Benchmark Dot Net to prove the fix worked before you ship it. [pause short] Measure, optimize, verify. [pause short] In that order. [pause short] Every time. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Profiling and benchmarking answer different questions, and profiling comes first. [pause short] Sampling profilers give you a low-overhead statistical view for live apps, [pause short] while instrumentation profilers give exact counts and timings at a real performance cost. [pause short] Memory profiling reveals what's causing garbage collection pressure across a real running app, often catching surprises a small test of your own code would miss. [pause short] Dot net dash counters for live metrics and dot net dash trace for saved traces are free, official tools and your best first stop. [pause short] And the workflow that ties everything together is simple: profile to find the real bottleneck, apply the right tool to that one hot path, and benchmark to verify the fix helped before you ship it. [pause short] Measure, optimize, verify, in that order, every time. [pause short]
+
+That's the end of this lesson on profiling dot net applications. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

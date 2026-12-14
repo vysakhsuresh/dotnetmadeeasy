@@ -1,0 +1,97 @@
+Memory pool of T. [pause short] By the end of this lesson, you'll understand a different way to pool memory that's built for a world where memory isn't always a plain array. [pause short]
+
+The previous lesson solved a real problem. [pause short] We learned how to stop creating the same buffer over and over by renting it from a shared pool instead. [pause short] But that solution was specifically for a plain array. [pause short] As we learned a couple of lessons ago, Memory of T exists because not every piece of memory is a plain array. [pause short] Sometimes it's native memory or unmanaged memory that a standard array can't represent. [pause short] If your code is already using Memory of T because it's asynchronous or uses specific modern tools, the array-shaped rules of Array pool of T don't quite fit. [pause short]
+
+In this lesson, you'll meet Memory pool of T. [pause short] It's the sibling to Array pool that works with Memory of T. [pause short] You'll also see how it makes cleanup automatic, [pause short] so you don't have to remember to return the memory yourself. [pause short]
+
+[pause long] What is it? [pause short]
+
+Think of Memory pool of T as a sibling to the array pool. [pause short] It has the same goal: borrow reusable memory instead of making a fresh one every time. [pause short] But instead of just handing you an array, it gives you back an object that works with Memory of T. [pause short] This object is special because it knows how to clean up after itself. [pause short]
+
+Technically, Memory pool of T lives in the System dot Buffers namespace. [pause short] You'll usually use the default version called Memory pool of T dot Shared. [pause short] Its main job is a method called Rent. [pause short] When you call Rent, it gives you back an I memory owner of T. [pause short] This is an object that owns a block of memory, which you can access through a property called dot Memory. [pause short]
+
+The biggest difference is that there's no separate Return method. [pause short] Instead, the owner object uses a pattern called I Disposable. [pause short] This means that disposing of the object is what returns the memory to the pool. [pause short] It's the same way you already close files or database connections in dot net. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The first reason is that Memory of T doesn't have to be an array. [pause short] It can wrap native memory from other systems or custom memory sources. [pause short] Array pool of T only understands plain arrays, so it can't handle these other types of memory. [pause short]
+
+The second reason is to make your life easier. [pause short] With an array pool, it's easy to forget to call the Return method. [pause short] By making the memory owner a disposable object, you can use the using keyword. [pause short] This makes the return happen automatically, so it's much harder to make a mistake. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's compare the two. [pause short] Array pool of T rents a plain array and requires you to call Return manually. [pause short] You have to remember to do it, and the compiler won't help you if you forget. [pause short] It's best for code that already works with arrays and spans. [pause short]
+
+Memory pool of T rents an I memory owner of T. [pause short] You get the memory through the dot Memory property, and it returns to the pool automatically when you dispose of the owner. [pause short] This is a style of cleanup where the object's lifetime handles the work for you. [pause short] It's perfect for code that's already built around Memory of T and asynchronous tasks. [pause short]
+
+[pause long] How it works. [pause short]
+
+There are three steps: Rent, Use, and Automatic Return. [pause short]
+
+Step one is to rent the memory. [pause short] You might write: using I memory owner of byte owner equals Memory pool of byte dot Shared dot Rent, and pass in a size like eight thousand one hundred and ninety-two. [pause short] The owner object now controls that memory as long as it's alive. [pause short] Just like the array pool, the actual size might be a bit larger than what you asked for, so you should always check owner dot Memory dot Length. [pause short]
+
+Step two is to use it. [pause short] You can get the memory by saying Memory of byte buffer equals owner dot Memory. [pause short] You can use this buffer with asynchronous methods like Read Async. [pause short] If you need fast, synchronous access, you can still get a span from it by calling buffer dot Span. [pause short]
+
+Step three is the automatic return. [pause short] Because you declared the owner with the using keyword, its Dispose method runs automatically at the end of the block. [pause short] That's what puts the memory back in the pool. [pause short] You don't have to write a separate Return call or a try finally block. [pause short] The using keyword guarantees the cleanup happens even if an error occurs. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Let's look at an upload loop rewritten with Memory pool of T. [pause short] Inside an asynchronous method, we rent a buffer of eight thousand bytes using the I memory owner. [pause short] We get the Memory of byte from that owner. [pause short] Then we enter a loop where we wait to read data into that buffer. [pause short] If we read zero bytes, we break the loop. [pause short] Otherwise, we process the chunk using a span. [pause short]
+
+When the method finishes, the owner is disposed of automatically. [pause short] This returns the memory to the pool without us writing any extra code. [pause short] Compared to the array pool version, the logic is the same, but it's cleaner because the using keyword handles all the cleanup work for us. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+You'll see Memory pool of T used in specific places. [pause short] It's common in streaming or pipeline-style tools that are built around Memory of T from start to finish. [pause short] It's also used in libraries that share buffers across asynchronous boundaries, where the caller shouldn't have to care if the memory is an array or something else. [pause short] It's great whenever you want the compiler to help ensure a buffer is returned properly. [pause short]
+
+However, for most common cases where you just need a simple byte array for a quick task, Array pool of T is still the simpler tool and the one people usually reach for first. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of the difference between a library card and a hotel key card. [pause short] Returning an array to the array pool is like a library card. [pause short] You have to personally remember to bring the book back. [pause short] Nothing stops you from keeping it, and the library doesn't know when you're finished. [pause short]
+
+Memory pool of T is like a hotel key card tied to a checkout date. [pause short] When your stay ends, which is like the end of your using block, your access is revoked automatically. [pause short] The room is returned to the pool of available rooms without you having to walk to the front desk. [pause short] The system handles it for you. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Memory pool of T makes ownership a first-class concept. [pause short] With an array pool, the array itself doesn't know it was rented or who's supposed to return it. [pause short] That responsibility is entirely on you. [pause short] I memory owner of T makes that responsibility a real, visible object. [pause short] Whoever holds the owner object is the one responsible for returning it. [pause short]
+
+The actual return happens inside the Dispose method. [pause short] Calling Dispose triggers the pool to take the memory back. [pause short] Just like the array pool, you must never use the memory after you've disposed of the owner. [pause short]
+
+One interesting detail is that the default shared pool in dot net often uses plain arrays behind the scenes anyway. [pause short] This means its performance is very similar to the array pool. [pause short] The real value isn't a speed boost, it's the fact that your code doesn't have to know how the memory is stored. [pause short] It works the same whether it's a managed array or something else entirely. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, don't assume Memory pool of T is strictly better than Array pool of T. [pause short] They're just for different situations. [pause short] If an API specifically asks for a plain array, Array pool of T is the direct tool for the job. [pause short] Only reach for Memory pool when your code is already using Memory of T. [pause short]
+
+Second, disposing of the owner doesn't automatically clear the data. [pause short] Just like the array pool, the next person to rent that memory might see what you left behind. [pause short] If you're handling sensitive data, you still need to clear it manually. [pause short]
+
+Third, you don't need the memory pool every time you use Memory of T. [pause short] You can create a Memory of T from a normal array that isn't pooled at all. [pause short] The pool is specifically for when you want the performance benefit of reusing memory. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The biggest mistake is using the memory after the owner is disposed. [pause short] If you store the memory in a variable that lives longer than the using block, you're asking for trouble. [pause short] Once the using block ends, that memory might be given to someone else and overwritten. [pause short]
+
+Another mistake is using Memory pool when a plain array would be easier. [pause short] Don't add extra layers of complexity if you just need a simple, synchronous byte array. [pause short]
+
+Finally, don't forget the using declaration. [pause short] If you rent memory but don't assign it to a using variable, you lose the benefit of automatic returns. [pause short] You must use the using pattern to make the system work. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Reach for Memory pool of T when your code already uses Memory of T or asynchronous APIs. [pause short] Use it when you want the security of guaranteed cleanup through the using keyword. [pause short] It's also the right choice when you're building a tool that shouldn't care if the memory is an array or not. [pause short]
+
+Stick with Array pool of T when you need a plain array, [pause short] or when your code isn't already using Memory of T. [pause short] It's often simpler if you're comfortable managing the return yourself with a try finally block. [pause short]
+
+The rule of thumb is to start with Array pool of T by default for simple byte arrays. [pause short] Move to Memory pool when you're already committed to the Memory of T style elsewhere in your code. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Array pool of T means you borrow an array and must remember to give it back. [pause short] Memory pool of T means you borrow an owner object, and giving it back is the job of the Dispose method. [pause short] It's the same idea of reuse versus making new things, just with a different shape to fit different types of code. [pause short]
+
+[pause long] Key takeaway. [pause short]
+
+Memory pool of T exists because Memory of T isn't always an array. [pause short] When you rent from it, you get an I memory owner of T. [pause short] This object is disposable, and disposing it is what returns the memory to the pool. [pause short]
+
+By using a using declaration, you get cleanup that's guaranteed on every path out of your method. [pause short] This is much safer than the manual return call used by the array pool. [pause short] Use Memory pool when you're working with asynchronous code and Memory of T, but remember that Array pool is still a very common and simple tool for plain arrays. [pause short]
+
+That's the end of this lesson on Memory pool of T. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

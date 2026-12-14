@@ -1,0 +1,105 @@
+Task internals. [pause short] Every async method you've ever written became a hidden class too, [pause short] and it's the third member of a family you already know. [pause short] By the end of this lesson, you'll know exactly what async compiles into, [pause short] the states a Task moves through, [pause short] and the literal shape of the state machine the compiler builds behind your back. [pause short]
+
+You've been using Task and Task of T since the intermediate lessons. [pause short] You already know that a Task is a promise, [pause short] an object that stands in for work that hasn't finished yet. [pause short] You also know that await suspends a method without blocking a thread. [pause short] What those earlier lessons didn't show you is what actually happens when your code is compiled. [pause short]
+
+The answer is going to feel very familiar. [pause short] You've already seen two other machines the compiler generates. [pause short] One was the hidden display class behind a lambda that captures variables. [pause short] The other was the hidden state machine class behind yield return. [pause short] An async method compiles into a third machine from that exact same family. [pause short] It's a state machine with a numbered state field and logic to resume where it left off. [pause short] But instead of producing a list, this one builds and returns a Task. [pause short]
+
+In this lesson, we'll look at the I Async State Machine struct, [pause short] the Async Task Method Builder that constructs the Task, [pause short] and how it all fits together. [pause short]
+
+[pause long] What is it? [pause short]
+
+First, let's get the simple explanation. [pause short] A Task object is not the work itself. [pause short] It's a ticket. [pause short] It's an object that tracks a piece of work to see if it's finished, [pause short] what it produced if it's a Task of T, [pause short] whether it failed, [pause short] and who's waiting to be told when it's done. [pause short] You've had that mental model for a while. [pause short] Now we're going one level deeper to see what actually flips that ticket from not done to done, [pause short] and what the compiler builds to make that happen automatically every time you write the word async. [pause short]
+
+Now for the technical definition. [pause short] System dot Threading dot Tasks dot Task is a class that represents an asynchronous operation's eventual completion, result, or failure. [pause short] In computer science, this is often called a future, [pause short] and other systems might call it a promise. [pause short] Internally, a Task carries a status field, [pause short] a place to store either a result or a captured exception, [pause short] and a list of registered continuations. [pause short] A continuation is just a delegate that gets called once the task finishes. [pause short] Completing a Task is the trigger event that runs every continuation registered on it. [pause short]
+
+You can think of a Task as a completion signal with a mailbox attached. [pause short] Two things live inside every Task. [pause short] There's a place to record how the operation ended, [pause short] whether it succeeded with a value, succeeded with nothing, failed with an error, or was canceled. [pause short] And there's a list of call me when you know the answer registrations. [pause short] Everything else you use, [pause short] like await, Continue With, and When All, [pause short] is built on exactly those two things. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem this solves. [pause short] An ordinary method call is a stack frame. [pause short] Its local variables live on the call stack, [pause short] and the instant the method returns, that frame is gone. [pause short] But an async method needs to do something a normal method can't. [pause short] It needs to pause partway through at an await, [pause short] hand control back to the caller, [pause short] and later resume from that exact point. [pause short] It needs every local variable to still hold the value it had when execution paused. [pause short] The stack frame that existed when you paused is long gone by the time you resume. [pause short] Something else has to remember where you were and what you were holding. [pause short]
+
+The solution is to move the method's state onto the heap. [pause short] You've seen this trick before. [pause short] When something needs to survive past the point where the stack would erase it, you promote it to a field on a heap-allocated object. [pause short] That's exactly what the compiler does for async methods. [pause short] It builds a class or a struct with a field for every local variable and parameter that needs to survive an await. [pause short] It also adds a numeric field that records exactly where execution paused. [pause short] Since the caller needs a way to know when that paused work finally finishes, the compiler wires that state machine to an Async Task Method Builder. [pause short] Its entire job is to create the Task object the caller gets back, [pause short] and complete it with a result or an error the moment the state machine reaches its end. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Think of these as three compiler-generated state machines in one family. [pause short] In lesson one hundred and eighty-nine, we saw the capturing lambda, [pause short] which creates a display class to hold captured variables as fields. [pause short] In lesson one hundred and ninety-six, we saw yield return, [pause short] which creates a state machine class implementing I Enumerable of T. [pause short] And here in lesson two hundred and seven, we have async, [pause short] which creates a state machine struct implementing I Async State Machine, [pause short] driven by an Async Task Method Builder. [pause short]
+
+All three solve the same underlying problem. [pause short] A local variable needs to outlive the stack frame it was declared in. [pause short] They all use the same trick of promoting that variable to a field on a compiler-generated type. [pause short] What differs is what that type produces: [pause short] a delegate, a list, or a Task. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's start with part one, [pause short] the states a Task moves through. [pause short] Every Task has a Status field that moves forward through a fixed set of values. [pause short] You'll rarely look at this directly in your code, [pause short] but it's exactly what await and properties like Is Completed or Is Faulted are reading under the hood. [pause short]
+
+The lifecycle has several steps. [pause short] First is the Created state. [pause short] The Task object exists, but it hasn't necessarily been handed to the scheduler yet. [pause short] This is rare in everyday code. [pause short] Then there are the active states: [pause short] Waiting For Activation, Waiting To Run, or Running. [pause short] For most async methods and Task dot Run work, the task is either waiting for its turn on the thread pool or is actively executing right now. [pause short]
+
+Finally, there are the terminal states. [pause short] Ran To Completion means it finished normally. [pause short] For a Task of T, the Result property is now safe to read without blocking. [pause short] Faulted means an exception escaped the operation. [pause short] That error is captured on the Task rather than being thrown immediately. [pause short] Canceled means the operation saw a CancellationToken and stopped cooperatively. [pause short] These last three are the end of the road. [pause short] Once a Task reaches one of them, it never changes again, [pause short] and that's the exact moment its registered continuations run. [pause short]
+
+Now for part two, [pause short] how a continuation attaches and fires. [pause short] Underneath the hood, await is a request to attach a continuation. [pause short] When you write await some Task, the compiler-generated code checks if that task is already complete. [pause short] If it is, execution just carries on synchronously, [pause short] and no continuation is needed. [pause short] If it isn't complete, the rest of your method is packaged up as a callback and registered on the task. [pause short] Then control returns immediately to your caller. [pause short] Later, when that task reaches a terminal state, it walks its list of registered continuations and calls each one. [pause short] For an await, that means resuming the state machine that was waiting. [pause short] Usually, this involves posting that resumption onto the thread pool. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Let's take a small async method called Get Total Async that takes an order I D. [pause short] Inside, it has a local variable called base Amount set to one hundred. [pause short] Then it awaits Fetch Discount Async. [pause short] Finally, it returns base Amount minus the fetched discount. [pause short]
+
+This isn't compiled as an ordinary method. [pause short] The moment the compiler sees async, it generates a struct, [pause short] usually with a name like angle bracket Get Total Async bracket d zero. [pause short] This struct implements I Async State Machine. [pause short] It also rewrites your original Get Total Async method to construct this struct, [pause short] initialize an Async Task Method Builder of int, [pause short] and kick it off. [pause short]
+
+If we wrote this machine out by hand, it would have several fields. [pause short] It has a numeric state field. [pause short] A value of minus one means it hasn't started or is running, [pause short] and zero means it's resuming after the await. [pause short] It has a field for the order I D parameter and the base Amount local variable. [pause short] It has the Async Task Method Builder of int that builds and completes the Task. [pause short] And it has a Task Awaiter of int to hold the in-flight discount call. [pause short]
+
+The heart of the machine is a method called Move Next. [pause short] Inside Move Next, everything is wrapped in a try block. [pause short] First, it checks if the state is not zero. [pause short] If so, it starts the work. [pause short] It sets the base Amount field to one hundred. [pause short] Then it calls Fetch Discount Async and gets an awaiter. [pause short] If that awaiter isn't completed yet, it sets the state to zero, [pause short] saves the awaiter in a field, [pause short] and tells the builder to schedule a resume using Await Unsafe On Completed. [pause short] Then it returns, and the state machine pauses. [pause short]
+
+If the state was already zero, it means we're resuming. [pause short] It recovers the saved awaiter and moves on. [pause short] It calls Get Result on the awaiter to get the fetched discount. [pause short] Then it calculates the final result by subtracting that from the base Amount field. [pause short] If an exception happens anywhere, the catch block captures it, [pause short] sets the state to minus two, [pause short] and tells the builder to fault the task using Set Exception. [pause short] If everything goes well, it sets the state to minus two and tells the builder to complete the task with the result using Set Result. [pause short]
+
+Your original method is now very short. [pause short] It just builds this machine, [pause short] sets the fields, [pause short] and calls the builder's Start method. [pause short] Start runs Move Next once, [pause short] synchronously, [pause short] up to the first incomplete await. [pause short] Then it returns the builder's Task. [pause short] Your caller gets this Task immediately, [pause short] long before the method's logic actually finishes. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+Consider an A S P dot net Core action method for a checkout. [pause short] It awaits a database call to find an order. [pause short] Then it awaits a pricing service to get a discount. [pause short] Finally, it awaits the database again to save changes. [pause short]
+
+This one method compiles into a state machine with three possible resume points. [pause short] It has one field for each awaiter, [pause short] plus fields for the order I D, the order object, and the discount value. [pause short] Every one of those three awaits is a real place where the thread handling the request is released back to the thread pool. [pause short] That thread can go handle other incoming requests. [pause short] Once the awaited work finishes, the state machine's Move Next is scheduled again to pick up exactly where it left off. [pause short] This is how a modern web server handles thousands of requests at once with only a few threads. [pause short] No thread is stuck sitting and waiting through three separate I O operations. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a claim ticket for dry cleaning. [pause short] When you drop off a shirt, you get a claim ticket, not the shirt. [pause short] The ticket doesn't do the cleaning. [pause short] It's just something you can use to ask if it's ready, [pause short] or to be told the moment it is. [pause short]
+
+A Task is that ticket. [pause short] The state machine behind an async method is like the counter clerk. [pause short] They take your order and hand you the ticket immediately. [pause short] Then they quietly do the work in the back, [pause short] pausing between steps as needed. [pause short] They only mark the ticket as ready once the shirt is genuinely finished. [pause short] Everyone holding a copy of that ticket number gets notified the same way, [pause short] whether they've been waiting for five seconds or five minutes. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at some details that matter when you're reasoning about real async code. [pause short] First, why is it a struct instead of a class? [pause short] Unlike the yield return machine, which is always a class, the compiler makes the async state machine a struct when it can. [pause short] This avoids a heap allocation if the method finishes synchronously without ever truly pausing. [pause short] If it does need to pause because a task isn't finished, the runtime boxes that struct onto the heap. [pause short] This keeps its address stable across the pause, [pause short] which is vital for the continuation to find it again. [pause short]
+
+Second, the Async Task Method Builder is what actually owns the Task. [pause short] Whether it's for a Task or a Task of T Result, the builder is the piece that constructs the actual Task object handed back to your caller. [pause short] It's also what calls Set Result or Set Exception later on. [pause short] Your async method's return statement never directly touches a Task. [pause short] It's all handled by the builder. [pause short]
+
+Third, Await Unsafe On Completed is where the continuation actually gets registered. [pause short] When an await hits a task that isn't done, the generated code calls this method on the builder. [pause short] This registers the instruction to call Move Next on this exact state machine instance again. [pause short] This is also where the Synchronization Context is captured, [pause short] which we'll cover in the next lesson. [pause short]
+
+Fourth, exceptions are caught once and captured. [pause short] Notice that the entire Move Next body sits inside one big try catch. [pause short] Any exception your method throws, [pause short] including ones that bubble up from an awaited task, [pause short] lands in that catch block. [pause short] It gets handed to the builder's Set Exception method, [pause short] which stores it on the Task instead of crashing the process. [pause short] It only re-surfaces when your caller awaits that Task or checks the Result. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+The first common confusion is thinking that async makes a method run on another thread. [pause short] It doesn't. [pause short] The generated state machine doesn't automatically mean work is happening on a background thread. [pause short] Move Next runs synchronously on whatever thread calls it. [pause short] For the very first call, that's the calling thread itself. [pause short] It runs right up until the first incomplete await. [pause short] A different thread only gets involved if the awaited operation itself uses one, [pause short] like work wrapped in Task dot Run. [pause short] Async and await are about pausing and resuming, [pause short] not about scheduling onto a specific thread. [pause short]
+
+The second confusion is thinking this state machine is the same as the yield return one. [pause short] They're related because they both use a state field and promote locals to fields, [pause short] but they aren't identical. [pause short] They implement different interfaces and have different goals. [pause short] The yield return machine is pulled forward by a foreach loop. [pause short] The async machine is pushed forward by the completion of tasks it's awaiting. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake number one is assuming an async method starts running later, [pause short] like a scheduled job. [pause short] Some people believe that calling an async method just queues it for the future and does nothing immediately. [pause short] But as we saw, the builder's Start method calls Move Next right away. [pause short] Real work happens before your caller even gets the Task back. [pause short] Everything up to the first suspend point runs immediately on the calling thread. [pause short]
+
+Mistake number two is treating the compiler-generated names as a stable contract. [pause short] Don't write code that relies on names like state or Get Total Async d zero. [pause short] These are implementation details of the compiler. [pause short] They can and do change between different versions of the compiler. [pause short] They're useful for understanding the mental model, [pause short] but you should never depend on them programmatically. [pause short]
+
+Mistake number three is forgetting that constructing the state machine isn't free. [pause short] Even an async method with no real work has a cost. [pause short] Calling it still builds a state machine, [pause short] sets up a builder, [pause short] and allocates a Task object. [pause short] This overhead is usually small, [pause short] but in a very high-frequency path, it can matter. [pause short] That's why Value Task exists, [pause short] which we'll look at in a later lesson. [pause short] For most code, though, this overhead is negligible. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You've been writing async methods for a while, [pause short] so this lesson isn't about a new tool. [pause short] It's about the mental model underneath. [pause short] This model matters most when you're reasoning about when work actually starts, [pause short] or why exceptions show up at the await point. [pause short] It's also helpful when you're looking at a debugger and see Move Next frames in the call stack. [pause short] And it explains why an async method with no await at all runs entirely synchronously. [pause short]
+
+You still shouldn't hand-write a state machine. [pause short] Async and await are the right way to write this code. [pause short] Manually building tasks with Task Completion Source is usually reserved for special cases where you're bridging older A P I s. [pause short]
+
+[pause long] Mental model. [pause short]
+
+To wrap up, remember this model. [pause short] Calling an async method builds a state machine, [pause short] hands it to a builder, [pause short] and runs it up to the first real pause. [pause short] Then it hands back whatever Task the builder created. [pause short] The state field tracks where you paused. [pause short] The captured fields hold every variable that needs to survive the pause. [pause short] And the builder owns the Task and completes it when the machine finishes. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A Task is a completion tracker with a status, [pause short] a result or exception slot, [pause short] and a list of continuations. [pause short] It moves through states until it hits a terminal state, [pause short] which is when continuations fire. [pause short]
+
+An async method compiles into a hidden struct that implements I Async State Machine. [pause short] This machine uses a numeric state field and fields for surviving locals. [pause short] The Async Task Method Builder is what actually creates and completes the Task object. [pause short] And finally, everything up to the first incomplete await runs synchronously on the calling thread the instant the method is called. [pause short]
+
+That's the end of this lesson on Task internals. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

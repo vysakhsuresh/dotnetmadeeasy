@@ -1,0 +1,155 @@
+Garbage collection. [pause short] In this lesson, you'll learn why automatic memory management exists, [pause short] what garbage actually means to the runtime, [pause short] and how the Garbage Collector decides what's safe to reclaim and when. [pause short]
+
+You've never called a function to free memory in C sharp. [pause short] Something else has been doing that job, [pause short] silently, [pause short] this entire time. [pause short] Every new Customer, [pause short] every new List of int, [pause short] every single object you've ever created has gone somewhere, [pause short] and has eventually been cleaned up. [pause short] You never wrote code to release that memory, [pause short] and you never even had to think about it. [pause short] That's not because managing memory isn't needed in dot net. [pause short] It's because someone else is doing it for you, [pause short] continuously, [pause short] in the background, [pause short] for the entire life of your program. [pause short]
+
+That someone is the Garbage Collector, [pause short] or G C for short. [pause short] It's arguably the single most important C L R service you've been leaning on, [pause short] and it's time to understand what it actually does and how it works. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] The Garbage Collector is a part of the C L R that periodically looks at everything currently on the managed heap, [pause short] figures out which objects your program can't possibly reach anymore, [pause short] and frees the memory those unreachable objects were using. [pause short] It does this automatically, [pause short] without you having to write any cleanup code at all. [pause short]
+
+Now for the technical definition. [pause short] The G C is a tracing, [pause short] reachability-based automatic memory manager. [pause short] It doesn't track how many things point at an object, [pause short] which is a different technique called reference counting used by some other languages. [pause short] Instead, [pause short] it periodically starts from a known set of roots. [pause short] Roots are things like local variables currently on the stack, [pause short] static fields, [pause short] and C P U registers holding object references. [pause short] From those roots, [pause short] it walks the whole web of everything reachable. [pause short] Anything that can't be reached this way is, [pause short] by definition, [pause short] garbage. [pause short] Your program has no possible way to ever use it again, [pause short] so it's safe to reclaim. [pause short]
+
+Let's compare this to older languages. [pause short] In manual memory management, [pause short] like C and C plus plus, [pause short] you explicitly allocate and free memory yourself. [pause short] If you forget to free it, [pause short] you get a memory leak, [pause short] and that memory is never reclaimed. [pause short] If you access memory after freeing it, [pause short] that's called a use-after-free bug, [pause short] which causes erratic crashes and dangerous security holes. [pause short] And if you free the same memory twice, [pause short] called a double-free, [pause short] you corrupt the system's memory tracker. [pause short]
+
+In dot net's automatic managed memory, [pause short] you never explicitly free managed memory yourself. [pause short] The G C reclaims memory only when it's provably unreachable, [pause short] which means use-after-free and double-free bugs are structurally impossible in safe code. [pause short] The trade-off is that the G C needs to pause or interleave work with your program to do its job, [pause short] which brings a real, [pause short] non-zero cost. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The short answer is that manual memory management is genuinely dangerous. [pause short] In languages without a G C, [pause short] the programmer is personally responsible for deciding exactly when a piece of memory is done with, [pause short] and calling a function to release it. [pause short] That sounds easy enough in theory, [pause short] but in large software systems, [pause short] it's one of the biggest sources of serious bugs in computer history. [pause short]
+
+First, [pause short] memory leaks. [pause short] An object is created, [pause short] becomes unreachable, [pause short] but nothing ever frees it. [pause short] That memory is lost for as long as the program runs. [pause short] A busy web server leaking a little memory on every request will eventually run out of space and crash. [pause short]
+
+Second, [pause short] use-after-free. [pause short] Code frees a block of memory, [pause short] but another part of the program still holds a pointer to it and tries to use it. [pause short] That memory might now belong to something else entirely, [pause short] leading to silent data corruption, [pause short] random crashes, [pause short] and major security vulnerabilities. [pause short]
+
+Third, [pause short] double-free bugs. [pause short] The same block of memory gets freed twice, [pause short] corrupting the internal bookkeeping of the memory system. [pause short]
+
+All three bugs are notoriously hard to track down, [pause short] because the crash or corrupted data usually shows up long after, [pause short] and far away from, [pause short] the actual mistake in the code. [pause short]
+
+Here's how dot net solves this. [pause short] The G C takes the decision of when to free memory away from the programmer completely. [pause short] You just stop using an object. [pause short] You let the last variable pointing to it go out of scope, [pause short] or set that reference to null, [pause short] or let the object containing it become unreachable. [pause short] The G C then figures out, [pause short] safely and automatically, [pause short] when that object is gone for good. [pause short] Because it only ever reclaims objects that can't be reached from any root, [pause short] use-after-free and double-free bugs are completely eliminated. [pause short] Memory leaks can still happen in dot net if you accidentally keep a reference alive, [pause short] but freeing things too early or freeing them twice can't happen in managed code. [pause short]
+
+[pause long] The big picture. [pause short]
+
+The whole process flows from roots, [pause short] to reachability, [pause short] to reclamation. [pause short]
+
+Step one starts at the G C roots. [pause short] These are the known starting points, [pause short] including local variables currently on the stack, [pause short] static fields, [pause short] C P U registers holding a reference, [pause short] and certain low-level handles used when talking to native code. [pause short]
+
+Step two is the trace. [pause short] The G C walks everything reachable from those roots. [pause short] It follows every reference field and every array item, [pause short] marking each object it finds as reachable. [pause short]
+
+Step three is identifying the garbage. [pause short] Anything that wasn't marked during the trace is garbage. [pause short] Your program has no possible way left to touch it ever again. [pause short]
+
+Step four is reclamation. [pause short] The reachable objects survive, [pause short] and the memory from the unreachable objects is returned to the heap, [pause short] ready for future allocations. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through five concrete steps to see this in motion. [pause short]
+
+Step one is allocation and reachability through a root. [pause short] Imagine a method called ProcessOrder. [pause short] Inside, [pause short] it creates a new Order object and stores it in a local variable named order. [pause short] Then it adds a new OrderItem for three widgets to that order's items list. [pause short] While ProcessOrder is running, [pause short] the order variable sits on the stack. [pause short] It's a G C root. [pause short] The Order object it points to is reachable, [pause short] and so is the OrderItem reachable through the order's items. [pause short]
+
+Step two happens when the method returns, [pause short] and the root disappears. [pause short] Once ProcessOrder finishes, [pause short] the local variable order ceases to exist. [pause short] It's no longer a root. [pause short] If nothing else in the program kept a reference to that Order object, [pause short] such as saving it to a database or hooking up an event handler, [pause short] that Order, [pause short] and everything reachable only through it, [pause short] is now unreachable. [pause short]
+
+Step three is triggering a collection through allocation pressure. [pause short] The G C doesn't run on a fixed timer, [pause short] and it doesn't run the exact microsecond an object becomes unreachable. [pause short] It runs when the runtime decides memory pressure justifies it. [pause short] Most often, [pause short] that's when a section of the heap has gathered enough new allocations to make a cleanup worthwhile. [pause short] This means the timing is deliberately non-deterministic from your code's point of view. [pause short] You can't predict the exact millisecond when an unreachable object will actually be cleared away. [pause short]
+
+Step four is tracing from roots to identify survivors. [pause short] When a collection begins, [pause short] the G C walks the object graph starting from every current root. [pause short] It marks every object it touches along the way as still alive. [pause short] This is called the mark phase of a mark-and-sweep approach. [pause short] Mark what's reachable, [pause short] then treat everything left unmarked as reclaimable. [pause short]
+
+Step five is reclaiming memory, [pause short] and often compacting it. [pause short] Objects with no path back to any root have their memory freed. [pause short] Along with that, [pause short] dot net's G C usually compacts the surviving objects. [pause short] That means it slides them next to each other in memory, [pause short] closing up the gaps left behind by the deleted objects. [pause short] Compacting avoids fragmentation, [pause short] and keeps future memory allocations blazingly fast. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a short example in code. [pause short]
+
+On the page, [pause short] there's a simple class called Report, [pause short] with a string property for its Title. [pause short]
+
+A method called CreateReport allocates a new Report object on the heap, [pause short] sets its Title to Q3 Summary, [pause short] and returns it. [pause short]
+
+Then, [pause short] a method called RunReport calls CreateReport, [pause short] saving the result into a local variable named r. [pause short] It prints the title using Console dot Write Line. [pause short]
+
+Here's what happens. [pause short] Inside CreateReport, [pause short] the new Report is reachable through the local variable report. [pause short] When it returns, [pause short] it stays reachable through the variable r inside RunReport. [pause short]
+
+Once RunReport finishes and returns, [pause short] r goes out of scope and disappears. [pause short] From this moment on, [pause short] the Report object has no roots pointing to it. [pause short] It's completely unreachable. [pause short] Eventually, [pause short] a G C collection will reclaim that memory. [pause short] Notice there's no cleanup code in our program at all. [pause short] That's the whole point. [pause short] The G C cleans it up when memory pressure calls for it. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now picture an A S P dot net Core A P I handling thousands of requests every minute. [pause short]
+
+Every single request allocates a quick burst of short-lived objects. [pause short] It creates a request data transfer object, [pause short] a few E F Core database entity instances, [pause short] a response object, [pause short] and maybe a few intermediate collections created with link. [pause short]
+
+Once the response is sent back over the network and the request finishes, [pause short] every single one of those objects becomes unreachable. [pause short] Nothing in the entire application references them anymore. [pause short]
+
+Across the life of a server, [pause short] this creates a non-stop cycle of allocate, [pause short] use, [pause short] and discard. [pause short] The G C is what makes this pattern viable. [pause short] Without it, [pause short] your server would need to track and free every single one of those thousands of temporary objects by hand, [pause short] perfectly, [pause short] with zero mistakes. [pause short] In any real application, [pause short] that's an impossible standard to maintain. [pause short] Instead, [pause short] developers can focus entirely on business logic, [pause short] while the G C cleans up that steady stream of request garbage in the background. [pause short]
+
+This also explains why dot net uses concurrent, [pause short] background garbage collection by default on servers. [pause short] A web server can't afford to freeze all requests for a long pause every time memory fills up. [pause short] So much of the G C's work happens on a background thread, [pause short] running side-by-side with your active code. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the G C like a cleaning crew, [pause short] rather than a rule where you must throw everything away yourself. [pause short]
+
+Manual memory management is like living in a house where you personally have to carry every single scrap of trash out to the street the moment you're done with it. [pause short] Forget one piece, [pause short] and trash piles up forever. [pause short] That's a leak. [pause short] Throw something away that your roommate is still using, [pause short] and you cause chaos. [pause short] That's a use-after-free bug. [pause short] Try to throw the exact same bag out twice, [pause short] and you trip over yourself. [pause short] That's a double-free bug. [pause short]
+
+The G C is like having a professional cleaning crew that walks through the house regularly. [pause short] They check what's genuinely still in use. [pause short] Is someone sitting in this chair? [pause short] Is that book on someone's current reading list? [pause short] If so, [pause short] they leave it alone. [pause short] They only clear out what's truly abandoned. [pause short] You never have to worry about taking things out yourself. [pause short] The trade-off is that the crew has to walk through periodically, [pause short] and while they're working in a room, [pause short] they might briefly get in your way. [pause short] Modern G C designs work very hard to do most of that checking without making you stop and wait. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why collections happen, [pause short] and why pauses exist. [pause short]
+
+First, [pause short] collections are triggered by allocation pressure, [pause short] not by a clock. [pause short] The G C monitors how much memory has been allocated since the last cleanup. [pause short] When that amount crosses an internal threshold, [pause short] a collection starts. [pause short] This is why code that creates lots of objects triggers collections more often than code that creates very few. [pause short] There's no fixed timer. [pause short] A program that allocates almost nothing might go for minutes without a single collection. [pause short]
+
+Second, [pause short] why do pauses exist at all? [pause short] To trace reachable objects safely, [pause short] the G C needs a consistent view of what every root points to. [pause short] Your program can't be moving references around in the middle of a trace, [pause short] or the G C could miss an object or follow a broken link. [pause short] In the early days, [pause short] this meant a stop-the-world pause, [pause short] where every thread was frozen while the G C traced and compacted memory. [pause short] Even modern engines still need brief, [pause short] tiny stop-the-world pauses for certain phases. [pause short] The goal of modern runtimes has been to shrink these pauses down to almost nothing, [pause short] rather than removing them completely. [pause short]
+
+Third, [pause short] background G C helps reduce those pauses. [pause short] In modern dot net, [pause short] much of the tracing work for older, [pause short] larger sections of memory happens on a background thread while your application keeps running. [pause short] This cuts the duration of thread pauses dramatically. [pause short] It does require a little extra bookkeeping called a write barrier, [pause short] which is a quick check the runtime performs whenever a reference field is updated, [pause short] so the background collector knows about the change. [pause short] It's accurate to say this significantly shrinks pause times, [pause short] but tiny pauses are still part of how the G C works. [pause short]
+
+Fourth, [pause short] the mark-and-sweep model. [pause short] Conceptually, [pause short] the mark phase traces from roots and flags every reachable object. [pause short] Then the sweep phase reclaims everything that wasn't flagged. [pause short] Dot net's real G C is much more advanced than a basic textbook model, [pause short] but this mark-and-sweep concept is the foundation everything else builds on. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+The first belief is that the G C frees memory the instant an object goes out of scope. [pause short] It doesn't. [pause short] Going out of scope, [pause short] or setting a variable to null, [pause short] makes the object eligible for collection. [pause short] It removes the object from the reachable group. [pause short] The actual freeing of memory only happens the next time a collection runs for that area of memory. [pause short] That could be a few milliseconds later, [pause short] or if memory pressure is low, [pause short] it could take a long time. [pause short] Becoming unreachable and being reclaimed are two completely different events. [pause short]
+
+The second confusion is thinking dot net uses reference counting. [pause short] It doesn't. [pause short] Dot net uses a tracing collector. [pause short] Reference counting systems track how many references point to each item. [pause short] Their famous flaw is reference cycles. [pause short] If object A points to object B, [pause short] and object B points back to object A, [pause short] but nothing else points to either of them, [pause short] basic reference counting leaves their counts above zero forever, [pause short] leaking them both. [pause short] A tracing collector like dot net has no problem with this. [pause short] If neither object can be reached from a real root, [pause short] both are recognized as garbage, [pause short] cycle and all. [pause short]
+
+The third confusion is believing that dot net programs can never leak memory. [pause short] The G C eliminates use-after-free and double-free bugs, [pause short] but it can't prevent logical leaks caused by your own code. [pause short] If your code accidentally keeps something reachable, [pause short] like adding items to a static list and never clearing it, [pause short] forgetting to unsubscribe from an event, [pause short] or keeping an unlimited cache, [pause short] the G C will keep that memory alive. [pause short] From the G C's perspective, [pause short] a root is still pointing to it, [pause short] so it's doing its job. [pause short] Managed memory leaks are very real bugs in production. [pause short] They just come from holding onto references you no longer need. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to avoid. [pause short]
+
+Mistake one is calling G C dot Collect manually just to be safe. [pause short] Some developers sprinkle calls to G C dot Collect throughout their code, [pause short] thinking it will boost performance or free up memory. [pause short] In almost every real-world scenario, [pause short] this makes performance worse. [pause short] It forces a heavy, [pause short] full collection at a time the runtime wouldn't have picked, [pause short] interrupting healthy work. [pause short] Trust the G C's built-in scheduler. [pause short] It has far more insight into memory pressure than any individual line of code. [pause short]
+
+Mistake two is assuming an object is gone just because you set a variable to null. [pause short] Setting myObject to null only removes one path to the object. [pause short] If that was the only path, [pause short] the object becomes unreachable, [pause short] but the memory is only freed later during a collection. [pause short] If you need immediate, [pause short] predictable cleanup for external resources like file handles or network sockets, [pause short] use C sharp's I Disposable interface and using statements. [pause short] Never rely on G C timing for non-memory resources. [pause short]
+
+Mistake three is assuming memory growth means the G C is broken. [pause short] When developers see memory steadily climbing, [pause short] they often blame the garbage collector. [pause short] Almost every time, [pause short] growing managed memory means something in your code is holding onto a reference. [pause short] It could be an unhooked event, [pause short] an ever-growing cache, [pause short] or an unexpected closure capture. [pause short] The fix is to find and sever that reference chain, [pause short] not to look for a bug in the runtime. [pause short]
+
+[pause long] Why does this matter for your code? [pause short]
+
+You can't turn the G C off for ordinary objects, [pause short] and you wouldn't want to anyway. [pause short] What this lesson gives you is the ability to diagnose memory symptoms accurately. [pause short]
+
+When memory grows unexpectedly, [pause short] you now know to ask what is still rooting this object, [pause short] rather than asking why the G C isn't running. [pause short]
+
+When you see occasional performance hitches in a server app, [pause short] you can consider G C pauses as a realistic hypothesis, [pause short] and you understand how background collection helps soften that impact. [pause short]
+
+You also see why I Disposable exists alongside the G C. [pause short] The G C manages memory, [pause short] but it has no idea that an operating system file handle or database connection needs closing right away. [pause short] That part is still your responsibility. [pause short]
+
+And this sets you up for the next lesson, [pause short] where you'll discover why dot net doesn't scan the entire heap on every collection, [pause short] and how the insight that most objects die young shapes the whole design. [pause short]
+
+Here's the rule of thumb. [pause short] Write ordinary C sharp and let the G C do its job. [pause short] Don't try to manually micromanage memory. [pause short] Use I Disposable and using statements for scarce resources like files and network connections, [pause short] never for ordinary heap objects. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Roots are the starting points where the G C looks, [pause short] such as the stack, [pause short] static variables, [pause short] and registers. [pause short] Reachable means your program can still follow a path from a root to the object. [pause short] Garbage means it's reachable from nowhere, [pause short] provably unusable by your code forever. [pause short]
+
+Remember, [pause short] going out of scope makes an object eligible for collection. [pause short] A later collection actually reclaims it. [pause short] Those are two different moments in time, [pause short] and the gap between them is intentional. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Manual memory management is error-prone. [pause short] Leaks, [pause short] use-after-free, [pause short] and double-free bugs are common and notoriously hard to find. [pause short] The G C exists to eliminate those failure modes entirely. [pause short]
+
+Dot net's G C is a tracing, [pause short] reachability-based manager. [pause short] It starts from known roots like the stack, [pause short] statics, [pause short] and registers, [pause short] and only reclaims objects that are provably unreachable. [pause short]
+
+Collections are triggered by allocation pressure, [pause short] not by a clock, [pause short] so you can't predict the exact moment a specific object will be cleaned up. [pause short]
+
+Thread pauses exist because tracing and compacting need a stable view of memory, [pause short] but background collection in modern dot net keeps these pauses very brief. [pause short]
+
+And finally, [pause short] while the G C prevents memory corruption, [pause short] it can't prevent logical leaks caused by your code holding onto unwanted references. [pause short] Avoiding those is still up to you. [pause short]
+
+That's the end of this lesson on garbage collection. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

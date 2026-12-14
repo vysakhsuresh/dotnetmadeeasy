@@ -1,0 +1,163 @@
+I Queryable of T. [pause short] By the end of this lesson, you'll understand the exact machinery behind I Queryable of T, [pause short] how it differs from I Enumerable of T, [pause short] and how link silently picks completely different methods based on compile-time types. [pause short]
+
+Where and Select mean two completely different things depending on one silent fact: the compile-time type of what you're calling them on. [pause short] Earlier in the course, [pause short] you saw the basic idea of I Queryable of T. [pause short] You learned that it builds an expression tree instead of running a delegate directly, [pause short] so a provider like E F Core can translate it. [pause short] That was a high-level look to help you use E F Core sensibly. [pause short] But it stopped short of showing you the real interface and the inner mechanism that makes translation possible at all. [pause short]
+
+Now that you've explored the inner machinery of I Enumerable of T, [pause short] as well as expression trees and lambda compilation, [pause short] you're ready to open up I Queryable of T completely. [pause short]
+
+In this lesson, [pause short] you'll see the exact interface members: Expression, Element Type, and Provider. [pause short] You'll also learn the single most important fact about link that most developers never learn explicitly. [pause short] System dot Linq dot Queryable and System dot Linq dot Enumerable define methods with the exact same names, [pause short] but completely different bodies. [pause short] And the compiler silently picks between them based on nothing but the compile-time type of your sequence. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] I Queryable of T is an I Enumerable of T that also carries a self-description. [pause short] That description includes the expression tree built so far, [pause short] plus a reference to the object that knows how to actually run that tree against a real data source. [pause short] Every dot Where, dot OrderBy, or dot Select call you chain onto it doesn't filter, sort, or project anything right away. [pause short] Instead, it hands back a new I Queryable of T wrapping a slightly bigger expression tree than the one before it. [pause short]
+
+Now let's examine the technical definition and the exact interface. [pause short] The interface I Queryable of T inherits from I Enumerable of T, non-generic I Queryable, and non-generic I Enumerable. [pause short] It brings three key members beyond what I Enumerable of T provides. [pause short]
+
+First, Element Type, [pause short] which gives the runtime element type, such as type of T. [pause short] It's rarely used directly, mostly in reflection-heavy generic scenarios. [pause short]
+
+Second, Expression, [pause short] which holds the expression tree built so far, [pause short] representing everything chained all the way back to the original source. [pause short]
+
+Third, Provider, [pause short] which references an I Query Provider, the piece that turns that tree into an actual result. [pause short]
+
+The I Query Provider interface has four methods. [pause short] Two versions of Create Query, one non-generic and one generic, [pause short] which build a new I Queryable from an expression tree without running anything. [pause short] This is what every Queryable operator calls internally. [pause short] And two versions of Execute, one returning an object and one generic returning T Result, [pause short] which actually run a tree and hand back a real value or sequence. [pause short] This is what enumeration, or a scalar call like Count, ultimately triggers. [pause short]
+
+Here's the key fact this lesson is built on. [pause short] A concrete I Queryable of T implementation, like E F Core's D B Set of T, is really just a small wrapper carrying two things. [pause short] An Expression tree that describes everything asked for so far, [pause short] and a Provider reference back to whatever knows how to turn that tree into sequel or any other target. [pause short] Every operator you chain builds a bigger tree and a new wrapper around it. [pause short] Nothing runs until Provider dot Execute is called, [pause short] and that's the entire mechanism this lesson makes concrete. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Here's the problem that led to I Queryable of T. [pause short] By the time I Queryable of T was designed, [pause short] System dot Linq dot Enumerable already owned Where, Select, OrderBy, and dozens of other extension methods on I Enumerable of T. [pause short] Every one of those methods took a plain delegate and ran it immediately, item by item, in memory. [pause short] That's the entire mechanism we explored in the lesson on I Enumerable. [pause short] But a translatable, provider-driven query needs the exact same vocabulary, [pause short] the same familiar Where, Select, and OrderBy names. [pause short] Yet it categorically can't use Enumerable's implementations, [pause short] because those invoke a compiled delegate directly. [pause short] And a compiled delegate's logic can't be inspected or turned into sequel after the fact. [pause short]
+
+The solution was to create a second, parallel set of methods, resolved by compile-time type. [pause short] Dot net's answer is System dot Linq dot Queryable, [pause short] a second static class with extension methods bearing the exact same names. [pause short] But these extend I Queryable of T instead of I Enumerable of T, [pause short] and accept Expression of Func of T comma bool instead of Func of T comma bool. [pause short] Because C sharp's overload resolution is driven entirely by the compile-time type of the expression you're calling the method on, [pause short] the exact same-looking line of code, like source dot Where with a lambda p arrow p dot Price is greater than one hundred, [pause short] silently resolves to a completely different method depending on whether source is typed as I Enumerable of T or I Queryable of T. [pause short] There's no runtime check, no branching, and no reflection. [pause short] It's decided once, at compile time, and baked permanently into the emitted I L. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let me show you two static classes with the same method names but completely different bodies. [pause short]
+
+System dot Linq dot Enumerable extends I Enumerable of T. [pause short] Its parameter type is Func of T comma bool. [pause short] Its body is a yield return loop that runs your delegate item by item in memory. [pause short]
+
+System dot Linq dot Queryable extends I Queryable of T. [pause short] Its parameter type is Expression of Func of T comma bool. [pause short] Its body wraps the tree onto source dot Expression and calls Provider dot Create Query, running nothing at all. [pause short]
+
+Same call site. [pause short] Same method name. [pause short] The compile-time type of the receiver decides which class answers. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let me show you what Queryable dot Where actually looks like under the hood. [pause short] Queryable dot Where takes source as an I Queryable of T and predicate as an Expression of Func of T comma bool. [pause short] Inside, it calls source dot Provider dot Create Query of T. [pause short] It passes an Expression dot Call node representing a call to Where, [pause short] using Get Method Info via reflection, [pause short] passing source dot Expression for the tree built so far, [pause short] and wrapping your predicate with Expression dot Quote. [pause short]
+
+Notice what's missing. [pause short] There's no loop. [pause short] There's no call to predicate anywhere. [pause short] Queryable dot Where never touches a single element of T. [pause short] It builds one new Method Call Expression node representing a call to Where with these arguments, [pause short] attaches your predicate tree as a child node, [pause short] appends the whole thing onto source dot Expression, [pause short] and asks the provider to wrap the result in a new I Queryable of T. [pause short] That's the entire method. [pause short]
+
+Now let's trace a chained query, step by step. [pause short]
+
+Step one. d b set dot Where. [pause short] d b set dot Expression starts as a simple node representing the whole Products table. [pause short] Queryable dot Where wraps it in a new Method Call Expression for Where with this predicate, [pause short] and calls Provider dot Create Query. [pause short] It returns a new I Queryable of Product whose Expression is that bigger tree. [pause short]
+
+Step two. dot OrderBy, chained onto the result of step one. [pause short] Queryable dot OrderBy does the exact same thing. [pause short] It wraps the previous I Queryable's Expression, which already contains the Where call, in yet another Method Call Expression, this time for OrderBy. [pause short] One tree, growing by one more layer. [pause short]
+
+Step three. dot Select, chained again. [pause short] The same pattern adds one more layer. [pause short] After three chained calls, Expression is a single tree with three nested Method Call Expression nodes: [pause short] Select wrapping OrderBy wrapping Where wrapping the original table reference. [pause short] Not one line of your predicate, key selector, or projection has executed. [pause short]
+
+Step four. Only now does enumeration, such as a foreach loop, To List, or await To List Async, trigger Provider dot Execute. [pause short] The provider receives the entire three-layer tree in one shot. [pause short] It walks it top to bottom, recognizes each Method Call Expression node by name, [pause short] and translates the whole thing into a single sequel statement with a WHERE clause, an ORDER BY clause, and a column list. [pause short] It sends that to the database in one single round trip, not three. [pause short]
+
+[pause long] A simple example. [pause short]
+
+You can watch the tree grow, one call at a time, just by printing dot Expression. [pause short]
+
+First, step zero is context dot Products, an I Queryable of Product backed by E F Core. [pause short] Printing step zero dot Expression prints D B Set of Product. [pause short]
+
+Next, step one is step zero dot Where with p arrow p dot Price is greater than one hundred. [pause short] Printing step one dot Expression shows Where wrapping D B Set of Product with the condition p dot Price is greater than one hundred. [pause short] That's step zero's entire tree, now wrapped in a new Where call node. [pause short]
+
+Then step two is step one dot OrderBy with p arrow p dot Name. [pause short] Printing step two dot Expression shows OrderBy wrapping Where wrapping D B Set of Product. [pause short] That's step one's tree, wrapped again into one single, ever-growing tree. [pause short]
+
+Nothing above touched the database. [pause short] The line calling step two dot To List finally does. [pause short] Only now does step two dot Provider dot Execute run, translating the whole tree into one sequel statement and materializing the results. [pause short]
+
+Here's what code means in results. [pause short] Each variable, step zero, step one, step two, is a fully independent, immutable I Queryable of T. [pause short] Each wraps its own progressively larger expression tree. [pause short] None of them share mutable state, and building three of them costs nothing but three small allocations. [pause short] No query, no connection, and no sequel happens until To List is finally called on the last one. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Recall this exact query from an earlier lesson on E F Core. [pause short] A variable called products gets the result of awaiting context dot Products dot Where p arrow p dot Price is greater than twenty dot OrderBy p arrow p dot Name dot To List Async. [pause short] Now you have the complete, mechanical story behind it. [pause short]
+
+Let me trace it fully, one call at a time. [pause short]
+
+First, context dot Products is a D B Set of Product, which implements I Queryable of Product. [pause short] Its Expression is a simple root node, and its Provider is E F Core's own I Query Provider implementation. [pause short]
+
+Second, dot Where with p arrow p dot Price is greater than twenty resolves to Queryable dot Where, not Enumerable dot Where, [pause short] because D B Set's compile-time type is I Queryable of Product. [pause short] The lambda becomes an Expression tree, and a new I Queryable of Product is returned wrapping a bigger tree. [pause short]
+
+Third, dot OrderBy with p arrow p dot Name does the same thing again on top of the previous result. [pause short]
+
+Fourth, dot To List Async is E F Core's own materializing method. [pause short] Internally, it calls Provider dot Execute in its asynchronous form with the fully-built tree. [pause short] That's the exact moment E F Core's real query provider walks it, generates S E L E C T p star FROM Products AS p WHERE p dot Price is greater than twenty ORDER BY p dot Name, [pause short] sends it to the database in one round trip, and materializes the rows into Product objects. [pause short]
+
+Every part of this was already familiar as a black box where translation happens. [pause short] Now you can point at the exact three interface members: Expression, Provider, and the Create Query and Execute pair, [pause short] as well as the static Queryable class whose method bodies make it happen. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of amending a legal document versus actually doing the thing inside it. [pause short]
+
+Imagine a legal contract being amended clause by clause: add a clause requiring X, then add a clause requiring Y. [pause short] Each amendment produces a new, complete version of the document. [pause short] Nobody has actually gone out and done X or Y yet. [pause short] The document describes a larger set of obligations than before. [pause short]
+
+Queryable dot Where, dot OrderBy, and dot Select are exactly like this. [pause short] Each one hands back a new, complete document, which is the expression tree, [pause short] describing a slightly bigger set of instructions than the one before it. [pause short] Only when someone finally takes the finished document to the courthouse to be executed, which is Provider dot Execute triggered by enumeration, does anything in the real world actually happen. [pause short] And it happens all at once, based on the document's final, complete form. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how overload resolution silently picks the right class. [pause short]
+
+Step one. It's ordinary C sharp extension method resolution, nothing special to link. [pause short] Both Enumerable dot Where and Queryable dot Where are visible extension methods once LINQ namespaces are included. [pause short] The compiler picks the most specific applicable one for the receiver's compile-time type. [pause short] Since I Queryable of T extends I Enumerable of T, both are technically applicable whenever the receiver is an I Queryable of T. [pause short] But the compiler always prefers the more specific, derived-type overload, which is Queryable dot Where. [pause short]
+
+Step two. The lambda's compilation follows the parameter type, not the other way around. [pause short] Once Queryable dot Where is selected as the target method, its parameter type is Expression of Func of T comma bool. [pause short] So the exact same lambda syntax, p arrow p dot Price is greater than twenty, is compiled into a tree, not a delegate. [pause short] Nothing about the lambda's own source text changed, only which method parameter it's being handed to did. [pause short]
+
+Step three. The receiver type is the compile-time type, not the runtime type. [pause short] This decision is made once by the compiler and baked permanently into the I L. [pause short] It has nothing to do with what the object actually is at runtime. [pause short] A variable declared as I Enumerable of Product that happens to hold a D B Set of Product at runtime will still resolve dot Where to Enumerable dot Where at compile time. [pause short] And since D B Set of Product is a real I Enumerable of Product, that code compiles and even runs. [pause short] But it silently loses the ability to translate to sequel, [pause short] because Enumerable dot Where's implementation expects a plain Func of T comma bool and loops in memory. [pause short] That's a very common, subtle real-world bug. [pause short]
+
+Step four. Expression dot Quote explains why your lambda appears wrapped inside the outer tree. [pause short] In Queryable dot Where's real body, your predicate, which is already an Expression of Func of T comma bool, gets wrapped one more time using Expression dot Quote before being attached as an argument to the outer Method Call Expression. [pause short] This lets an expression tree contain an entire other expression tree as one of its data arguments. [pause short] That's exactly what a call to Where needs: [pause short] the tree for calling Where carries the tree for the predicate as a piece of data, without running it. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, the idea that there's one Where method that behaves differently for different sources. [pause short] That isn't true. [pause short] Enumerable dot Where and Queryable dot Where are two entirely distinct methods, in two distinct static classes, with two distinct bodies compiled from two distinct source files inside the library. [pause short] They happen to share a name and a broadly similar signature shape, creating an illusion. [pause short] Underneath, one loops and invokes a delegate in memory, while the other builds expression tree nodes and calls a provider. [pause short]
+
+Second, the belief that chaining Where, OrderBy, and Select runs three separate round trips or translation steps. [pause short] Each call produces a new I Queryable of T with a progressively bigger single tree. [pause short] But the provider doesn't translate Where, then translate OrderBy, then translate Select, stitching results together. [pause short] It receives the entire final tree in one call to Execute and analyzes the whole thing holistically. [pause short] That's how it produces one clean sequel statement with a WHERE clause, an ORDER BY clause, and a column list, rather than three separate queries chained together. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let's look at two common mistakes developers make. [pause short]
+
+Mistake one. Declaring a parameter as I Enumerable of T when the real source is an E F Core I Queryable of T. [pause short] Consider a method called Get Expensive that accepts source as an I Enumerable of Product and a minimum price, returning source dot Where p arrow p dot Price is greater than min dot To List. [pause short] If a caller passes an E F Core D B Set of Product, inside Get Expensive the compile-time type of source is I Enumerable of Product. [pause short] Dot Where resolves to Enumerable dot Where. [pause short] That means E F Core must first materialize the entire table into memory to satisfy I Enumerable's contract, before filtering every row in C sharp code. [pause short] The fix is to accept I Queryable of Product as the parameter type. [pause short] Then dot Where resolves to Queryable dot Where, staying translatable all the way to the database. [pause short]
+
+Mistake two. Assuming Provider dot Execute runs once per chained operator. [pause short] Some developers believe that chaining Where, OrderBy, and Select triggers the provider three separate times, once per call, leading to worries about three queries that don't actually happen. [pause short] Remember that each intermediate call only builds a bigger Expression and returns a new I Queryable wrapper. [pause short] Provider dot Execute is called only when something finally enumerates the result. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+When should you reason about the exact I Queryable of T mechanism? [pause short]
+
+First, when deciding how to type a method parameter that might receive an E F Core D B Set or query result. [pause short] The choice between I Queryable of T and I Enumerable of T is a real, consequential choice. [pause short]
+
+Second, when debugging an unexpectedly slow E F Core query. [pause short] Knowing the tree is built once and translated once helps you reason about where a translation gap or an accidental early materialization might be hiding. [pause short]
+
+Third, when explaining precisely why identical link syntax behaves so differently over a List of T versus a D B Set of T. [pause short] You can now point at two entirely separate static classes. [pause short]
+
+Now, what about writing your own query provider? [pause short] You still don't implement I Queryable of T or I Query Provider yourself. [pause short] Building a real, general-purpose query provider that walks arbitrary trees and generates correct sequel is a serious undertaking. [pause short] E F Core's own provider is a large, mature subsystem. [pause short] Consuming I Queryable correctly is the everyday skill, writing a provider from scratch almost never is. [pause short]
+
+Here's the rule of thumb to keep in mind. [pause short] When a method parameter's only job is to be enumerated once in memory, I Enumerable of T is simplest. [pause short] When that parameter might come from E F Core or any translatable source and you want filtering, sorting, or paging to stay translatable all the way to the query, type it as I Queryable of T instead. [pause short] The difference determines which static class answers your link calls. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Here's a simple mental model to hold on to. [pause short]
+
+I Queryable of T is an ever-growing expression tree, plus a reference to whoever can run it. [pause short]
+
+Every Queryable operator call wraps the tree a little bigger, and hands back a new immutable wrapper, running nothing. [pause short]
+
+Enumeration, whether through foreach, To List, or Count, is the one moment Provider dot Execute is finally called on the whole tree at once. [pause short]
+
+Remember these four points. [pause short] First, Enumerable dot Where and Queryable dot Where are two different methods, chosen by the compile-time type of your sequence, never a runtime check. [pause short] Second, dot Expression is one single, cumulative tree, chaining doesn't create separate trees per call. [pause short] Third, dot Provider is the object that actually knows how to run the tree, link's own operators never do that work themselves. [pause short] And fourth, typing a parameter as I Enumerable of T instead of I Queryable of T silently forces the wrong Where method, creating a real, easy-to-miss bug. [pause short]
+
+[pause long] Key takeaway. [pause short]
+
+Here are the key takeaways from this lesson. [pause short]
+
+I Queryable of T extends I Enumerable of T and adds exactly three members: Expression, Element Type, and Provider, which is an I Query Provider. [pause short]
+
+System dot Linq dot Queryable's operators share names with System dot Linq dot Enumerable's, but have completely different bodies. [pause short] They build or extend an expression tree via Provider dot Create Query, never running a delegate. [pause short]
+
+The compiler chooses between the two static classes based purely on the compile-time type of the sequence, never a runtime check, and never mixed at the call site. [pause short]
+
+A chain like Where, OrderBy, and Select builds one single, cumulative expression tree, wrapped a little bigger with each call. [pause short] Nothing runs until the tree is handed to Provider dot Execute, triggered by enumeration. [pause short]
+
+This exact mechanism is what powers every E F Core query you've written. [pause short] You now know precisely what happens between your link code and the generated sequel. [pause short]
+
+That's the end of this lesson on I Queryable of T. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

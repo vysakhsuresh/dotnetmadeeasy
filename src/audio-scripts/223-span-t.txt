@@ -1,0 +1,113 @@
+Span of T. [pause short] In this lesson, you'll learn how to look at a piece of memory you already own without having to make a new copy of it. [pause short]
+
+Imagine you've got a big array of ten thousand bytes holding a file you just read from a disk. [pause short] Now, let's say you only need to process bytes two hundred through four hundred, maybe to read a header. [pause short] A common move would be to use a method like Skip and Take, then turn that into a new array. [pause short] Or you might write a loop that copies those two hundred bytes into a brand new array. [pause short] Either way, you've just created a second array, copied data into it, and left the garbage collector to clean up that copy later. [pause short] All of this just to look at data that was already sitting in memory and perfectly accessible the whole time. [pause short]
+
+Now, imagine doing that inside a loop that processes thousands of chunks every second, like in a network parser or a high speed A P I. [pause short] Suddenly, making a copy isn't a small deal. [pause short] It becomes the reason your garbage collector is working overtime. [pause short]
+
+That's where span of T comes in. [pause short] It's a type that lets you work with a slice of existing memory directly. [pause short] There's zero copying, but you still get the type safety and bounds checking that C sharp always provides. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the easy explanation. [pause short] A span of T is a view, or a window, onto a stretch of memory that already exists somewhere. [pause short] It doesn't own that memory and it doesn't copy it. [pause short] It just gives you a safe, array like way to read and write a specific range of it. [pause short] Think of it like a bookmark and a ruler laid across a shelf of books. [pause short] It tells you where to start and how many books to look at, without moving a single book off the shelf. [pause short]
+
+For a more technical definition, a span of T is a type safe and memory safe representation of a contiguous region of memory. [pause short] That memory can come from a few different places. [pause short] It could be an entire managed array, or just a slice of one. [pause short] It could be memory allocated on the stack using stack alloc. [pause short] Or it could be unmanaged memory from another system. [pause short]
+
+Under the hood, a span of T is incredibly small. [pause short] It's basically just a pointer to the start of the memory and a length. [pause short] When you access an item using an index, it calculates the address from that pointer and checks that you're not going out of bounds. [pause short] You get the safety of an array without the array's ownership. [pause short]
+
+One important thing to know is that a span of T is a ref struct. [pause short] This is a special kind of struct with strict rules enforced by the compiler about where it can live and how long it can stay around. [pause short] We'll have a full lesson on that later. [pause short] For now, the main takeaway is that a span of T is a short lived, local tool. [pause short] You use it and discard it within the same method. [pause short] You can't store it in a field or pass it across an await. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Before span of T, every way of working with a piece of a larger collection required an allocation. [pause short] For example, using Substring on a string creates a brand new string and copies the characters into it, even if you only need a few letters. [pause short] Using Skip and Take on an array creates a new array and several other objects along the way. [pause short]
+
+Also, if an A P I wanted to accept an array, or part of an array, or a string, or unmanaged memory, the author had to write separate versions of the method for every single source. [pause short] There wasn't one single way to describe a contiguous run of data that worked for all of them. [pause short]
+
+Span of T solves both problems. [pause short] It represents a run of data starting here and lasting this long as one tiny, uniform value. [pause short] It doesn't matter if the memory is an array, a slice, or on the stack. [pause short] Slicing a span doesn't copy anything. [pause short] It just creates a new, smaller span that points to a narrower window of the same memory. [pause short] Because it's one unified type, a developer can write one method that accepts a span of T, and it'll work regardless of what the caller passed in. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's compare doing this without a span versus with one. [pause short]
+
+Without a span, if you want bytes two hundred through four hundred, you'd allocate a new two hundred byte array. [pause short] You'd copy the bytes from the source into it, work with that copy, and then the copy becomes garbage the moment you're done. [pause short] That's unnecessary pressure on the garbage collector. [pause short]
+
+With a span of T, you just create a window onto those bytes. [pause short] The system computes a pointer two hundred bytes into the existing array with a length of two hundred. [pause short] There's zero copying and zero allocation. [pause short] You read or write directly through that window, and any changes you make are visible in the original array. [pause short] The span itself vanishes when the method finishes, so there's nothing for the garbage collector to clean up. [pause short]
+
+A good way to think about it is that an array is the memory itself, while a span of T only points at memory that something else owns. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace the flow from an array to a span to a slice. [pause short]
+
+First, you start with an array. [pause short] In our example, we have an array of ints called numbers with values ten, twenty, thirty, forty, and fifty. [pause short]
+
+Second, you create a span over it using the As Span method. [pause short] Now we have a span of int called span. [pause short] There's no copy here. [pause short] The span points at the same five integers as the original array. [pause short]
+
+Third, you slice it. [pause short] You can use the Slice method or range syntax. [pause short] For example, we create a span called middle by taking three elements starting at index one. [pause short] This gives us twenty, thirty, and forty. [pause short] Again, there's no copy. [pause short] The middle span just points to a narrower part of the original array. [pause short]
+
+Fourth, you read and write through it. [pause short] Because it's a view and not a copy, if you change the first element of the middle span to nine hundred ninety nine, the original numbers array changes too. [pause short] If you print the second element of the numbers array, you'll see nine hundred ninety nine. [pause short] This is the most important thing to remember. [pause short] A span is a live window, not a snapshot. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Let's look at a practical example. [pause short] We have an array of scores. [pause short] We create a view over the whole array called all Scores using As Span. [pause short] Then we create another view called recent Scores that only looks at the last three elements. [pause short]
+
+We can then loop through recent Scores to calculate a sum and find the average. [pause short] This reads directly from the original array's storage. [pause short] If we change the first element of recent Scores to one hundred, the original scores array is updated at that position. [pause short] It's all the same memory. [pause short]
+
+[pause long] Real world example. [pause short]
+
+A very common pattern is reading a big chunk of bytes from a network socket or a file and processing it in fixed size records. [pause short]
+
+Imagine we have a big buffer of bytes. [pause short] We know each record is thirty bytes long. [pause short] We can loop through the buffer and, for each record, create a span of byte using As Span. [pause short] We pass this span to a method called Process Record. [pause short]
+
+Inside Process Record, we can read the ID and status directly out of that slice of the shared buffer. [pause short] Without a span, we'd have to allocate a new thirty byte array for every single record. [pause short] If you're processing thousands of buffers a second, that's thousands of unnecessary allocations. [pause short] Span of T gives you that slice for free. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a window frame versus a photograph. [pause short] Imagine a long mural painted on a wall. [pause short] If you want to show someone just one section, you have two choices. [pause short] You could take a photograph of that section. [pause short] That's a copy. [pause short] You own a separate picture, and if the mural changes, your photo doesn't. [pause short]
+
+Or, you could hold up an empty window frame in front of that section. [pause short] That's a view. [pause short] You're still looking at the actual wall. [pause short] If someone repaints part of the mural inside your frame, you see the change instantly. [pause short]
+
+Span of T is the window frame. [pause short] It never copies the mural. [pause short] It just tells you where to look and how wide to look. [pause short] If you move the frame, you're just looking at a different part of the same wall. [pause short] If you paint through the frame, you've painted the actual wall. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what a span of T actually is physically. [pause short]
+
+First, it consists of two fields. [pause short] A reference to the first element and a length. [pause short] That's it. [pause short] Because that reference can point to the stack or unmanaged memory, it's a more general kind of pointer than a normal object reference. [pause short] Indexing just adds the index to that starting reference and checks the length. [pause short]
+
+Second, let's talk about why it must be a ref struct. [pause short] Because a span can point to the stack, the runtime needs to be absolutely sure the span doesn't outlive the memory it's pointing at. [pause short] By making it a ref struct, the compiler ensures it only lives on the stack. [pause short] This means its lifetime is tied to the method that created it. [pause short] It can't be accidentally moved to the heap where it might stay around after the memory it's viewing has vanished. [pause short] The compiler enforces this safety so you don't have to. [pause short]
+
+Third, there's a read only version. [pause short] Span of T allows reading and writing. [pause short] But sometimes you only want to read. [pause short] This is essential for strings, because strings are immutable and can't be changed. [pause short] That's where read only span of T comes in, which we'll cover in the next lesson. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think a span of T is basically an array. [pause short] They behave similarly, but ownership is the key. [pause short] An array is the storage. [pause short] A span is just a view of storage owned by something else. [pause short] That's why slicing a span is free, but slicing an array with To Array is not. [pause short]
+
+Second, some think slicing a span copies the data, like Substring does. [pause short] That's not true. [pause short] Slicing a span just computes a new start point and length. [pause short] Substring copies because strings are immutable and don't have a span view by default. [pause short]
+
+Third, you might think you can store a span in a field to reuse it. [pause short] You can't. [pause short] Because it's a ref struct, the compiler won't let it be a field in a class or cross an await. [pause short] If you need span like data to survive longer, you should use memory of T instead. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forgetting that writing through a span changes the source. [pause short] If you slice a span from an array and change a value in the span, the original array changes too. [pause short] If you need a separate copy, you must explicitly call To Array. [pause short]
+
+The second mistake is using spans everywhere, even in simple code. [pause short] Don't rewrite ordinary code just for performance if it's not called often. [pause short] Spans add a bit of friction to the code, so only use them in hot paths like parsers or buffer processing where avoiding allocations actually matters. [pause short]
+
+The third mistake is trying to store a span as a class field. [pause short] If you try to declare a private span of byte as a field, you'll get a compile error. [pause short] This isn't a limitation to hack around. [pause short] It's a safety feature. [pause short] Use memory of byte if you need to store that capability in a field. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Reach for span of T when you need to work with a slice of an array, string, or buffer without making a copy. [pause short] Use it in hot path code, like protocol handlers, where the rate of allocation matters. [pause short] It's also great when you want one method to handle data from arrays, slices, or stack memory uniformly. [pause short] Just make sure all the work happens synchronously within one method. [pause short]
+
+Skip it if the data needs to be stored in a field, captured by a lambda, or survive across an await. [pause short] In those cases, use memory of T. [pause short] Also skip it if the code isn't on a hot path, as a simple array or list is easier to read. [pause short] And of course, skip it if you genuinely need an independent copy of the data. [pause short]
+
+A good rule of thumb is this. [pause short] Use span of T when you catch yourself about to allocate a new array just to look at part of one you already have. [pause short] If the code is rarely executed, clarity is more important than avoiding allocations. [pause short]
+
+[pause long] Mental model. [pause short]
+
+A span of T is a pointer and a length aimed at memory someone else owns. [pause short] Slicing a span is just moving the window, never copying the wall. [pause short] Writing through a span is always writing to the original memory. [pause short] If you're wondering if slicing or indexing allocates a copy, the answer with spans is always no. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Span of T is a type safe view over a contiguous region of memory, like an array or stack memory. [pause short] It is not a copy. [pause short] Creating and slicing a span never allocates memory. [pause short] Because it's a view, writing through it changes the original data. [pause short] It's a ref struct, meaning it's for short lived, synchronous use. [pause short] And finally, its read only counterpart, read only span of T, is what we'll use for immutable data like strings. [pause short]
+
+That's the end of this lesson on span of T. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

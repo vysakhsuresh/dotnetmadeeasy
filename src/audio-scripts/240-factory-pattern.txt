@@ -1,0 +1,141 @@
+The Factory pattern. [pause short] In this lesson, you'll learn how factories decide which concrete class to create, [pause short] and how the three kinds of Factory pattern work in C sharp. [pause short]
+
+Imagine a checkout flow that needs to charge a customer. [pause short] Somewhere in your program, code has to create a new Stripe Gateway, or a new PayPal Gateway, or a new Wire Transfer Gateway. [pause short] The big question is, where does that code live? [pause short] If the answer is scattered across every controller, every service, and every place a payment happens, you've got a problem. [pause short] The moment you add a fourth payment provider, or the business rule for picking one changes, you're hunting through the entire codebase for every place you created a gateway. [pause short]
+
+The Factory pattern family exists to answer one deceptively simple question: [pause short] who decides which concrete class gets built, and where does that decision live? [pause short] Creational patterns answer who makes that choice, and Factory says, not the caller. [pause short] Instead of every caller making that choice on its own, one place makes it, called a factory, [pause short] and everyone else just asks for the right thing without knowing or caring how it's built. [pause short]
+
+By the end of this lesson, you'll know the three recognized flavors of the Factory pattern: [pause short] Simple Factory, Factory Method, and Abstract Factory. [pause short] You'll see how they differ, [pause short] when each one is worth the extra structure, [pause short] and how they relate to something you already use every day, the D I, or dependency injection, container. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the plain explanation. [pause short] A factory is code whose entire job is deciding which concrete class to create and handing back the result. [pause short] It usually hands it back through a shared interface or base type. [pause short] That way, the calling code never has to write new followed by a concrete class name, [pause short] and doesn't even need to know that class name exists. [pause short]
+
+Factory is a Creational pattern, one of the three classic Gang of Four categories you met earlier in the course. [pause short] Creational patterns are all about controlling and centralizing how objects get created. [pause short] That sets them apart from Structural patterns, which focus on how objects are put together, [pause short] and Behavioral patterns, which focus on how objects talk to each other. [pause short]
+
+Now let's look at the technical definition, because Factory isn't just one single pattern. [pause short] It's a family of three related, distinct patterns, each solving a slightly different shaped problem. [pause short] Getting them straight really matters, because mixing up their names is one of the most common mistakes developers make when talking about design patterns. [pause short]
+
+First is Simple Factory. [pause short] Technically, it isn't one of the twenty-three original Gang of Four patterns, [pause short] yet it's the one everyone reaches for first. [pause short] It's one method, often marked static, that takes an input and decides which concrete type to return. [pause short] There's no inheritance or virtual method calls involved. [pause short] It's just a decision moved into one central spot. [pause short]
+
+Second is Factory Method. [pause short] This is an official Gang of Four pattern, where creation is handed off to a virtual or abstract method. [pause short] A base class defines a fixed algorithm, and subclasses override that method to change what gets created. [pause short] So instead of a conditional check, it uses inheritance and polymorphism, meaning different subclasses provide different behaviors behind the same method name. [pause short]
+
+Third is Abstract Factory. [pause short] This is a factory that creates a whole family of related objects together, [pause short] guaranteeing they all work nicely with each other. [pause short] Where Simple Factory and Factory Method each produce one kind of thing, Abstract Factory produces a matched set. [pause short] For example, a U I theme factory might hand back a Button, a Checkbox, and a Scroll Bar that are all guaranteed to be Dark theme versions, [pause short] so you never accidentally mix Dark and Light controls together. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Without a factory, the logic for creating objects, which is often full of conditionals, leaks into every place that needs an object. [pause short]
+
+On the page, you'll see an example of a method called Checkout Async that doesn't use a factory. [pause short] It takes an order and a payment method string. [pause short] Inside, it uses a switch to check that string. [pause short] If it's stripe, it creates a new Stripe Gateway using a Stripe A P I key. [pause short] If it's paypal, it creates a new PayPal Gateway using a client I D and secret. [pause short] If it's wire, it creates a new Wire Transfer Gateway using bank routing details. [pause short] Anything else throws a Not Supported Exception saying the payment method is unknown. [pause short] After that switch, it calls Charge Async on the chosen gateway with the order's total. [pause short]
+
+Think about the cost of doing it that way. [pause short] First, that construction logic gets copy-pasted everywhere a gateway is needed, across every controller and background job. [pause short] Second, every caller becomes tied to every concrete gateway class and the exact inputs its constructor needs, [pause short] even callers that only ever use one of them. [pause short] Third, adding a new payment method means hunting down and editing every copy of that switch statement across your whole project. [pause short]
+
+So the chain from problem to solution looks like this. [pause short] The problem is that object creation logic is complex, conditional, or scattered, [pause short] so callers know far too much about concrete classes they only want to use. [pause short] The need is one central place that owns the decision of which concrete type to build, [pause short] so callers can just ask for a capability and receive something that provides it. [pause short] And the solution is a factory, whether that's a method, a class, or a virtual method, [pause short] which takes over deciding and building, and returns the result through a shared abstraction. [pause short]
+
+[pause long] The big picture. [pause short]
+
+All three flavors of Factory share the same basic shape. [pause short] The caller depends on an abstraction and asks a factory for an instance of it. [pause short] The caller never writes the concrete class name. [pause short]
+
+Compare the two setups side by side. [pause short] Without a factory, the Checkout Controller creates a new Stripe Gateway, PayPal Gateway, or Wire Transfer Gateway directly, [pause short] so the decision and construction logic are baked straight into the caller. [pause short] With a factory, the Checkout Controller calls Payment Gateway Factory dot Create, passing in the payment method, [pause short] and gets back an I Payment Gateway. [pause short] Only the factory knows about the Stripe, PayPal, and Wire Transfer classes. [pause short]
+
+Here's a quick comparison of the three flavors. [pause short] For Simple Factory, it produces one object, using a method with a conditional. [pause short] For Factory Method, it produces one object, using a virtual method overridden by subclasses. [pause short] And for Abstract Factory, it produces a family of related objects, using an interface with multiple create methods and multiple implementations. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through Simple Factory step by step, since it's the one we'll build in depth first. [pause short]
+
+Step one is to define the abstraction that callers will depend on. [pause short] Here, that's I Payment Gateway, the only type the rest of the application needs to know about. [pause short]
+
+Step two is to write the concrete implementations. [pause short] You create Stripe Gateway, PayPal Gateway, and Wire Transfer Gateway, and each one implements I Payment Gateway. [pause short]
+
+Step three is to write one factory that owns the decision of which one to build. [pause short] Payment Gateway Factory dot Create takes the payment method, and it's the only place in the codebase that mentions all three concrete class names. [pause short]
+
+Step four is that callers ask the factory, and never create a concrete class themselves. [pause short] A caller asks the factory to create a gateway for the order's payment method, and stores the result as an I Payment Gateway. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at that payment example in code on the page. [pause short] At the top, we define the I Payment Gateway interface with a single method, Charge Async, which takes a decimal amount and returns a Task of Payment Result. [pause short]
+
+Next come two concrete classes. [pause short] Stripe Gateway is a sealed class that takes an A P I key, implements I Payment Gateway, and returns a successful payment result for Stripe. [pause short] PayPal Gateway is a sealed class that takes a client I D and a secret, implements I Payment Gateway, and returns a successful result for PayPal. [pause short]
+
+Then comes the Simple Factory itself, a static class called Payment Gateway Factory with one static Create method. [pause short] It takes the payment method string and runs a switch on it. [pause short] For stripe, it builds a new Stripe Gateway with the key from configuration. [pause short] For paypal, it builds a new PayPal Gateway with the client I D and secret from configuration. [pause short] For anything else, it throws a Not Supported Exception. [pause short]
+
+Finally, the calling code asks Payment Gateway Factory dot Create for the gateway matching the order's payment method, [pause short] receives an I Payment Gateway, and calls Charge Async with the order's total. [pause short]
+
+Look at what that achieves. [pause short] Payment Gateway Factory dot Create is the single place that knows both the concrete class names and what their constructors need. [pause short] The calling code only ever mentions I Payment Gateway. [pause short] If you add a fourth payment method tomorrow, exactly one file changes, the factory, [pause short] and every caller keeps working untouched. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+You'll see the same shape all the time in notification systems, [pause short] where the right sender depends on a user's preference or channel configuration read while the app is running. [pause short]
+
+In the code on the page, there's an I Notification Sender interface with a Send Async method taking a recipient and a message. [pause short] Three sealed classes implement it: [pause short] Email Sender, which handles S M T P details, [pause short] S M S Sender, which talks to an S M S gateway, [pause short] and Push Sender, which talks to a push notification provider. [pause short]
+
+Then we have Notification Sender Factory. [pause short] Notice this factory isn't a static class. [pause short] It's a small, sealed class that takes I Options of Notification Settings in its constructor. [pause short] Its Create For method takes a Notification Channel value and switches on Email, S M S, or Push to return the matching sender, [pause short] throwing a Not Supported Exception for anything unsupported. [pause short]
+
+In the usage example, an Order Shipped Handler receives that Notification Sender Factory through its own constructor. [pause short] When an order ships, its Handle Async method calls Create For with the customer's preferred channel, [pause short] and calls Send Async to tell the customer their order has shipped. [pause short]
+
+Making the factory a small class that works with D I, rather than a bag of static methods, is a common and deliberate variation. [pause short] It lets the factory take dependencies of its own, like configuration, [pause short] and lets the factory itself be registered, injected, and unit tested just like anything else, without changing the pattern's shape. [pause short]
+
+Now let's look at Factory Method, which tackles the same idea through inheritance. [pause short] Factory Method solves a related but different problem. [pause short] Here, a base class defines the overall shape of an algorithm, [pause short] while subclasses control which concrete type one step of that algorithm creates. [pause short]
+
+In the code on the page, an abstract class called Report Generator defines a Generate method that takes Report Data. [pause short] That algorithm is fixed in the base class and never overridden. [pause short] Inside Generate, it calls a method named Create Exporter to get an exporter, [pause short] uses it to export the data into a body string, [pause short] and returns that body wrapped with a header showing today's U T C date. [pause short] Meanwhile, Create Exporter itself is marked protected and abstract, returning an I Report Exporter, [pause short] so subclasses decide what gets created. [pause short]
+
+Below that, two subclasses fill in that step. [pause short] P D F Report Generator overrides Create Exporter to return a new P D F Exporter. [pause short] C S V Report Generator overrides it to return a new C S V Exporter. [pause short] When you create a P D F Report Generator and call Generate, Report Generator dot Generate runs the exact same steps, [pause short] and only which exporter gets built changes depending on the subclass. [pause short]
+
+Notice the mechanical difference from Simple Factory. [pause short] There's no switch statement anywhere. [pause short] The decision is made by which subclass you instantiated, and enforced by the compiler through abstract and override. [pause short] It's really the Template Method pattern, where a base class fixes the outline of an algorithm with pluggable steps, applied specifically to creating an object. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of ordering at a restaurant. [pause short] You want the kitchen, not the recipe book. [pause short] When you order the pasta from the menu, you don't walk into the kitchen, gather the ingredients, and cook it yourself. [pause short] The kitchen, acting as the factory, decides how to combine flour, eggs, and sauce into a finished dish, [pause short] and hands you a plate, which is like an object matching an interface such as edible food. [pause short] You never need to know the recipe. [pause short]
+
+Abstract Factory is like ordering a themed meal. [pause short] You ask for a starter, a main, and a dessert that are all guaranteed to come from the same cuisine. [pause short] You don't accidentally get an Italian starter followed by a Japanese dessert. [pause short] The factory makes sure the whole family fits together. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see how Abstract Factory looks in C sharp, and how your D I container acts as a factory too. [pause short]
+
+In the Abstract Factory code on the page, there's an interface called I U I Theme Factory with two create methods: [pause short] Create Button, which returns an I Button, and Create Checkbox, which returns an I Checkbox. [pause short] Then there are two concrete theme factories. [pause short] Dark Theme Factory implements both methods by returning a Dark Button and a Dark Checkbox. [pause short] Light Theme Factory implements them by returning a Light Button and a Light Checkbox. [pause short] Whichever I U I Theme Factory you're handed, Create Button and Create Checkbox are guaranteed to return matching-theme controls, [pause short] with no accidental Dark button sitting next to a Light checkbox. [pause short]
+
+Now here's the bigger connection. [pause short] Your D I container is itself a generalized factory. [pause short] When A S P dot net Core's container builds an Order Service and hands it a concrete Sequel Inventory Repository for its I Inventory Repository parameter, [pause short] as you saw in earlier lessons on dependency injection, [pause short] it's doing the exact same job as Payment Gateway Factory dot Create. [pause short] It's deciding which concrete type satisfies an abstraction and constructing it, [pause short] only generalized across your entire graph of objects instead of just one interface. [pause short] Every registration you add, such as services dot Add Scoped of I Foo and Foo, [pause short] teaches the container's built-in factory logic one more decision about which concrete type to build. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two questions people often ask about the Factory family. [pause short]
+
+First, isn't a D I container just a giant Factory Method? [pause short] Close, but not quite. [pause short] A D I container is much closer to a generalized Simple Factory working across your whole application, [pause short] looking up what to build by type rather than a hand-written switch. [pause short] Factory Method specifically requires inheritance, where a base class calls an abstract or virtual creation step that a subclass overrides. [pause short] A D I container doesn't use inheritance to decide what to construct. [pause short] It uses a lookup table of registrations. [pause short] Both belong to the Factory family because object creation is centralized and hidden from the caller, [pause short] yet mechanically they're different patterns. [pause short]
+
+Second, Simple Factory isn't a real Gang of Four pattern, so does that matter? [pause short] Not in day-to-day work. [pause short] The original nineteen ninety-four Gang of Four catalog lists Factory Method and Abstract Factory, [pause short] and doesn't list Simple Factory by that exact name. [pause short] It's usually described as a common idiom, or a stepping stone toward Factory Method. [pause short] In everyday conversation and code reviews, when someone says factory, they almost always mean this simple centralized-conditional shape, and that's completely fine. [pause short] Just remember that if someone asks you to name the twenty-three official Gang of Four patterns, Simple Factory isn't one of them. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let's look at three mistakes developers often make with factories. [pause short]
+
+The first mistake is building a factory when a D I container registration already does the job. [pause short] Imagine writing a Gateway Factory dot Create method when there's only ever going to be one I Payment Gateway active in each environment, chosen once when the app starts up. [pause short] That's not a runtime decision that needs a factory. [pause short] It's just a single registration, like services dot Add Scoped of I Payment Gateway and Stripe Gateway. [pause short] Reach for a hand-written factory only when the choice genuinely happens per call, based on data available only at that moment, such as an order's payment method, [pause short] not when it's a fixed environment-wide choice the container already handles for free. [pause short]
+
+The second mistake is letting a factory's switch statement grow without limit, violating the Open Closed principle. [pause short] Every new payment method means editing the switch inside Payment Gateway Factory dot Create directly. [pause short] That's fine with three or four cases, [pause short] yet at twenty cases it turns into a maintenance hotspot that everyone has to touch. [pause short] For a large or fast-growing group of implementations, consider registering the gateways in the D I container, [pause short] then resolving an I Enumerable of I Payment Gateway and picking the right one using a matching property on each implementation. [pause short] That trades a growing hand-written switch for a container-driven lookup. [pause short]
+
+The third mistake is reaching for Abstract Factory when there's no real family of objects to keep consistent. [pause short] Building an I U I Theme Factory style interface with several create methods when you only ever need one kind of object is just Simple Factory or Factory Method dressed up in extra ceremony. [pause short] Abstract Factory earns its complexity only when multiple related objects have to be created together and must stay compatible with one another. [pause short] Without that compatibility constraint, you don't need the family concept at all. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use Simple Factory when the concrete type to build depends on data available only at the call site, such as a string, an enum, or a field on a request, [pause short] and that decision would otherwise be copied across many callers. [pause short]
+
+Use Factory Method when you have a fixed algorithm in a base class and only the creation step should vary by subclass. [pause short] It fits naturally when you're already using inheritance for the rest of the class's behavior. [pause short]
+
+Use Abstract Factory when you need to create several related objects together and guarantee they're compatible with each other. [pause short] Classic cases are cross-platform U I toolkits and multi-provider infrastructure, such as creating all Azure resources versus all A W S resources for a deployment. [pause short]
+
+And when is a factory overkill? [pause short] If there's genuinely only one implementation of an interface in a given environment, a plain D I registration already is your factory. [pause short] Adding a dedicated factory class on top just adds an extra layer with nothing left to decide. [pause short] Don't build a factory just in case a second implementation shows up someday. [pause short] Wait until that second implementation actually exists. [pause short]
+
+Here's a handy rule of thumb. [pause short] If the decision of which concrete type to use happens once at startup based on configuration, that's just a D I registration. [pause short] If it happens repeatedly at runtime based on data flowing through a call, that's when a factory earns its place. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Simple Factory is one method, one conditional, and one decision, kept in one place. [pause short] Factory Method is a fixed algorithm with an abstract step that subclasses fill in with a concrete type. [pause short] Abstract Factory is a factory that creates a matched set of related objects, guaranteed to work together. [pause short]
+
+Keep three ideas in mind. [pause short] The caller only ever sees the abstraction, never the concrete class name. [pause short] A D I container is a generalized factory for your whole object graph. [pause short] And don't build a factory for a decision that's really just a startup-time D I registration. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The Factory family exists to centralize the decision of which concrete class to build, so callers depend only on an abstraction. [pause short] Simple Factory uses one method with a conditional and returns an abstraction. [pause short] Factory Method uses a fixed base-class algorithm with a virtual or abstract creation step overridden by subclasses. [pause short] And Abstract Factory creates a whole compatible family of related objects. [pause short]
+
+Your D I container is itself a generalized factory, resolving abstractions to concrete types across your entire application's object graph. [pause short] Reach for a hand-written factory when the choice genuinely happens per call based on runtime data, [pause short] not when a single D I registration would do the job. [pause short]
+
+That's the end of this lesson on the Factory pattern. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

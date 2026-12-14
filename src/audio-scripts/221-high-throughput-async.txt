@@ -1,0 +1,95 @@
+High-throughput async in dot net. [pause short] In this closing lesson, you'll bring together everything you've learned about async and concurrency, [pause short] and see how to combine those tools on purpose in a real system. [pause short]
+
+Throughout this section of the course, you've looked closely at how each piece works on its own. [pause short] You've seen how a Task works under the hood, [pause short] how the Synchronization Context decides which thread runs your continuation, [pause short] and how the Thread Pool grows and shrinks. [pause short] You've learned when Value Task earns its keep, [pause short] how cancellation flows through a call chain, [pause short] and how Parallel dot For Each, Channels, concurrent collections, and locking primitives each solve a different problem. [pause short] And in the last three lessons, you examined the exact shape of race conditions, deadlocks, and thread-safe design. [pause short]
+
+Each of those ideas makes sense on its own. [pause short] The harder, more valuable skill is knowing how to combine them under real load. [pause short] Under heavy traffic, a single wrong choice, like one blocking call, one unbounded queue, or one unnecessary memory allocation, doesn't just cause a bug. [pause short] It quietly caps how much traffic your entire system can handle. [pause short] So here, you'll learn a short, prioritized set of practical rules for building fast, high-throughput async dot net systems, [pause short] followed by one realistic pipeline that puts them to work together. [pause short]
+
+[pause long] What this section built, and what it's for. [pause short]
+
+Before we jump into the rules, let's pull those thirteen topics together and see what each one gives a high-throughput system. [pause short]
+
+Task internals teaches you what a Task and its state machine actually cost, instead of treating them as free. [pause short] Synchronization Context helps you know when a continuation gets forced back onto one specific thread, and why that's dangerous under load. [pause short] Thread Pool internals shows you the shared, finite pool of threads that every blocking call quietly taxes. [pause short] Value Task gives you a deliberate, narrow tool for cutting allocations on the very hottest code paths. [pause short] The cancellation deep dive gives you graceful, spreading shutdowns instead of sudden kills or endless wasted work. [pause short]
+
+Parallel programming and Parallel dot For Each give you the right tool for data-parallel work that keeps the C P U busy. [pause short] Channels give you safe, efficient hand-offs between producers and consumers, and they're the backbone of the pipeline we'll build shortly. [pause short] Concurrent collections give you shared state without needing to write your own locks. [pause short] Locking and synchronization give you the building blocks for the times you really do need explicit coordination. [pause short]
+
+Race conditions show you the exact bug every synchronization choice is defending against. [pause short] Deadlocks show you the exact failure that going async all the way and keeping a consistent lock order prevent. [pause short] Thread-safe design is about building correctness in from the start, rather than patching it in after something breaks. [pause short] And revisiting async streams for concurrency lets you merge multiple live data sources at once, while staying aware of the cost per item. [pause short]
+
+Everything from here on draws on these ideas without repeating every detail, [pause short] turning them into one clear set of engineering priorities. [pause short]
+
+[pause long] Principle one, avoid thread pool starvation. [pause short]
+
+This is the number one rule. [pause short] Every other rule in this lesson matters less if you break this one. [pause short] The Thread Pool is a shared, finite resource. [pause short] Every incoming request, every background job, and every piece of concurrent work in your app draws from the exact same pool. [pause short]
+
+Now imagine you put a single blocking call on a code path that's supposed to be async. [pause short] Maybe it's calling dot Result, or dot Wait, or using a synchronous database call, or a blocking file read. [pause short] That doesn't just slow down that one operation. [pause short] It ties up a thread that could've been serving a completely different request. [pause short] Do that under enough concurrent load, and the pool runs out of threads faster than it can create new ones. [pause short] When that happens, everything in your app, not just the slow code path, starts queuing up and grinding to a halt. [pause short]
+
+So the rule is plain. [pause short] No blocking calls anywhere on an async code path. [pause short] Going async all the way, which you saw in the deadlocks lesson and the async mistakes lesson, isn't just about dodging a deadlock. [pause short] Under heavy load, it's the difference between a system that scales smoothly and one that falls over long before its C P U or memory limits are even close. [pause short]
+
+[pause long] Principle two, use bounded channels for backpressure, not unbounded queues. [pause short]
+
+An unbounded queue in memory feels safe right up until producers start arriving faster than consumers can keep up. [pause short] At that point, the queue grows without limit, [pause short] and your app eventually runs out of memory, usually at the worst possible moment, during peak load. [pause short]
+
+A bounded Channel of T, which you explored earlier, flips that failure into something you can manage. [pause short] Once the channel is full, a producer calling Write Async just awaits until a consumer catches up. [pause short] That creates natural backpressure instead of runaway growth. [pause short]
+
+Compare the two side by side. [pause short] With an unbounded queue, producers never wait, no matter how far behind consumers fall. [pause short] Memory grows without limit under sustained overload, [pause short] and the failure mode is an out-of-memory crash, usually at peak traffic. [pause short]
+
+With a bounded Channel of T, producers await once the channel is full, giving you natural backpressure. [pause short] Memory usage stays predictable and capped, [pause short] and the failure mode is that producers slow down gracefully instead of the whole process crashing. [pause short]
+
+[pause long] Principle three, choose Task versus Value Task deliberately, not everywhere. [pause short]
+
+Value Task exists to avoid a memory allocation on a very specific kind of hot path, [pause short] usually a method that finishes synchronously most of the time, like a cache hit or a buffered read. [pause short] But it comes with strict rules you have to respect, [pause short] like never awaiting it twice and never sharing it across concurrent callers, [pause short] rules that regular Task doesn't make you worry about at all. [pause short]
+
+If you reach for Value Task out of habit everywhere, you trade a tiny, usually meaningless allocation saving for code that's genuinely harder to reason about across your whole project. [pause short] So stick to Task by default. [pause short] Only reach for Value Task on paths where a profiler has actually proved the code runs so often that the allocation matters. [pause short] Most code, even in a high-throughput system, never needs it. [pause short]
+
+[pause long] Principle four, Task dot When All for I O, Parallel dot For Each for C P U. [pause short]
+
+These two tools solve completely different shapes of problems, [pause short] and picking the wrong one wastes resources without adding real throughput. [pause short]
+
+Let's compare the two workload shapes. [pause short] First, suppose you have several independent I O operations, like H T T P calls or database queries, that mostly just sit and wait. [pause short] The right tool is Task dot When All. [pause short] None of those calls need a dedicated thread while they're waiting, [pause short] so await lets many run concurrently without tying up threads at all. [pause short]
+
+Second, suppose you have a large batch of genuinely C P U-bound work, meaning heavy calculation for each item across many items. [pause short] Here, the right tool is Parallel dot For Each, or its async version that you learned earlier. [pause short] That kind of work genuinely needs multiple C P U cores running at the same time, [pause short] so spreading it across the Thread Pool's worker threads is what actually breaks the bottleneck. [pause short]
+
+Using Parallel dot For Each on I O work wastes threads by holding them busy while they sit waiting on the network or disk, [pause short] which is the exact same mistake as wrapping already-async I O in Task dot Run. [pause short] And using Task dot When All on heavy C P U work doesn't give you true parallel C P U execution the way Parallel dot For Each does. [pause short] Each one belongs to its own shape of problem. [pause short]
+
+[pause long] Principle five, minimize allocations on hot paths. [pause short]
+
+Every object you allocate on a hot path is memory the garbage collector will eventually have to clean up. [pause short] That garbage collection work causes real, measurable delays, showing up as pauses and jitter under sustained load, [pause short] connecting right back to what you learned earlier in the course about allocations and garbage collection. [pause short]
+
+In async, high-throughput code, allocations hide in easy-to-miss places. [pause short] A lambda expression that captures a local variable allocates a small closure object every time it's created, as you saw in the delegates lessons. [pause short] Link chains running over hot collections allocate iterators and helper sequences. [pause short] And boxing a value type into an object parameter allocates on the heap. [pause short]
+
+None of these things are wrong in everyday code. [pause short] They're only worth hunting down on paths that run extremely often, [pause short] where the sheer rate of allocations is what's driving garbage collector overhead. [pause short]
+
+[pause long] Putting it together, a high-throughput event-processing pipeline. [pause short]
+
+Now let's look at a realistic system that pulls these ideas together. [pause short] It takes events in from a queue, processes them concurrently with a capped number of workers, and sends the results back out. [pause short]
+
+On the page, you'll see a sealed class called Event Processing Pipeline. [pause short] Let's walk through what it does from top to bottom. [pause short]
+
+First, it sets up an inbox using Channel dot Create Bounded of Inbound Event, with a capacity of one thousand and its full mode set to Wait. [pause short] That's Principle two in action. [pause short] Producers slow down under sustained overload instead of letting memory grow without limit. [pause short] Alongside the inbox, the class holds two client dependencies, an enrichment client and a risk client, an outbound bounded channel called outbox for processed results, [pause short] and an integer field called total processed to count finished items. [pause short] It also exposes an Ingress property returning the inbox writer so outside code can feed events in. [pause short]
+
+Next comes the Run Async method, which takes a degree of parallelism and a Cancellation Token. [pause short] Instead of firing off a Task dot Run for every single event, which would flood the Thread Pool, it creates a fixed, deliberately small array of worker tasks by calling Process Loop Async once for each slot in that worker count. [pause short] Then it awaits Task dot When All on those workers, following Principle one with no blocking calls. [pause short]
+
+Inside Process Loop Async, it uses an await foreach loop over the inbox reader's Read All Async method, passing the Cancellation Token. [pause short] That threads cancellation all the way through for a graceful shutdown rather than an abrupt kill. [pause short] For each event it receives, it awaits Process One Async, keeping the whole chain async with no dot Result calls. [pause short]
+
+Inside Process One Async, the pipeline has two independent I O calls to make for each event. [pause short] It starts a fetch from the enrichment client using the customer I D, [pause short] and a scoring call to the risk client using the event, passing the Cancellation Token to both. [pause short] It awaits both together using Task dot When All. [pause short] That's Principle four, because there's no heavy C P U work to spread across cores, just two network calls waiting on I O. [pause short] Once both tasks finish, it builds a Processed Result from the event and the two results. [pause short]
+
+Next, it updates the shared counter, total processed, using Interlocked dot Increment. [pause short] Because multiple workers are updating that shared counter at the same time, this avoids the race conditions you learned about earlier, [pause short] and keeps the update safe without needing a heavy lock for a single number. [pause short] Finally, it writes the result into the outbox channel with Write Async, applying the same bounded backpressure on the way out. [pause short]
+
+Let's recap the callouts connecting each piece back to the course. [pause short] The bounded inbox and outbox channels apply Principle two and the Channels lesson, giving backpressure on both ends. [pause short] The small, fixed pool of consumer workers gives you bounded parallelism, keeping the Thread Pool safe under Principle one. [pause short] Task dot When All handles the two independent I O calls under Principle four without wasting threads. [pause short] Interlocked dot Increment protects the shared counter just as the race-conditions lesson taught. [pause short] The Cancellation Token flows through every single await across the whole multi-stage pipeline. [pause short] And there's no dot Result or dot Wait anywhere, matching Principle one and the deadlocks lesson. [pause short]
+
+Notice what's left out, too. [pause short] There's no Value Task, because Principle three says you only add it if profiling shows a hot path needs it. [pause short] There's no manual lock around the channels, because they're already thread-safe on the inside, matching the thread-safe design lesson. [pause short] And there are no unbounded collections anywhere in the flow. [pause short] Every choice matches the shape of the work, not habit. [pause short]
+
+[pause long] Mental model. [pause short]
+
+High throughput isn't one clever trick. [pause short] It's five steady habits applied consistently. [pause short] First, never block the thread pool. [pause short] Stay async all the way, everywhere, with no exceptions. [pause short] Second, bound your queues. [pause short] Backpressure always beats an out-of-memory crash under load. [pause short]
+
+Third, match the tool to the workload. [pause short] Use Task dot When All for I O waiting, Parallel dot For Each for C P U work, and Value Task only where profiling proves it's worth it. [pause short] Fourth, watch your allocations on hot paths, because every allocation there turns into garbage collection pressure later. [pause short] And fifth, design safety in from the start, using immutability and encapsulated synchronization rather than sprinkling ad hoc locks wherever a bug shows up. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Avoiding thread pool starvation by keeping blocking calls off every async path is your highest-priority rule. [pause short] Break it, and every other optimization suffers. [pause short] Bounded Channel of T pipelines give you graceful backpressure instead of runaway memory growth under load. [pause short] Choose Value Task over Task deliberately and only on measured hot paths, never as your default. [pause short]
+
+Match the tool to the work, using Task dot When All for concurrent I O and Parallel dot For Each for concurrent C P U work. [pause short] Keep allocations low on hot paths by watching out for closures, Link chains, and boxing, which add up to real garbage collection delays at scale. [pause short] And remember that a real high-throughput system comes from applying this whole toolkit together on purpose, [pause short] from Task internals, Synchronization Context, the Thread Pool, and cancellation, [pause short] all the way through parallel programming, channels, concurrent collections, locking, race conditions, deadlocks, and thread-safe design. [pause short]
+
+[pause long] Check your understanding. [pause short]
+
+You've seen the whole toolkit combined into one system, [pause short] and you now have the judgment for when each tool earns its place. [pause short] That's the end of this lesson on high-throughput async. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

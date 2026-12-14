@@ -1,0 +1,139 @@
+Reading expression trees with Expression Visitor. [pause short] By the end of this lesson, [pause short] you'll understand how to walk through an expression tree, [pause short] inspect its nodes using the built-in Expression Visitor base class, [pause short] and turn it into something else, like a sequel query or custom text. [pause short]
+
+Earlier, you learned how to build an expression tree and compile it into running code. [pause short] You also saw that libraries like E F Core walk that tree and recognize each node. [pause short] Up until now, that walking part was left as a black box, [pause short] because you first needed to see I Queryable of T to understand when and why a tree gets handed to a provider. [pause short] Now you have both pieces, [pause short] so we're ready to open that black box. [pause short]
+
+We won't try to recreate all of E F Core's massive internal engine, [pause short] because that's huge and complex. [pause short] Instead, we'll build a small, completely working visitor of our own, [pause short] one you can read from top to bottom, [pause short] that does the exact same style of work on a smaller scale. [pause short]
+
+You'll meet Expression Visitor, [pause short] the base class dot net gives you for this exact job, [pause short] along with its key methods like Visit, [pause short] Visit Binary, [pause short] Visit Constant, [pause short] and Visit Method Call. [pause short] Then we'll build two visitors together: [pause short] one that collects every hidden value in a tree, [pause short] and another that turns a tree back into readable text, [pause short] just like a mini sequel translator. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a plain explanation of what tree walking means. [pause short] Once an expression tree is built, [pause short] it's just a graph of objects sitting in memory. [pause short] You might have a Binary Expression with a Left side and a Right side. [pause short] Each of those sides might be another node with its own children, [pause short] all the way down to leaves like Constant Expression or Parameter Expression. [pause short] Walking the tree means visiting every node, [pause short] step by step, [pause short] and doing something with each node you recognize. [pause short] Expression Visitor is the part of the B C L that handles the recursive walking for free, [pause short] so you only have to write the code that reacts to specific node types. [pause short]
+
+Now for the technical definition. [pause short] Expression Visitor, inside System dot Linq dot Expressions, [pause short] is an abstract base class where all members are virtual with default implementations, [pause short] so you don't have to write code for every single node type. [pause short] It provides one general entry point called Visit, [pause short] which inspects a node's runtime type and routes it to a specific method. [pause short]
+
+Those specific methods include Visit Binary for expressions like x greater than 5 or a and and b. [pause short] Visit Constant for literal values like 5, hello, or true. [pause short] Visit Parameter for lambda parameters like x or p. [pause short] Visit Member for property accesses like p dot Price or p dot Name. [pause short] Visit Method Call for calls like Where or Contains. [pause short] Visit Lambda for complete lambda expressions like x goes to x greater than 5. [pause short] And Visit Unary for operations like negation or casting. [pause short] There are around a dozen more for other node types. [pause short]
+
+Every one of these default implementations does one thing: [pause short] it recursively calls Visit on each child node, [pause short] and rebuilds an equivalent node from whatever comes back. [pause short] If you override just one method, like Visit Constant, [pause short] the rest of the tree gets walked correctly for free by the base class. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why Expression Visitor exists, [pause short] let's look at the problem of walking a tree manually. [pause short] Without this base class, [pause short] if you wanted to inspect every constant in a tree, [pause short] you'd have to write a giant switch statement or a long chain of type checks yourself. [pause short] A Binary Expression has a Left and Right side to recurse into. [pause short] A Method Call Expression has an Object and an Arguments list. [pause short] A Unary Expression has an Operand. [pause short] There are roughly twenty different node shapes in total. [pause short] Forgetting to recurse into just one child means silently missing part of the tree, [pause short] which creates quiet, hard-to-find bugs. [pause short]
+
+The solution is a base class that already knows how to recurse correctly. [pause short] Expression Visitor has already encoded exactly which children each node shape has, [pause short] and how to recurse into every one of them. [pause short] Your job shrinks to overriding only the specific node types your visitor actually cares about. [pause short] Everything else is walked correctly by inherited default behavior, [pause short] with zero risk of accidentally skipping a branch. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Imagine taking a single expression tree: [pause short] p goes to p dot Price greater than 100 and p dot InStock. [pause short] That single shape can be walked by three very different visitors for completely different reasons. [pause short]
+
+First, our Constant Collector visitor walks it and finds the values 100 and true. [pause short]
+
+Second, our Pretty Printer visitor walks the exact same tree and produces the text: [pause short] open parenthesis p dot Price greater than 100 close parenthesis AND p dot InStock. [pause short]
+
+Third, E F Core's real LINQ provider walks that same tree and produces SQL text: [pause short] WHERE p dot Price greater than 100 AND p dot InStock equals 1. [pause short]
+
+It's the same tree, using the same recursive walking technique. [pause short] The only thing that changes is how each visitor reacts when it sees a node. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's break down how to build a custom visitor in four steps. [pause short]
+
+Step one: derive from Expression Visitor. [pause short] You create a class that inherits from Expression Visitor. [pause short] Even without any extra code, [pause short] this gives you a fully working visitor that walks any tree and rebuilds an identical copy of it without changing anything. [pause short]
+
+Step two: override only the node types you care about. [pause short] You override Visit Constant to react to literal values, [pause short] or Visit Method Call to react to calls like Where or string dot Contains. [pause short] You leave everything else untouched, [pause short] and the base class default keeps recursing into children on your behalf. [pause short]
+
+Step three: inside an override, do your work, then keep the recursion going. [pause short] Here's a critical rule that's easy to miss. [pause short] Inside an override, after doing your work, like recording a value or appending text, [pause short] you almost always still need to call base dot Visit Whatever, [pause short] or manually call Visit on child nodes. [pause short] That ensures the walk continues deeper into the tree. [pause short] Forgetting this step silently cuts off the walk at the first node you override. [pause short]
+
+Step four: call Visit once on the root node, and let recursion handle the rest. [pause short] You never call Visit Binary or Visit Constant directly from outside the visitor. [pause short] You call the general Visit method on the root node exactly once. [pause short] The internal dispatch mechanism checks runtime types and routes to the right method all the way down automatically. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the smallest genuinely useful visitor: [pause short] collecting every constant value inside a tree. [pause short]
+
+We create a class called Constant Collector that inherits from Expression Visitor. [pause short] It has a property called Constants, which is a list of objects. [pause short] We override just one method: protected override Expression Visit Constant taking a Constant Expression node. [pause short] Inside, we add node dot Value to our Constants list, [pause short] and then return base dot Visit Constant taking node, [pause short] so the base class can finish its work for that node. [pause short]
+
+To use it, we write an expression: [pause short] x goes to x greater than 5 and x less than 100. [pause short] We create an instance of Constant Collector and call collector dot Visit passing our expression. [pause short] That single call triggers the whole walk. [pause short] Afterwards, looping through collector dot Constants prints 5 and then 100. [pause short]
+
+Here's how that works behind the scenes. [pause short] Calling collector dot Visit starts at the lambda itself. [pause short] Expression Visitor's built-in Visit Lambda recurses into the body, [pause short] landing on the and-and operator, which is a Binary Expression. [pause short] The built-in Visit Binary recurses into both sides: [pause short] x greater than 5, and x less than 100. [pause short] Each of those sides is another Binary Expression with a Constant Expression child, 5 and 100. [pause short] Visit Constant is the only method our visitor overrode, [pause short] but because it gets called for every constant anywhere in that nested structure, [pause short] both values get collected automatically. [pause short] Constant Collector never had to know or care that operators like greater than or less than even existed. [pause short]
+
+Now let's look at a second example: a minimal Pretty Printer visitor that turns a tree back into readable text. [pause short]
+
+We create a class called Pretty Printer inheriting from Expression Visitor. [pause short] It holds a private String Builder and a Result property that returns the built string. [pause short]
+
+We override Visit Binary. [pause short] Inside, we append an opening parenthesis, [pause short] then manually call Visit on node dot Left. [pause short] Then we append operator text using a switch on node dot NodeType, [pause short] turning Greater Than into greater than symbols, And Also into the word AND, Equal into equals equals, and so on. [pause short] Next, we manually call Visit on node dot Right, [pause short] append a closing parenthesis, [pause short] and return the node. [pause short]
+
+We also override Visit Constant, [pause short] which appends node dot Value and returns the node. [pause short] And we override Visit Member, [pause short] which appends node dot Member dot Name, like Price, and returns the node. [pause short]
+
+When we create an expression like x goes to x greater than 5, [pause short] create a Pretty Printer, and call printer dot Visit on simple dot Body, [pause short] printer dot Result gives us open parenthesis x greater than 5 close parenthesis. [pause short]
+
+Notice a key difference between Pretty Printer and Constant Collector. [pause short] Visit Binary in Pretty Printer does not call base dot Visit Binary. [pause short] That's deliberate and correct. [pause short] Because Visit Binary manually calls Visit on Left and Right itself, [pause short] placing operator text between them, it has already handled recursion for this node. [pause short] Calling base dot Visit Binary afterward would walk those children a second time uselessly. [pause short]
+
+This brings us to a tricky rule when writing an Expression Visitor. [pause short] For each override, decide whether you're adding work around the default recursion, in which case you call base dot Visit Whatever, [pause short] or replacing recursion entirely because you need custom order or formatting, in which case you recurse manually and skip the base call. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's extend Pretty Printer by overriding Visit Method Call. [pause short] This lets us recognize the exact node shape produced by a LINQ Where call. [pause short]
+
+Inside Visit Method Call, we check if node dot Method dot Name equals Where. [pause short] If it does, we append SELECT star WHERE to our string. [pause short] The second argument in node dot Arguments is the predicate lambda passed to Where. [pause short] We unpack that predicate body by casting the argument to a Unary Expression, taking its Operand, casting to a Lambda Expression, and accessing its Body. [pause short] Then we call Visit on that predicate body, [pause short] and return node. [pause short] If it's any other method call, we return base dot Visit Method Call taking node. [pause short]
+
+If we hand this visitor a query tree like someQueryable dot Where passing p goes to p dot Price greater than 100, [pause short] calling Visit on that Method Call Expression produces: [pause short] SELECT star WHERE open parenthesis Price greater than 100 close parenthesis. [pause short]
+
+This visitor is deliberately tiny compared to what E F Core actually does. [pause short] It recognizes only one method name, [pause short] produces a fixed string format, [pause short] and doesn't handle table names, parameters, SQL dialects, or operators like Order By, Group By, Select, or Join. [pause short] But the underlying technique is genuinely the same: [pause short] walk the tree, recognize a Method Call Expression by name, recognize a Binary Expression by its Node Type, [pause short] and emit an equivalent string fragment for each recognized shape. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of Expression Visitor like a tour guide who only speaks up at certain landmarks. [pause short]
+
+Imagine a walking tour that automatically visits every room of a large building in correct order, [pause short] without you having to plan the route at all. [pause short] That's what Expression Visitor's built-in recursion gives you for free. [pause short] Your job is just to give the guide instructions: [pause short] whenever you enter a room with a fountain, write down what's written on the plaque. That's Visit Constant. [pause short] Or, whenever you enter a room shaped like a fork in the hallway, announce which direction you're taking. That's Visit Binary. [pause short] You never plan the route yourself. [pause short] You only decide what to notice, [pause short] and the guide keeps walking through every room regardless, [pause short] unless you explicitly tell it to stop and take over. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how Visit actually dispatches nodes, and what happens deep inside dot net. [pause short]
+
+First, when you call Visit on an Expression, [pause short] it checks the node's Node Type property. [pause short] That property is an enum value like Greater Than, Constant, or Call. [pause short] The base Visit method contains a large internal switch statement on that value, [pause short] routing the node to Visit Binary, Visit Constant, Visit Method Call, or whichever method matches. [pause short] That's why calling the single, general Visit method on the root is all you need. You don't need your own dispatch logic. [pause short]
+
+Second, expression nodes are immutable. [pause short] As you learned earlier, you can't alter an existing Expression node. [pause short] This is why every Visit method takes a node and returns a node, [pause short] rather than mutating the node in place. [pause short] Expression Visitor default implementations can actually build an entirely new, modified tree as they walk, [pause short] creating new parent nodes from whatever returned from visiting the children. [pause short] Our simple examples return original nodes unchanged because we used the visitor for side effects, like recording values or appending text, [pause short] but the mechanism fully supports tree transformations too. [pause short]
+
+Third, let's contrast this with a real provider like E F Core. [pause short] A real provider doesn't just print strings. [pause short] It must track table and column mappings from your database model, [pause short] parameterize constants so values aren't safely concatenated into SQL text, [pause short] handle hundreds of translatable dot net methods like string Contains or DateTime arithmetic, [pause short] optimize SQL, and report clear errors when a query cannot be translated. [pause short] That's a massive subsystem. [pause short] The goal of this lesson is to teach you the core technique—visit, recognize, and emit—not to replicate E F Core's engine. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clarify two points that often confuse beginners. [pause short]
+
+First, people often think overriding a Visit method automatically stops recursion. [pause short] It doesn't. [pause short] Forgetting to call base or manually recurse is what stops it. [pause short] If you override Visit Binary to do some work and return node without calling base dot Visit Binary or visiting Left and Right manually, [pause short] the code won't crash. [pause short] Instead, it silently stops walking anything below that binary expression, [pause short] creating a quiet, missing-data bug. [pause short] Constant Collector handled this by calling base dot Visit Constant, [pause short] and Pretty Printer handled it by manually calling Visit on Left and Right. [pause short]
+
+Second, don't assume these small visitors are identical to E F Core. [pause short] They use the same category of technique, but not the same scale. [pause short] E F Core includes query caching, relational mapping, SQL dialect generation, and safety engineering. [pause short] What transfers directly is the pattern of recursive visiting, recognizing node shapes, and emitting fragments. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one: forgetting to continue recursion inside an override. [pause short] If you write an override for Visit Constant that returns node without calling base dot Visit Constant, [pause short] it happens to work because constants have no children. [pause short] But if you use that same pattern for Visit Binary, Method Call, Lambda, or Unary expressions, [pause short] every node beneath that expression gets silently skipped. [pause short] For any node type with children, [pause short] always call base dot Visit Whatever or manually Visit each child. [pause short]
+
+Mistake two: calling a specific Visit method directly instead of general Visit. [pause short] Writing myVisitor dot Visit Binary directly from outside the visitor might work for that single node, [pause short] but it bypasses the type-checking dispatch that general Visit provides. [pause short] Always start your walk by calling general Visit on the root node, [pause short] and let dispatch route to the correct specific method. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should write a custom Expression Visitor when: [pause short] you need to inspect or validate expression trees supplied by callers, such as a rules engine that only allows specific filter methods, [pause short] you're building a small translator for a custom query language or generating cache keys, [pause short] or you want a thorough understanding of how LINQ providers work for debugging. [pause short]
+
+You should skip writing one when: [pause short] you just need to execute code or query data, [pause short] because Expression dot Compile or an existing LINQ provider like E F Core already handles the walking for you, [pause short] or when the task genuinely demands a full production query provider, which is a massive project. [pause short]
+
+As a rule of thumb, reach for Expression Visitor when you need to read or transform a tree yourself. [pause short] If executing the tree is your actual goal, calling Compile or using an existing provider is simpler and safer. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of Expression Visitor as a tour guide that walks every node of a tree for you. [pause short] Overriding a Visit method means: notice this specific kind of room, then let the tour continue. [pause short] Forgetting base or manual recursion means: the tour silently stops the moment it enters a room you gave instructions for. [pause short]
+
+Remember: call general Visit on the root once. [pause short] Override only the node types you care about. [pause short] Inside overrides, keep recursion going with base calls or manual visits. [pause short] This is the exact category of technique real LINQ providers use to turn C sharp expressions into SQL fragments. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Expression Visitor is a base class that provides correct recursive walking of any expression tree, [pause short] with one virtual Visit method per node type. [pause short]
+
+You override only the node types you care about, like Visit Constant, Visit Binary, or Visit Method Call. [pause short] Everything else keeps recursing correctly via inherited default behavior. [pause short]
+
+Inside an override, either call base dot Visit Whatever or manually recurse into child nodes. [pause short] Forgetting this step silently cuts off the walk, which is the single most common bug. [pause short]
+
+Our Constant Collector and Pretty Printer examples show how the walk-recognize-emit technique works in practice, [pause short] giving you a clear mental model of how real LINQ providers like E F Core operate at scale. [pause short]
+
+Real providers build on this technique with table mapping, SQL dialects, parameterization, and safety features well beyond small custom visitors. [pause short]
+
+That's the end of this lesson on reading expression trees with ExpressionVisitor. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,141 @@
+Custom LINQ operators. [pause short] By the end of this lesson, you'll know how to design a real-world custom LINQ operator from scratch, [pause short] handle state and validation properly, [pause short] and understand why it only works in memory. [pause short]
+
+Earlier, when you looked at custom LINQ methods like Where Not Null, you learned the basic recipe. [pause short] A static extension method on I Enumerable of T, [pause short] using yield return to stay lazy, [pause short] and a split between a public method and a private method so validation runs immediately. [pause short]
+
+That recipe works, [pause short] but on its own, it's a bit too simple. [pause short] A filter like Where Not Null looks at one item at a time. [pause short] It never has to think about state that spans across multiple items, [pause short] it never has to decide what return type best fits its caller, [pause short] and it doesn't force you to realize that yield return only works for in-memory LINQ to Objects. [pause short]
+
+In this lesson, you'll build a more realistic operator called Batch of T. [pause short] It takes a sequence of items and groups them into fixed-size chunks. [pause short] Along the way, you'll tackle real design decisions that simple filters hide, [pause short] like keeping your operator composable, [pause short] tracking state across iterations lazily, [pause short] and understanding why this pattern can't be translated into Sequel queries. [pause short]
+
+[pause long] What is it? [pause short]
+
+At a basic level, a custom LINQ operator's still a static extension method on I Enumerable of T. [pause short] The mechanical recipe hasn't changed. [pause short] What changes here's the design work. [pause short] You've got to decide what shape the output should take, [pause short] how it behaves when given bad inputs like a negative batch size or a null sequence, [pause short] and how it keeps track of items as it loops, [pause short] because unlike a simple filter, it needs to remember items it's already seen. [pause short]
+
+Now for the technical definition. [pause short] Batch of T takes a flat sequence and a chunk size, [pause short] and yields fixed-size arrays where each array contains up to that many consecutive items. [pause short] If the source sequence doesn't divide evenly, [pause short] the very last chunk'll be shorter. [pause short] The signature's a static method named Batch of T, [pause short] taking this I Enumerable of T source, [pause short] and an integer size, [pause short] and returning an I Enumerable of T array. [pause short]
+
+In dot net nine, Microsoft actually introduced an official equivalent called Enumerable dot Chunk. [pause short] So building Batch of T here's a learning exercise, [pause short] not a tool missing from modern dot net, [pause short] because Chunk's already available. [pause short] The value here's learning how to build an operator like this from scratch, [pause short] with state tracking and eager validation that simple filters don't require. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Batching pops up everywhere in real software. [pause short] Imagine sending ten thousand emails through a provider that only allows one hundred recipients per A P I call. [pause short] Or inserting fifty thousand rows into a database using a bulk insertion A P I capped at five hundred rows per batch. [pause short] Or paging through a large report in memory for a U I that displays twenty rows at a time. [pause short]
+
+Without a dedicated operator, every developer rewrites the same manual chunking loop. [pause short] On the page, you'll see a manual loop that gets ten thousand recipients, [pause short] creates a local list of recipients, [pause short] loops through each recipient adding it to the list, [pause short] checks if the list count's reached one hundred, [pause short] calls Send Bulk for that chunk, [pause short] and resets the list to a new one. [pause short] Then, after the loop finishes, it checks if the count's greater than zero, [pause short] and calls Send Bulk one final time for any remaining items. [pause short]
+
+Below that, you'll see how clean it becomes with our custom operator. [pause short] A simple for each loop that says, for each chunk in recipients dot Batch one hundred, [pause short] call Send Bulk for that chunk. [pause short]
+
+That manual loop has an easy bug to introduce, [pause short] which is forgetting to handle that final partial chunk after the loop ends. [pause short] By wrapping that logic into a well-tested operator, [pause short] that edge case gets solved once and for all inside Batch of T itself, [pause short] so no call site ever forgets it again. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Think of Batch as a tool that reshapes a flat sequence into fixed-size groups. [pause short] Imagine a flat list with the numbers one through seven. [pause short] When you call dot Batch three on it, [pause short] it produces three groups. [pause short] First, a chunk with one, two, and three. [pause short] Second, a chunk with four, five, and six. [pause short] And third, a trailing chunk with just seven. [pause short] Seven items split into batches of three give you two full chunks of three, [pause short] and one partial chunk of one. [pause short] Nothing's dropped, and nothing's padded. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's design Batch of T step by step. [pause short]
+
+Step one's deciding the return type with composability in mind. [pause short] We return I Enumerable of T array, [pause short] rather than a List of T array or a custom result object. [pause short] Returning a standard link-shaped type like I Enumerable of T array allows callers to immediately chain other LINQ methods like dot Select, [pause short] dot Where, [pause short] or pass it into another for each loop. [pause short] A custom return type'd force callers to unwrap the result before using ordinary LINQ. [pause short]
+
+Step two's validating inputs eagerly in a non-iterator outer method. [pause short] This follows the pattern from Where Not Null. [pause short] A public method checks if the source's null and if the size's valid right away, [pause short] before any iteration starts. [pause short] Once validated, it calls a private iterator method that does the actual yield return work. [pause short]
+
+Step three's tracking state across items. [pause short] Unlike a filter that evaluates each item independently, [pause short] Batch must accumulate items into a temporary buffer across multiple loop cycles. [pause short] It needs to know when the buffer's full so it can yield it and start a new one, [pause short] and when the source sequence ends so it can yield whatever leftover items remain. [pause short]
+
+Step four's staying lazy by buffering only one chunk at a time. [pause short] A correct Batch operator never loads the entire source sequence into memory. [pause short] It holds only the items for the current chunk in a small buffer, [pause short] yielding and clearing it as it goes. [pause short] This allows Batch to work efficiently even on huge or infinite sequences, [pause short] streaming chunk by chunk. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Here's the full implementation of Batch of T. [pause short]
+
+Inside a public static class named Enumerable Batch Extensions, [pause short] we define a public static extension method named Batch of T, [pause short] taking an I Enumerable of T source, [pause short] and an integer size, [pause short] returning an I Enumerable of T array. [pause short]
+
+On the first line, Argument Null Exception dot Throw If Null checks the source. [pause short] On the second line, Argument Out Of Range Exception dot Throw If Less Than Or Equal checks that size's greater than zero. [pause short] Then it immediately returns Batch Iterator passing source and size. [pause short]
+
+Next comes the private static method Batch Iterator of T. [pause short] It creates a new List of T named buffer, with its initial capacity set to size. [pause short] It then runs a for each loop over source. [pause short] Inside the loop, it adds each item to buffer. [pause short] If buffer dot Count equals size, [pause short] it yields return buffer dot To Array, [pause short] and calls buffer dot Clear to reset the list. [pause short]
+
+After the for each loop completes, [pause short] an if statement checks if buffer dot Count's greater than zero. [pause short] If there're leftover items, it yields return buffer dot To Array one last time. [pause short]
+
+Below the class, we test it. [pause short] We create an integer array named numbers containing one through seven. [pause short] We loop through each integer array chunk in numbers dot Batch three, [pause short] and print the chunk formatted as a string using Console dot Write Line and string dot Join. [pause short] The output prints three lines: [pause short] first, one, two, three, [pause short] second, four, five, six, [pause short] third, seven. [pause short]
+
+Notice how the validation exception runs the instant dot Batch three's called, [pause short] before Batch Iterator ever executes. [pause short] The buffer inside Batch Iterator's the key addition here: state that persists across loop iterations, cleared and refilled as each chunk finishes. [pause short]
+
+Now let me show you how it stays lazy with an infinite source. [pause short]
+
+We define a method named Naturals that returns an I Enumerable of int. [pause short] Inside, an integer n starts at one, [pause short] and a while true loop continuously yields return n plus plus. [pause short]
+
+Then we loop over Naturals dot Batch four dot Take two, [pause short] printing each chunk to the console. [pause short] The output prints two lines: [pause short] one, two, three, four, [pause short] followed by five, six, seven, eight. [pause short]
+
+If Batch'd eagerly loaded the entire sequence into a list before yielding, [pause short] this program'd hang forever trying to consume an infinite sequence. [pause short] Because it streams one chunk at a time on demand, it stays safe and fast. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at sending bulk emails when an email provider caps each request at one hundred recipients. [pause short]
+
+We define a record named Subscriber with an integer Id and a string Email. [pause short]
+
+In an async method named Notify All Subscribers Async, [pause short] taking an I Enumerable of Subscriber subscribers and an I Email Provider provider, [pause short] we write a for each loop over subscriber arrays called batch in subscribers dot Batch one hundred. [pause short] Inside the loop, we call await provider dot Send Bulk Async, [pause short] passing batch dot Select s arrow s dot Email. [pause short]
+
+Every call to Send Bulk Async receives at most one hundred email addresses, [pause short] automatically respecting the provider's hard limit. [pause short] This works whether you've got ten thousand subscribers or ten million, [pause short] without changing a single line of this calling code. [pause short]
+
+Notice how batch dot Select works directly inside the call. [pause short] Because Batch returns T array chunks, [pause short] and arrays implement I Enumerable of T, [pause short] every standard LINQ operator works seamlessly on each chunk. [pause short] That's the composability payoff of choosing I Enumerable of T array as the return type. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Picture a conveyor belt carrying items one by one. [pause short] That's your source sequence, arriving lazily over time. [pause short] At the end of the belt stands a packer holding an empty box, which represents your buffer. [pause short]
+
+As each item arrives, the packer drops it into the box. [pause short] The moment the box holds exactly one hundred items, [pause short] the packer seals it, sends it off, which's your yield return, [pause short] and grabs a brand new empty box. [pause short]
+
+If the belt stops moving and no more items arrive, [pause short] the packer seals and sends that final box, even if it's only partially full, [pause short] rather than leaving it sitting there forever. [pause short] The packer never needs to see all the items on the conveyor belt at once, [pause short] just enough to fill one box at a time. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Now let me explain why Batch only works for LINQ to Objects, and not for database queries. [pause short]
+
+Step one: yield return compiles into a delegate-driven state machine, not an expression tree. [pause short] Database providers like E F Core work by analyzing Expression trees, [pause short] which're data structures representing queries, and converting those nodes into Sequel code. [pause short] A method using yield return, like Batch Iterator, compiles into standard I L that creates a hidden class implementing I Enumerable's Move Next pattern. [pause short] There's no expression tree created anywhere. [pause short]
+
+Step two: this works perfectly for I Enumerable of T, because execution stays inside your application process. [pause short] Calling Batch on an in-memory list or array runs entirely within your machine's memory, [pause short] so no translation's ever needed. [pause short]
+
+Step three: calling Batch on an I Queryable database query can't translate to Sequel. [pause short] If you call dot Batch one hundred on context dot Products, [pause short] C sharp silently binds to the I Enumerable of T extension method, [pause short] because no I Queryable overload exists. [pause short] This forces E F Core to pull the entire Products table from the database into memory first, [pause short] and then run Batch on that in-memory list. [pause short] That's an unintended full-table load, [pause short] known as client-side evaluation. [pause short]
+
+Step four: building a true I Queryable-compatible operator's a completely different, much harder problem. [pause short] Translating custom logic all the way into Sequel requires taking an Expression of T Delegate [pause short] and manually manipulating expression tree nodes that the database provider understands. [pause short] That's advanced, provider-specific work. [pause short] Custom yield return operators're strictly LINQ to Objects tools, [pause short] and understanding this boundary's essential. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First: if Batch compiles against context dot Products, does that mean it works correctly? [pause short] It compiles because I Queryable of T inherits from I Enumerable of T. [pause short] But compiling and generating efficient Sequel're two very different things. [pause short] When called on a database query, it compiles fine, [pause short] but silently pulls the whole table into memory before batching. [pause short] No exception's thrown, but your query becomes far larger than expected. [pause short]
+
+Second: should you write your own Batch instead of using the framework's built-in tool? [pause short] Dot net six introduced Enumerable dot Chunk, which does exactly what Batch does. [pause short] In production code, you should always prefer Enumerable dot Chunk. [pause short] Rebuilding Batch in this lesson's strictly an educational exercise to understand buffering, eager validation, and laziness from the inside out. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let me point out three mistakes people make when building custom operators. [pause short]
+
+Mistake one: validating arguments inside the yield return iterator method itself. [pause short] If you put Argument Out Of Range Exception dot Throw If Less Than Or Equal inside Batch Iterator, [pause short] the exception won't be thrown when dot Batch minus one's called. [pause short] It'll be deferred until someone actually starts iterating over the sequence in a for each loop. [pause short] Always place validation in the public non-iterator method. [pause short]
+
+Mistake two: reusing the same buffer list instance across yielded chunks. [pause short] If you yield return buffer, and then call buffer dot Clear on the exact same list instance, [pause short] you can silently corrupt data if the caller hasn't finished reading the previous chunk. [pause short] Always yield a fresh independent array by calling buffer dot To Array, so each chunk's a stable snapshot. [pause short]
+
+Mistake three: forgetting the trailing partial chunk. [pause short] If you only yield when buffer dot Count equals size, and omit the check after the loop ends, [pause short] you'll silently drop the last chunk whenever the total item count doesn't divide evenly by the batch size. [pause short] Always check if buffer dot Count's greater than zero after the loop finishes. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Write or reach for a custom LINQ operator when a sequence-shaping pattern like batching, windowing, or custom deduplication repeats across your codebase and no built-in operator exists, [pause short] your data's in memory, such as a list or array, [pause short] and you want the result to compose naturally with other LINQ operators. [pause short]
+
+Don't build a custom operator when the framework already provides one, like Chunk, Distinct By, or Group By, [pause short] your source's an I Queryable database query that you want translated to Sequel, [pause short] or the logic's a one-off task that can easily be written as a simple inline loop. [pause short]
+
+As a rule of thumb: build custom LINQ to Objects operators to understand how they work or to capture repeated in-memory patterns, [pause short] never as a replacement for checking built-in dot net methods, and never for database queries. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A custom LINQ to Objects operator's a small state machine built with yield return that runs entirely inside your application process. [pause short] Return I Enumerable of T or I Enumerable of T array to keep it composable. [pause short] Validate eagerly in a public method, and iterate lazily in a private yield return method. [pause short] Buffer only what a single output item needs to stay lazy. [pause short] And remember, it's for LINQ to Objects only, because yield return doesn't produce an expression tree for Sequel. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Custom LINQ operators like Batch of T often need to track state across multiple items, rather than checking one item at a time. [pause short]
+
+Return the most general standard LINQ shape, like I Enumerable of T array, so your operator composes smoothly with other LINQ methods. [pause short]
+
+Separate eager validation in a public method from lazy iteration in a private yield return method. [pause short]
+
+Building operators like Chunk or Distinct By from scratch helps you master LINQ mechanics, but you should use the official framework methods in production code. [pause short]
+
+Operators built with yield return run only in memory. Calling them on an I Queryable database query silently forces the entire dataset to load into memory first. [pause short]
+
+That's the end of this lesson on custom LINQ operators. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

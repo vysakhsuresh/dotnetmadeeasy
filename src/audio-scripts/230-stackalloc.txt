@@ -1,0 +1,121 @@
+Stack alloc. [pause short] In this lesson, you'll learn about the one memory allocation in C sharp that the garbage collector will never, ever see, [pause short] because it isn't on the heap at all. [pause short]
+
+Earlier in the course, the stack versus heap lesson mentioned stack alloc in a single paragraph and promised a dedicated lesson later on. [pause short] That lesson is right here. [pause short] You now have everything you need to understand it properly: [pause short] how the stack reclaims memory on its own, from the stack-versus-heap lesson, [pause short] and what a ref struct is and why it safely wraps what stack alloc gives you, from the previous lesson. [pause short]
+
+Stack alloc is the one way to grab memory in all of C sharp that has genuinely nothing to do with the garbage collector. [pause short] Not rarely collected, [pause short] not usually cheap to collect, [pause short] never tracked by the G C at all, [pause short] because it never touches the managed heap in the first place. [pause short]
+
+By the end of this lesson, you'll know exactly what stack alloc reserves and where it puts it, [pause short] the modern Span-wrapped style that makes it safe in everyday code, [pause short] real-world places where it's used, [pause short] and the one real danger, stack overflow, [pause short] that makes it a tool you reach for on purpose, never by habit. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Stack alloc reserves a block of memory directly on the current method's own stack frame. [pause short] That's the exact same region of memory that already holds your local ints and decimals. [pause short] The instant the method returns, that memory is reclaimed automatically, [pause short] with zero G C involvement, [pause short] just like every other local value-type variable. [pause short]
+
+Now here's the technical definition. [pause short] Stack alloc is a C sharp operator that reserves a single continuous block of uninitialized memory on the calling method's stack frame, [pause short] though for value types it's zeroed out by default. [pause short] It hands you either a raw pointer to that memory, which is the original unsafe-only syntax, [pause short] or a Span of T or Read Only Span of T wrapping it, which is the modern, safe syntax introduced in C sharp seven point three. [pause short] Because that memory isn't tracked by the garbage collector at all, [pause short] it isn't part of any generation, [pause short] has no object header, [pause short] and is never scanned during a collection. [pause short] Using stack alloc produces genuinely zero heap allocation for that buffer. [pause short]
+
+Let's compare the two styles shown on the page. [pause short] First is the modern, recommended Span-wrapped style. [pause short] You declare a Span of byte called buffer, and assign it stack alloc byte of two hundred and fifty-six. [pause short] No unsafe keyword is required, [pause short] you get bounds-checked, safe indexing through Span of T's own guarantees, [pause short] and it's the everyday, recommended way to write it today. [pause short]
+
+Second is the older raw-pointer style. [pause short] You declare a byte pointer called buffer, and assign it stack alloc byte of two hundred and fifty-six. [pause short] This requires an unsafe context, [pause short] has no bounds checking so you can read or write past the end silently, [pause short] and predates Span of T in C sharp seven point three. [pause short] You'll still run into it in older code or performance-critical unsafe code. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's start with the problem it solves. [pause short] Some performance-critical code needs a small, short-lived scratch buffer, [pause short] like a handful of bytes to build a hash, [pause short] a few dozen characters to format a number, [pause short] or a temporary staging area while parsing text. [pause short] The obvious tool is creating a small array with new byte sixty-four, [pause short] but that's a heap allocation. [pause short] It goes through the allocator, gets an object header, gets tracked by Gen zero, and eventually has to be traced and collected by the G C. [pause short] Even though each one is small, in a method called millions of times per second, [pause short] thousands of these tiny, disposable arrays add up to real, measurable G C pressure, [pause short] all for memory that's used for microseconds and then thrown away. [pause short]
+
+Here's the solution. [pause short] If a buffer's entire lifetime fits neatly inside one method call, [pause short] allocated at the top, used, and discarded before the method returns, [pause short] it has the exact lifetime profile the stack already handles for free. [pause short] Stack alloc lets you deliberately put that buffer on the stack instead of the heap. [pause short] Cleanup is automatic and instant when the method returns, [pause short] with zero tracing, zero collection, and zero G C pressure whatsoever. [pause short] It's the fastest possible way to get temporary memory in dot net, [pause short] precisely because it sidesteps the garbage collector completely instead of just being cheap for it to collect. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's put new byte sixty-four side by side with stack alloc byte sixty-four. [pause short]
+
+For a heap array created with new byte sixty-four, [pause short] it's allocated on the managed heap, in Gen zero. [pause short] It gets an object header and a type pointer. [pause short] It's tracked by the G C, and scanned on every applicable collection until it's reclaimed. [pause short] And it can survive the method that created it, if something still holds a reference to it. [pause short]
+
+For a stack buffer created with stack alloc byte sixty-four, [pause short] it's allocated on the current method's stack frame, in the same region as local ints and decimals. [pause short] There's no object header, because it's raw bytes, not a tracked object. [pause short] It's never touched by the G C, not part of any generation, and never scanned. [pause short] And it's reclaimed instantly and automatically the moment the method returns, so it can never outlive the call. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through both syntaxes. [pause short] First, the modern, recommended syntax. [pause short] You declare a Span of byte called buffer and assign it stack alloc byte of two hundred and fifty-six. [pause short] On the next lines, you set buffer at index zero to hex F F, which is bounds-checked and safe. [pause short] You call buffer dot Fill with zero, using the ordinary Span of T A P I with no unsafe code. [pause short] And you take a slice of the first sixteen bytes into a variable called slice, using the exact same range syntax as any other Span of T. [pause short]
+
+Notice that buffer is typed as Span of byte, which is a ref struct. [pause short] That isn't accidental, [pause short] it's the exact mechanism that makes this safe. [pause short] Because Span of T can never be boxed, stored in a field, captured by a closure, or held across an await, [pause short] the compiler guarantees this stack-allocated buffer can never be smuggled somewhere it would outlive the stack frame it lives on. [pause short] The ref struct restrictions from the last lesson exist largely because of this exact scenario. [pause short]
+
+Next, let's look at the older, unsafe syntax, just for context, not for regular use. [pause short] Inside an unsafe block, you declare a raw byte pointer called buffer with stack alloc byte of two hundred and fifty-six. [pause short] Then you assign buffer at index zero to hex F F. [pause short] Here there's no bounds checking at all, [pause short] so even writing to buffer at index nine thousand nine hundred and ninety-nine would compile and corrupt memory silently. [pause short]
+
+This original stack alloc syntax predates Span of T, which arrived in C sharp seven point two and seven point three. [pause short] It requires an unsafe context and gives you a raw pointer with zero bounds checking. [pause short] You'll still see it in older codebases and genuinely low-level unsafe interop code. [pause short] For virtually all new code, stick to the Span of T form. [pause short] You get the exact same stack-allocation behavior with real safety on top, at no performance cost. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at how to format a number without allocating a string. [pause short] On the page, a method called Write Formatted Id takes an int called id and a Text Writer called writer. [pause short] Inside, it creates a Span of char called digits using stack alloc char of ten, [pause short] because int dot Max Value has ten digits at most. [pause short] Then it calls id dot Try Format, passing digits and an out int called written. [pause short] If that succeeds, it calls writer dot Write on the slice of digits up to written. [pause short]
+
+Why does this avoid allocation completely? [pause short] Because int dot Try Format writes the formatted digits straight into the span-wrapped stack buffer. [pause short] No temporary string is ever allocated on the heap just to hold the digits before writing them out. [pause short] Compare that to the far more common writer dot Write with id dot To String, [pause short] which allocates a brand new heap string on every single call. [pause short] For a method called millions of times, that's a real, measurable difference in G C pressure, [pause short] on a path that gains nothing from keeping that string around, since it only exists for microseconds and gets discarded right away. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Real production code almost never uses a fixed-size stack alloc blindly. [pause short] Instead, it uses a small, safe threshold and falls back to Array Pool of T for anything larger. [pause short]
+
+Let's trace the Compute Hash method on the page. [pause short] At the class level, there's a constant called Stack Alloc Threshold, set to two hundred and fifty-six. [pause short] Compute Hash takes a Read Only Span of byte called data, and returns a string. [pause short]
+
+First, it allocates a thirty-two byte Span called hash buffer using stack alloc, [pause short] because S H A two fifty-six output is always exactly thirty-two bytes, so that size is safe and fixed. [pause short] Next, it checks if data dot Length is less than or equal to Stack Alloc Threshold. [pause short] If it is, it creates a scratch Span of byte sized to Stack Alloc Threshold using stack alloc, [pause short] copies data into scratch, [pause short] and calls S H A two fifty-six dot Hash Data on the used slice of scratch, writing the output into hash buffer. [pause short]
+
+If data is larger than the threshold, it falls into the else branch because the input is too big for a safe stack buffer. [pause short] It rents a byte array from Array Pool of byte dot Shared for data dot Length. [pause short] Inside a try-finally block, it copies data into the rented array and calls S H A two fifty-six dot Hash Data on that slice into hash buffer. [pause short] In the finally block, it returns the rented array back to Array Pool of byte dot Shared. [pause short] Finally, at the end of the method, it returns Convert dot To Hex String on hash buffer. [pause short]
+
+Notice the pattern here. [pause short] The stack alloc size is a small, fixed, compile-time-known constant of two hundred and fifty-six bytes, [pause short] never sized directly by data dot Length, which could be huge if it traced back to user input. [pause short] Anything above the threshold goes to Array Pool of T instead, which can safely handle any size without risking the stack. [pause short] This threshold-plus-fallback shape is the standard, recommended way real dot net code, including parts of the Base Class Library itself, uses stack alloc safely. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of stack alloc as a tape measure you already have in your pocket. [pause short] Reaching for new byte sixty-four is like walking to a hardware store every time you need to measure something. [pause short] It's reliable, sure, [pause short] but there's real overhead in making the trip, even for a five-second job. [pause short]
+
+Stack alloc is like already having a small tape measure right in your pocket. [pause short] It's instant, free, and needs no trip at all. [pause short] But your pocket only has so much room. [pause short] Try to carry a stepladder in there, meaning an oversized or unbounded stack alloc, and something breaks. [pause short] That's why you use the pocket tape measure for small, quick, genuinely bounded jobs, [pause short] and head to the hardware store, Array Pool of T, for anything bigger. [pause short]
+
+[pause long] Under the hood, and the real danger of stack overflow. [pause short]
+
+Let's look inside the runtime to see why size discipline with stack alloc isn't optional. [pause short]
+
+First, stack space is small and fixed, per thread. [pause short] Each thread's stack is typically around one megabyte by default on the mainstream dot net runtime. [pause short] That's tiny compared to the heap, and it can't resize at runtime. [pause short] Every local value type, every stack alloc buffer, and every nested method call's frame all compete for that same small, fixed budget. [pause short]
+
+Second, there are two ways to run out of stack space with stack alloc. [pause short] One is a single, too-large allocation. [pause short] Calling stack alloc byte of ten million can blow past the entire stack budget in a single call. [pause short] The other is a small allocation repeated inside a loop or deep, unbounded recursion. [pause short] Each recursive call or loop iteration that calls stack alloc again adds another buffer to the stack that isn't reclaimed until that specific call returns. [pause short] So a deep recursive chain can exhaust the stack even with tiny buffers. [pause short]
+
+Third, the result is a Stack Overflow Exception, and it can't be caught. [pause short] When a thread's stack runs out, the C L R raises a Stack Overflow Exception. [pause short] Unlike practically every other exception in dot net, this one can't be caught by any try and catch block, anywhere, under any circumstances. [pause short] A real stack overflow terminates the process immediately. [pause short] There's no graceful recovery, no chance to log the error, and no cleanup. [pause short] Once the stack itself is corrupted, the runtime can't safely keep going, so it takes the entire process down rather than risk further corruption. [pause short] That's a deliberate dot net design choice, not an oversight. [pause short] By the time a stack overflow is detected, the runtime can no longer trust it has enough stack space left to run exception-handling machinery safely at all. [pause short]
+
+Fourth, here's what this means for how you use stack alloc. [pause short] Sizes must be small and genuinely bounded, [pause short] either a compile-time constant or a runtime value checked against a safe maximum before you allocate. [pause short] Never size a stack alloc directly from unbounded user input, request data, or any value whose upper bound you don't fully control. [pause short] Use the standard, safe pattern: check the requested size against a small threshold, [pause short] stack alloc if it fits, [pause short] and fall back to Array Pool of T if it doesn't, just like in the real-world hashing example. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion about stack alloc. [pause short]
+
+First, some people think stack alloc always requires unsafe code. [pause short] Only the legacy raw-pointer form does. [pause short] The modern style, assigning stack alloc byte of two hundred and fifty-six to a Span of byte, needs no unsafe keyword whatsoever and has been the standard way since C sharp seven point three. [pause short] The safety comes from the ref struct guarantees of Span of T. [pause short]
+
+Second, some people think a Stack Overflow Exception is like any other exception, so you can just wrap it in try and catch. [pause short] This is the single most important correction in this lesson: [pause short] it can't be caught. Ever. By anything. [pause short] A stack overflow kills the process on the spot. [pause short] That's completely different from every other exception you've worked with across this course, [pause short] and it's why the size discipline in this lesson matters so much more than for an ordinary recoverable error. [pause short]
+
+Third, some people think stack alloc memory is garbage collected, just very quickly. [pause short] No, it isn't garbage collected at all, at any speed. [pause short] Very fast collection and no collection involved whatsoever sound similar, but they're not the same thing. [pause short] Stack alloc memory is never part of any G C generation, is never traced, and is never subject to a collection pause. [pause short] It's reclaimed purely by the stack pointer moving back when the method returns, [pause short] the exact same zero-G C mechanism as any other local variable. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one is sizing a stack alloc directly from user or request input. [pause short] Writing Span of byte buffer equals stack alloc byte of user supplied length is dangerous. [pause short] If that length comes from anywhere an attacker or careless caller could influence, it's a real, process-crashing denial-of-service vector, not just a bug. [pause short] Clamp against a small, safe constant threshold, and route anything larger to Array Pool of T. [pause short] Never trust an external value directly as a stack allocation size. [pause short]
+
+Mistake two is calling stack alloc inside a loop, growing the live stack footprint on every iteration. [pause short] Putting stack alloc inside a for loop body when you don't actually need a fresh buffer each pass, [pause short] or inside recursive calls without a hard depth limit, [pause short] stacks each new buffer on top of the last, un-reclaimed until that specific call returns. [pause short] Hoist a single stack alloc above the loop whenever one reusable buffer will do, [pause short] and always cap recursion depth explicitly when a recursive method uses stack alloc. [pause short]
+
+Mistake three is reaching for stack alloc as a default faster-than-new-array habit. [pause short] Don't replace every small array allocation in a codebase with stack alloc assuming it's unconditionally better. [pause short] Reserve it for genuinely hot, measured paths with small, provably bounded sizes. [pause short] For ordinary code, a small heap array is simple, safe by design, and the G C already handles Gen zero garbage cheaply anyway. [pause short] The next two lessons will show you how to know whether a path is hot enough to deserve this treatment in the first place. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use stack alloc when the buffer is small, typically well under one kilobyte, and genuinely, provably bounded. [pause short] Use it when its entire lifetime fits within one method call, used and discarded before returning. [pause short] Use it when the code path has been measured as genuinely hot, like parsing, hashing, or formatting on a proven bottleneck. [pause short] And wrap it in Span of T, not the legacy raw-pointer form. [pause short]
+
+Avoid stack alloc when the size isn't known to be small and bounded at compile time or by an enforced runtime check. [pause short] Avoid it when it would sit inside a loop or deep or unbounded recursion without a hard cap. [pause short] Avoid it when the buffer needs to outlive the current method call, and use Array Pool of T or an ordinary array instead. [pause short] And avoid it when the code path isn't actually hot, because the extra complexity isn't earning its keep. [pause short]
+
+Here's a good rule of thumb. [pause short] If you can't confidently state the exact maximum size, in bytes, that a stack alloc could ever request at that call site, [pause short] don't use it, or add an explicit check that falls back to Array Pool of T above a safe threshold. [pause short] Small and provably bounded isn't optional. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of stack alloc as a local value-type variable, just bigger. [pause short] Same stack frame, same automatic reclamation on return, zero G C involvement. [pause short] Keep it small and bounded, always. [pause short] The stack is roughly one megabyte per thread, shared with every other local variable and every nested call frame. [pause short] And remember the one failure mode that can't be caught: [pause short] a real Stack Overflow Exception kills the process instantly, and try and catch can't save you. [pause short] That's why size discipline here is non-negotiable, not merely good practice. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Stack alloc allocates directly on the current method's stack frame, not on the managed heap, [pause short] so it's never tracked or collected by the G C, and is reclaimed instantly the moment the method returns. [pause short]
+
+The modern, recommended syntax wraps it in Span of T, like Span of byte buffer equals stack alloc byte of two hundred and fifty-six. [pause short] It needs no unsafe code and gets full bounds-checking safety from Span of T's ref struct guarantees. [pause short]
+
+Its real use cases are small, short-lived, bounded buffers on genuinely hot paths, like parsing, hashing, and number formatting, where avoiding even a small heap allocation measurably matters. [pause short]
+
+The danger is real. [pause short] A too-large allocation, or one repeated inside a loop or deep recursion, can exhaust the roughly one-megabyte-per-thread stack and trigger a Stack Overflow Exception, [pause short] an exception that uniquely can't be caught by try and catch and terminates the process immediately. [pause short]
+
+Never size a stack alloc from unbounded input. [pause short] Use a small fixed threshold and fall back to Array Pool of T for anything larger. [pause short]
+
+That's the end of this lesson on stack alloc. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

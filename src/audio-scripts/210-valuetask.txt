@@ -1,0 +1,117 @@
+Value Task. [pause short] By the end of this lesson, you'll know how to use a special type to avoid unnecessary memory allocations in your async methods, [pause short] and you'll understand the one critical rule you must follow to keep your code safe. [pause short]
+
+You might remember from earlier lessons that allocating memory on the heap in dot net is cheap, [pause short] but it's not free. [pause short] The more you allocate, the faster the garbage collector has to work. [pause short] Now, think about async methods that return a Task. [pause short] Every single time you call one of these methods, it allocates a Task object on the heap, [pause short] even if the method finishes immediately without actually needing to wait for anything. [pause short] This happens often, [pause short] like when you're getting a value from a cache that's already in memory. [pause short] In most parts of your app, this isn't a problem. [pause short] But in a high performance path called millions of times a second, [pause short] those tiny allocations add up and put real pressure on the garbage collector. [pause short]
+
+In this lesson, we'll look at Value Task and Value Task of T. [pause short] You'll learn why they exist, [pause short] the one strict rule that makes them different from a regular Task, [pause short] and how to decide when the extra care is worth the performance gain. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] Value Task of T is a struct that can handle an async result in two different ways. [pause short] First, it can say, here's the value already, so no allocation is needed. [pause short] Or, it can say, I'm still waiting, and it wraps a real Task inside itself, [pause short] just like you've seen before. [pause short] If you have a method that doesn't return a value, you just use Value Task without the type parameter. [pause short] When a job finishes synchronously, [pause short] like serving data from a cache, [pause short] Value Task of T hands back the value directly as part of the struct, [pause short] which means zero heap allocation. [pause short] If it really needs to be asynchronous, [pause short] it falls back to using a regular Task. [pause short]
+
+Now for the technical definition. [pause short] System dot Threading dot Tasks dot Value Task of T Result is a readonly struct. [pause short] Internally, it holds either the result value itself, [pause short] a reference to a backing Task, [pause short] or in some advanced cases, a reference to something called an I Value Task Source of T Result. [pause short] This last one is a special, poolable mechanism that high performance A P Is use to avoid allocating even a Task on the async path. [pause short] You don't need to check which one it's holding. [pause short] You just await it, [pause short] and the compiler handles the details for you. [pause short]
+
+But there's a trade being made here. [pause short] A regular Task of T is a class. [pause short] That means it's always a heap object, [pause short] and it's always safe to store, pass around, and await as many times as you want. [pause short] Value Task of T is a struct. [pause short] It can avoid the heap entirely, [pause short] but in exchange, it gives up some of those convenient guarantees. [pause short] This lesson is all about understanding that trade. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that a regular Task of T always allocates, [pause short] even when the answer is already known. [pause short]
+
+Imagine a method in a caching layer that's hit constantly. [pause short] The method is called Get Price Async and it takes a product I D string. [pause short] Inside, it first checks a cache. [pause short] If the price is in the cache, it returns it immediately. [pause short] This is the synchronous path, [pause short] and no real async work happened. [pause short] If it's not in the cache, it awaits a database call to load the price, [pause short] saves it to the cache, [pause short] and then returns it. [pause short]
+
+In a busy service, you might hit that cache millions of times for every one time you actually have to go to the database. [pause short] But every single call to this method allocates a Task of Price object, [pause short] just so the caller has something to await. [pause short] For a cache hit, that's an allocation just to say, here's your answer. [pause short] That's a lot of wasted work for the garbage collector. [pause short]
+
+The solution is a struct that can skip the allocation on the fast path. [pause short] If you change the return type to Value Task of Price, [pause short] the synchronous branch can hand back the price directly inside the struct. [pause short] No heap allocation at all. [pause short] The asynchronous branch still needs a real Task underneath to track the work, [pause short] but that path was going to allocate something anyway. [pause short] The win happens on that common, fast path where you already know the answer. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two. [pause short]
+
+First, Task of T. [pause short] It's always a class. [pause short] It's always a heap allocated object, every single call. [pause short] It's safe to store, pass around, and await as many times as you like. [pause short] It's the simple, universal default for most code. [pause short]
+
+Then we have Value Task of T. [pause short] It's a struct that can sometimes have zero allocation. [pause short] On the synchronous path, there's no heap allocation because the value lives in the struct. [pause short] On the asynchronous path, it falls back to wrapping a real Task or an I Value Task Source. [pause short] But here's the catch, [pause short] it must generally be awaited exactly once. [pause short] That's the critical constraint we'll focus on. [pause short]
+
+[pause long] How it works. [pause short]
+
+Here is how a Value Task is built and used. [pause short]
+
+Step one. [pause short] The method returns Value Task of T instead of Task of T. [pause short] This small change tells the compiler to use a different builder for the state machine. [pause short]
+
+Step two. [pause short] On the synchronous path, no Task is ever created. [pause short] When the method returns before hitting any real await, [pause short] the builder creates a Value Task directly from the result. [pause short] That's just a struct assignment, not a heap allocation. [pause short]
+
+Step three. [pause short] On the asynchronous path, a real Task is still allocated and wrapped inside the struct. [pause short] There's no way around this, [pause short] because the system needs to track the work that hasn't finished yet. [pause short]
+
+Step four. [pause short] The caller awaits it exactly once and moves on. [pause short] Whether it was a direct value or a wrapped Task, the await looks the same to the programmer. [pause short] The difference is all internal, [pause short] which is why it's easy to forget the rules. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Let's look at that cache lookup method again, converted to Value Task. [pause short] The body of the method barely changes. [pause short] It's still called Get Price Async. [pause short] If the cache has the price, it returns it. [pause short] In this case, no Task of Price is allocated, [pause short] and the value goes straight into the struct. [pause short] Otherwise, it awaits the database load, [pause short] which falls back to a real Task internally. [pause short]
+
+When you call it, it looks identical. [pause short] You just write await pricing service dot Get Price Async. [pause short] This is exactly what Value Task is for. [pause short] You await it once, immediately, and then you're done. [pause short] You don't store it, and you don't await it a second time. [pause short]
+
+[pause long] Real world example. [pause short]
+
+You've probably already used Value Task without knowing it. [pause short] In modern dot net, the method Stream dot Read Async returns a Value Task of int, [pause short] not a Task of int. [pause short] This is because reading from a buffered stream often completes synchronously, [pause short] since the data is already in a memory buffer. [pause short]
+
+Streams are often read in tight loops. [pause short] Imagine a while loop that awaits Stream dot Read Async over and over. [pause short] Each call is awaited exactly once and then discarded. [pause short] By using Value Task, dot net avoids millions of small allocations in that loop. [pause short]
+
+This is the perfect profile for Value Task. [pause short] A high throughput cache or a connection pool that's called constantly and often finishes immediately is where this pays off. [pause short] For an ordinary service method called a few times per request, [pause short] you'll never notice the difference, [pause short] and the allocation isn't the bottleneck. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a Task of T as a claim ticket. [pause short] It's a real, physical object filed at a counter. [pause short] Anyone can walk up to that counter and check on the ticket as many times as they want. [pause short]
+
+A Value Task of T is sometimes that same ticket, [pause short] but sometimes it's just a sticky note in your own pocket that already says, the answer is forty two. [pause short] There's no counter and no filing. [pause short] The sticky note is much faster to produce, [pause short] but it only works if one person reads it once and then throws it away. [pause short] If you give a copy to a second person, [pause short] there's no guarantee the note still says the same thing, [pause short] or that they'll get a sensible result. [pause short] That's why a Value Task is only safe to await once. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's talk about the single await rule in detail. [pause short]
+
+First, this is a real, explicit constraint from Microsoft. [pause short] The official guidance is clear. [pause short] Never await the same Value Task more than once. [pause short] Never await it from two places at the same time. [pause short] And never call dot Result or dot Get Awaiter dot Get Result more than once. [pause short] This is the most important fact in the lesson, [pause short] because ignoring it is dangerous. [pause short]
+
+Why is this the case? [pause short] It's because the underlying storage can be reset or reused. [pause short] When a Value Task wraps an I Value Task Source, [pause short] that source object can be handed back to a pool for reuse the moment its result is consumed. [pause short] This pooling is what makes it so cheap. [pause short] If you await it a second time, [pause short] you might be reading data that's already been recycled for a completely different operation. [pause short] You might get a wrong result, [pause short] and you might not even see a crash, [pause short] which makes it very hard to find the bug. [pause short]
+
+This is the opposite of how a regular Task of T works. [pause short] Tasks are designed to be safe to await repeatedly and concurrently. [pause short] If you move code from Task to Value Task and you happen to await it twice, [pause short] it might work by accident for a while. [pause short] But the moment it hits a pooled source, [pause short] it will break. [pause short]
+
+As a side note, I Value Task Source of T Result is the advanced interface that allows this pooling. [pause short] Implementing it is a very advanced task. [pause short] You just need to know it exists and that it's the reason for the single await rule. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think Value Task is just a faster Task and should be used everywhere. [pause short] That's not true. [pause short] It's a specialized tool. [pause short] It trades safety for a performance win that only happens in very specific, high frequency scenarios. [pause short] For most application code, that trade isn't worth it. [pause short] Task is simpler and safer. [pause short]
+
+Second, some think storing a Value Task in a variable for later is fine. [pause short] It generally isn't. [pause short] Stashing a Task and awaiting it later is normal. [pause short] Doing that with a Value Task is exactly what the single await rule forbids. [pause short] If you need to share a result, [pause short] you should convert it using dot As Task, [pause short] or just use a regular Task from the start. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is awaiting the same Value Task twice. [pause short] Imagine you have a Value Task called vt. [pause short] You await it to get a value for a, [pause short] and then you await it again to get a value for b. [pause short] This is unsafe and forbidden. [pause short] The fix is to await it once, [pause short] save the plain result to a variable, [pause short] and then reuse that variable as many times as you want. [pause short]
+
+The second mistake is passing a Value Task around to be awaited somewhere else later. [pause short] This means treating it like a Task reference. [pause short] If you need that flexibility, [pause short] call dot As Task on the Value Task immediately. [pause short] This converts it into a real Task that you can store and pass around safely. [pause short]
+
+The third mistake is using Value Task on ordinary, low frequency methods just for performance. [pause short] Don't micro optimize on a hunch. [pause short] Adding the risk of the single await rule to a method that isn't a bottleneck doesn't help anyone. [pause short] Default to Task of T, [pause short] and only reach for Value Task when profiling shows that allocations are a real problem. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Value Task is worth it when the method is called extremely frequently on a hot path. [pause short] It's great when synchronous completion is common, [pause short] like with cache hits or buffered reads. [pause short] It's a good choice if you're building a low level A P I, [pause short] like a custom stream or connection pool. [pause short] And it works when you can guarantee the caller will consume it exactly once and immediately. [pause short]
+
+Stick with Task of T for ordinary application code, [pause short] like controllers or business logic. [pause short] Use it if the result needs to be stored, [pause short] awaited more than once, [pause short] or awaited from multiple places. [pause short] Also, use it if you haven't measured an actual allocation problem. [pause short] For the vast majority of code, Task of T is the simplest and hardest to misuse option. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Task of T is like a claim ticket. [pause short] It's always a real object, and it's safe to check any number of times. [pause short]
+
+Value Task of T is sometimes just the answer itself, [pause short] handed to you directly with no ticket at all. [pause short] Read it once, and let it go. [pause short]
+
+The single await rule is the price you pay for avoiding that allocation. [pause short] If you break the rule, you might read data that's already been reused. [pause short]
+
+Remember, Value Task avoids allocating a Task specifically when the method finishes synchronously. [pause short] The async path still allocates or uses a pooled source. [pause short] Always await a Value Task exactly once, immediately. [pause short] Never store it or await it twice. [pause short] If you need to store it, call dot As Task first. [pause short] And finally, default to Task for ordinary code. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Value Task of T exists to avoid the Task allocation when an async method finishes synchronously, [pause short] like a cache hit. [pause short] On the async path, it still uses a Task or a pooled I Value Task Source. [pause short]
+
+A Value Task should be awaited exactly once. [pause short] Don't store it, don't cache it, and don't await it concurrently. [pause short] This is a strict Microsoft constraint and the most important thing to remember. [pause short]
+
+Task of T is different because it's explicitly safe to await repeatedly from multiple places. [pause short] Even though they look the same when you await them, [pause short] they have very different rules. [pause short]
+
+Value Task earns its keep on high frequency paths, [pause short] like custom streams and caches. [pause short] For everything else, Task of T is the safer, simpler default. [pause short]
+
+That's the end of this lesson on Value Task. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

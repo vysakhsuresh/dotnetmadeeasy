@@ -1,0 +1,163 @@
+Value types versus reference types. [pause short] In this lesson, you'll go past the basic idea of copying versus sharing, [pause short] and learn what actually happens under the hood when structs get copied, [pause short] why mutable structs cause silent bugs, [pause short] and how to choose between a struct and a class with real confidence. [pause short]
+
+You've known for a while that an int is a value type and a Customer is a reference type. [pause short] That's everyday knowledge in C sharp. [pause short] But here's a question that trips up developers with years of experience. [pause short] What exactly gets copied when you pass a six-field struct to a method? [pause short] The answer is all six fields, every single time, on every call, [pause short] even if that method only reads one of them. [pause short]
+
+And here's a second question. [pause short] Why does writing my List at index zero dot Balance plus equals ten sometimes silently do nothing at all, [pause short] compiling without a single warning and changing nothing? [pause short]
+
+Both questions have the exact same root cause. [pause short] A mutable struct interacting with the language's copy rules in a way that looks fine, [pause short] but definitely isn't. [pause short] In this lesson, we'll revisit value types and reference types at the depth a real production codebase demands. [pause short] We'll see what copying really costs for a large struct, [pause short] why mutable structs are a classic trap for silent bugs, [pause short] how readonly struct and in parameters fix both problems, [pause short] and how to make the struct versus class decision like someone who has been burned by it before. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a quick recap. [pause short] A value type, which is a struct, including all the built-in numeric types, [pause short] stores its data inline, right wherever the variable itself lives. [pause short] A reference type, which is a class, stores its data on the managed heap, [pause short] and the variable holds a pointer to that data. [pause short] You already know that part. [pause short] What we're adding now is precision about what a copy really costs, [pause short] and what mutating a struct does to that copy. [pause short]
+
+Here's what actually gets copied. [pause short] Every value-type assignment, parameter pass, and return statement performs a full, bit-by-bit copy of every single field, [pause short] not just some vague value. [pause short] Imagine a struct with eight decimal fields. [pause short] That struct takes up one hundred and twenty-eight bytes of memory. [pause short] If you assign it to a new variable, pass it to a method, return it from a method, or put it in an array and loop over it, [pause short] each one of those operations copies all one hundred and twenty-eight bytes. [pause short]
+
+A reference-type assignment, by contrast, always copies exactly one pointer-sized value. [pause short] On a sixty-four-bit runtime, that's just eight bytes, [pause short] regardless of whether the object sitting on the heap is sixteen bytes or sixteen megabytes. [pause short]
+
+Let's look at what gets copied for a struct. [pause short] Every field gets copied, recursively, even if a field inside it is another struct. [pause short] The cost scales directly with the total size of the type. [pause short] If a large struct is copied often in a tight loop, it can genuinely show up in your performance profiling. [pause short] On the plus side, copying is always safe from aliasing bugs, [pause short] because the copy is completely independent of the original. [pause short]
+
+Now compare that to what gets copied for a class. [pause short] You only copy the reference, which is a single machine word. [pause short] The cost is tiny and constant, no matter how big the object is. [pause short] The object itself is never duplicated by an assignment. [pause short] But because all copies of that reference point to the exact same object, [pause short] changing data through any one copy is instantly visible through all of them. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem comes down to this: mutability plus copying is a trap. [pause short]
+
+Value semantics, where you get a full copy, [pause short] and reference semantics, where you share one object, [pause short] make complete sense on their own. [pause short] The trouble starts when you use a mutable struct in a place where the language quietly hands you a copy instead of the original. [pause short] When you change that copy, nothing observable happens to the real data, [pause short] and the compiler won't give you any warning at all. [pause short]
+
+Let's see an example. [pause short] Say you have a struct called Point, with two mutable properties, X and Y, with getters and setters. [pause short] Then you have a Sprite class that exposes a Position property of type Point. [pause short]
+
+If you write sprite dot Position dot X equals ten, [pause short] C sharp actually refuses to compile it. [pause short] That's the language protecting you, [pause short] because Position's getter hands back a temporary copy of the Point struct. [pause short] Mutating a temporary copy that's about to be thrown away is almost certainly a mistake, [pause short] so the compiler stops you. [pause short]
+
+But here's the catch. [pause short] The moment you introduce a local variable, that exact same trap compiles cleanly, and fails in complete silence. [pause short] You write Point p equals sprite dot Position. [pause short] Now p is a copy of the struct. [pause short] Then you write p dot X equals ten. [pause short] That changes X on the local copy only. [pause short] If you check sprite dot Position dot X right after, it's still whatever it was before. [pause short] Your variable p was never the real thing, [pause short] and your change vanished without a trace. [pause short]
+
+Developers needed a way to declare that a struct's fields can never change after it's created. [pause short] That way, the compiler, and anyone reading the code, can be completely confident that a copy of the struct behaves identically to the original in every way that matters. [pause short] It shuts down this entire category of accidental-mutation bugs right at the design level, [pause short] instead of relying on human memory. [pause short]
+
+The solution is the readonly struct keyword. [pause short] When you declare a readonly struct, C sharp forces every field and auto-property to be read-only, [pause short] checked by the compiler directly on the type declaration. [pause short] If a struct can't be mutated after construction, [pause short] the whole bug of mutating a throwaway copy cannot happen, [pause short] because there's nothing left to mutate. [pause short]
+
+On the page, there's a readonly struct called Point with get-only X and Y properties. [pause short] It sets them in its constructor, [pause short] and if you want to modify X, you call a method called With X that returns a brand-new Point with the new value. [pause short] That way, changes are always clear, safe, and deliberate. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at all the places where a full copy happens. [pause short] Every single one of these copies every field in your struct. [pause short]
+
+First, assignment, like Point p two equals p one. [pause short] Second, passing a struct as a method argument without special keywords, like calling Move with p one. [pause short] Third, returning a struct from a method. [pause short] Fourth, looping over a collection with foreach, where every single iteration copies the current element into the loop variable. [pause short] And fifth, boxing, where putting a struct into an object variable copies the fields onto the heap and creates a new heap allocation. [pause short]
+
+A reference type does none of that copying. [pause short] In every single one of those five scenarios, a reference type copies only an eight-byte pointer. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the journey from a mutable struct bug to a clean readonly struct fix, step by step. [pause short]
+
+Step one is the mutable struct that looks innocent, but isn't. [pause short] Imagine a struct called Vector two, with two public float fields, X and Y. [pause short] You create an array called path containing one hundred Vector two elements. [pause short] Then you write a foreach loop, iterating over each step in path, and inside the loop you write step dot X plus equals one. [pause short]
+
+Step two is why it fails silently. [pause short] The foreach loop variable, step, is a fresh copy of each array element every single time. [pause short] Modifying step dot X only touches that temporary copy. [pause short] The array itself is completely untouched. [pause short] There's no error, no warning, and absolutely no effect. [pause short]
+
+Step three is the quick fix, where you make your intent explicit. [pause short] Instead of a foreach loop, you write a standard for loop with an index i. [pause short] Inside, you write path at index i dot X plus equals one. [pause short] Indexing directly into an array gives you the actual storage location, not a copy. [pause short] So in-place mutation through an indexer works. [pause short] But notice how confusing this asymmetry is: [pause short] modifying an array element through an indexer works, [pause short] while modifying it through a foreach variable fails silently. [pause short]
+
+Step four is the better fix, where you design the type so this kind of bug can't happen in the first place. [pause short] You declare Vector two as a readonly struct. [pause short] X and Y become get-only properties. [pause short] You add an Add method that takes a delta and returns a new Vector two with the updated coordinates. [pause short] Now, when you run your for loop, you write path at index i equals path at index i dot Add one. [pause short] This is an explicit replacement. [pause short] It's impossible to forget the assignment, [pause short] because the struct literally won't let you mutate it in place. [pause short] The entire class of bug becomes structurally impossible. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's look at a preview of in parameters. [pause short]
+
+Passing a large struct to a method by value copies every field on every call. [pause short] If the method only needs to read the struct, that copying is pure wasted effort. [pause short] The in parameter modifier solves this. [pause short] It passes the struct by reference underneath, avoiding the copy entirely, [pause short] while the compiler guarantees that the method cannot modify it. [pause short] You get the performance of passing by reference, with the safety of passing by value. [pause short]
+
+On the page, there's a readonly struct called Matrix four by four, which holds sixteen float fields. [pause short] That's sixty-four bytes. [pause short] It has a Determinant method that reads its fields and calculates a number. [pause short]
+
+If you write a method called Compute A that takes Matrix four by four as a regular parameter, [pause short] every call copies all sixty-four bytes onto the stack. [pause short] But if you write Compute B, and put the word in before Matrix four by four, [pause short] the method receives a lightweight reference to the caller's struct without copying it. [pause short] And the compiler stops Compute B from modifying the matrix through that reference. [pause short]
+
+The in keyword is purely a calling optimization for read-only access. [pause short] It doesn't change what the method does, only how the data is physically handed over. [pause short] We'll cover all the deep details of ref, in, and out later in this Advanced tier, [pause short] but for now, it's a great tool to keep in mind. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at a payment system modeling money, [pause short] which is a classic place where mutable struct bugs strike. [pause short]
+
+In the before version, we have a mutable struct called Money Mutable, with an Amount decimal and a Currency string, both with getters and setters. [pause short] We have an Invoice class with a Total property of type Money Mutable. [pause short] Then someone writes a helper method called Apply Discount, taking a Money Mutable amount and a percentage decimal. [pause short] Inside, it subtracts the discount from amount dot Amount. [pause short]
+
+Now someone creates an invoice with a total of one hundred dollars, and calls Apply Discount, passing invoice dot Total and ten percent. [pause short] Then they print invoice dot Total dot Amount. [pause short] The screen prints one hundred. [pause short] The ten percent discount was never applied to the invoice, [pause short] because Apply Discount only mutated its own local copy of the struct. [pause short] It's a completely silent bug in your billing system. [pause short]
+
+Now look at the after version using a readonly struct called Money. [pause short] Amount and Currency are get-only properties. [pause short] The constructor sets them, [pause short] and the Apply Discount method returns a new Money instance with the reduced amount. [pause short]
+
+In Invoice version two, Total is of type Money. [pause short] When you want to apply a discount, you write invoice version two dot Total equals invoice version two dot Total dot Apply Discount ten percent. [pause short] You see the reassignment happen right there on the line. [pause short] When you print the total amount, it prints ninety. [pause short] It's correct, clear, and impossible to get silently wrong. [pause short]
+
+Notice the shape of the fix. [pause short] A readonly struct doesn't just stop a bug. [pause short] It forces any modification to become an explicit assignment at the call site, [pause short] which is the exact same non-destructive pattern records use with their with expressions. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between photocopies and shared whiteboards. [pause short]
+
+A value type is like a photocopy of a document. [pause short] Hand someone a photocopy, and whatever notes they scribble on it will never touch your original. [pause short] That's the safety value types give you. [pause short] But if that document is two hundred pages long, photocopying it every time you hand it to someone is real, heavy work, [pause short] even if they only ever read page one. [pause short]
+
+A reference type is like a shared whiteboard. [pause short] Everyone holding a reference is really just holding directions to the exact same physical board in the room. [pause short] If someone writes on it from their desk, everyone else sees the change immediately. [pause short] It's very cheap to hand directions around, [pause short] but dangerous if you forget that everyone else is looking at the board you just erased. [pause short]
+
+A mutable struct is the worst of both worlds. [pause short] It looks and acts like a photocopy, so people write on it expecting a private copy. [pause short] But the moment you scribble on a temporary photocopy the runtime handed you and is about to throw away, [pause short] your edit vanishes into thin air. [pause short]
+
+A readonly struct takes the pen out of your hand completely. [pause short] You can't scribble on the photocopy at all. [pause short] You can only make a brand-new photocopy with your updates printed onto it. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at where the hidden risks live inside the runtime. [pause short]
+
+First, let's talk about defensive copies, where the compiler tries to protect you from yourself. [pause short] When you call a method or property on a readonly field, or on an in parameter, of a struct that is not declared readonly, [pause short] the compiler can't prove that member won't modify the struct. [pause short] So to keep things safe, the compiler quietly makes a full copy of the struct first, [pause short] runs the member on that copy, [pause short] and then throws the copy away. [pause short]
+
+While that protects your data, it's a hidden performance drain. [pause short] Code that looks like a cheap, harmless read could be silently copying dozens or hundreds of bytes on every single call. [pause short] Declaring the struct itself as a readonly struct removes this problem completely. [pause short] The compiler knows for sure that nothing can mutate, so it never creates a defensive copy. [pause short]
+
+Second, let's look at boxing, where a value type has to pretend to be a reference type. [pause short] If you assign a struct to an object variable, or use it through an interface reference like I Comparable, [pause short] the runtime boxes it. [pause short] It allocates a brand-new object on the heap, copies all the struct's fields into that object, [pause short] and hands back a reference to that box. [pause short]
+
+This creates a real heap allocation and adds pressure to the garbage collector. [pause short] That's one of the biggest ironies in C sharp: [pause short] choosing a struct to avoid heap allocations, [pause short] but then passing it through an interface on a busy path, [pause short] so you pay for a heap allocation anyway, plus the cost of copying into the box. [pause short] Using generic code with a struct constraint lets you call interface methods directly without any boxing at all. [pause short]
+
+Third, let's see how in parameters actually work under the hood. [pause short] An in parameter is passed as a managed pointer to the caller's memory, just like a ref parameter. [pause short] But the compiler enforces read-only access at every line inside the method. [pause short] And remember, if the struct isn't declared readonly, the compiler will quietly insert a defensive copy if you call a member on it. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First, people often think structs are always faster than classes. [pause short] That's only true sometimes, and only when used properly. [pause short] A small struct with just a couple of fields, that gets read far more often than it gets copied, is usually cheaper than a class because it avoids heap allocations and garbage collection. [pause short] But a large struct that gets copied constantly, or a struct that gets boxed through an interface, can easily be much slower than a class. [pause short] Struct doesn't mean fast. [pause short] It's a trade-off that depends on size and usage. [pause short]
+
+Second, don't confuse a readonly field on a struct with a readonly struct declaration. [pause short] Marking a field readonly only stops that one variable from being reassigned. [pause short] It doesn't stop someone from calling a mutating method on the struct inside it, [pause short] which is why the compiler resorts to defensive copies. [pause short] Declaring the whole type as readonly struct is the only way to guarantee that no method can ever mutate state, eliminating defensive copies altogether. [pause short]
+
+Third, an in parameter is not pass by reference in the usual ref sense. [pause short] An in parameter lets the method read the caller's data without copying it, [pause short] but the method can never write back to it. [pause short] That's completely different from ref, which specifically lets a method modify the caller's variable. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is making a struct mutable just for convenience. [pause short] Developers sometimes write get and set auto-properties on a struct because it feels like less typing than writing a constructor and get-only properties. [pause short] Make readonly struct your default whenever you create a new value type. [pause short] Writing a constructor takes just a few extra lines, [pause short] and it saves you from debugging mysterious missing updates months down the road. [pause short]
+
+The second mistake is making a large data type a struct just because it's just data. [pause short] A struct with ten or more fields, or fields that hold other large types, will be copied over and over through method calls and collections. [pause short] As a rough rule of thumb, once a struct grows beyond roughly sixteen bytes, the cost of copying it starts to outweigh the savings of avoiding heap allocation. [pause short] Once a type stops being small, prefer a class or a record. [pause short]
+
+The third mistake is using a struct through an interface on a hot, performance-critical path. [pause short] On the page, we have a Score struct that implements I Comparable of Score. [pause short] If you assign a Score to a variable of type I Comparable of Score, [pause short] or create a List of I Comparable of Score, [pause short] every single element gets boxed onto the heap. [pause short] To avoid this, keep your collections and methods concrete and generic, [pause short] using a List of Score, or generic methods constrained to structs. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Choose a struct when your type is small, [pause short] keeping in mind the guideline of a couple of simple fields under roughly sixteen bytes total. [pause short] Choose a struct when the type is naturally immutable, like a coordinate, a money amount, or a date range, [pause short] and you're ready to declare it as a readonly struct. [pause short] Choose it when value semantics are genuinely what you want, [pause short] so two instances with the same values act as completely independent copies. [pause short] And choose it when objects are created and thrown away in huge numbers, like in game physics loops or tight numeric processing, [pause short] where saving heap allocations really counts. [pause short]
+
+Choose a class when your type is large, or likely to grow over time, [pause short] because copying it would become noticeable overhead. [pause short] Choose a class when you need identity, [pause short] where two separate objects must be considered distinct even if their data happens to match. [pause short] Choose a class when your data is genuinely mutable and shared across different parts of the system that need to see each other's changes. [pause short] And choose a class when the type will be stored as an object or used through an interface, [pause short] because boxing would wipe out any struct benefit anyway. [pause short]
+
+Here's a solid rule of thumb. [pause short] If you're not sure, use a class. [pause short] It's the safe default that avoids subtle traps. [pause short] Reach for a readonly struct deliberately, when the type is small, truly immutable, and you have a clear reason to avoid heap allocations. [pause short] A mutable struct should be a very rare, carefully justified exception. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A struct is a full copy every single time. [pause short] It's cheap if it's small, expensive if it's large, and always independent. [pause short]
+
+A class is one shared object, with a single pointer copied. [pause short] It's cheap to pass around, but dangerous if mutated carelessly. [pause short]
+
+A mutable struct is a copy that can be silently mutated and thrown away, giving you the worst of both worlds. [pause short]
+
+A readonly struct is a copy that literally cannot be mutated, closing the trap by design. [pause short]
+
+And an in parameter says, let me read your struct without copying it, and I promise not to touch it. [pause short]
+
+Remember, every value-type copy is a full copy of every field, [pause short] and mutability turns that copy from a safety feature into a liability. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Assigning, passing, or returning a value type copies every single field. [pause short] The cost grows with the size of the type, [pause short] unlike a reference type, which only ever copies an eight-byte pointer. [pause short]
+
+Mutable structs are a classic source of silent bugs. [pause short] Mutating a copy handed to you by a property, a foreach loop, or a method parameter changes nothing in the real data. [pause short]
+
+Declaring your types as readonly struct removes that problem entirely by enforcing immutability at compile time. [pause short]
+
+The in parameter modifier lets you pass large structs by reference under the hood while guaranteeing they stay read-only inside the method. [pause short]
+
+And choosing between a struct and a class has real performance consequences in both directions. [pause short] An oversized struct copies expensively, [pause short] while a struct passed through an interface gets boxed onto the heap, defeating the entire reason you used a struct in the first place. [pause short]
+
+That's the end of this lesson on value types versus reference types. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,157 @@
+Event aggregation. [pause short] By the end of this lesson, you'll know how to completely decouple publishers from subscribers using an event aggregator, [pause short] so no module in your application needs to know that any other module exists. [pause short]
+
+Earlier in the course, we saw how a service like OrderService could raise an OrderPlaced event without needing any direct reference to subscribers like InventoryUpdater or OrderConfirmationEmailer. [pause short] That was a genuine win for keeping your code clean. [pause short] But if you look closely at how that event was wired up, [pause short] the setup code still had to write orderService dot OrderPlaced plus equals inventoryUpdater dot HandleOrderPlaced. [pause short] That meant every subscriber, and the code connecting them, still had to know that OrderService specifically existed by type. [pause short]
+
+Now picture a larger application. [pause short] An analytics module sitting fifteen files away from OrderService, [pause short] in a completely different part of the codebase owned by another team, [pause short] also wants to react when an order is placed. [pause short] Should it take a direct constructor dependency on OrderService just to reach one event? [pause short] Does every module that wants to react to anything end up needing a reference to every publisher in the system? [pause short] At a small scale, direct event subscription is fine. [pause short] But at the scale of a real application with dozens of publishers and subscribers scattered across unrelated features, [pause short] direct event subscription doesn't scale. [pause short] This lesson introduces the tool that fixes it: an event aggregator. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] An event aggregator is a single, shared, injectable object that sits in the middle of a publish and subscribe relationship. [pause short] Instead of Component A holding a reference to Component B to subscribe to B's event, [pause short] both A and B hold a reference to the exact same third object: the aggregator. [pause short] Component A publishes to the aggregator, [pause short] and Component B subscribes through the aggregator. [pause short] Neither A nor B ever needs to know the other's type, [pause short] or that the other even exists at all. [pause short]
+
+Now for the technical definition. [pause short] An event aggregator, sometimes called an in-process message bus, [pause short] is a service that exposes two generic operations. [pause short] The first is Publish of T Event, which broadcasts an event data object of a given type to everyone currently subscribed to that type. [pause short] The second is Subscribe of T Event, which registers a handler to be called whenever an event of that type is published. [pause short] Internally, the aggregator maintains its own dictionary mapping each event type to a list of subscribed handlers. [pause short] It's effectively a general-purpose, reusable version of a custom event, [pause short] generalized to handle any number of event types without writing a separate event declaration for each one. [pause short]
+
+Let's compare the two approaches side by side. [pause short] With a publisher's own direct event, subscribers need a reference to that specific publisher's type, [pause short] adding a new publisher requires declaring a new dedicated event, [pause short] and it works best for one publisher sending updates to many subscribers. [pause short] With an event aggregator, publishers and subscribers only need a reference to the shared aggregator, [pause short] creating a new event type is as simple as creating a new class with no changes to the aggregator code, [pause short] and it supports many-to-many communication across completely unrelated modules. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem with direct event subscriptions when scaling up to many-to-many relationships. [pause short] Earlier, we decoupled what happens after an event fires from the publisher that raised it. [pause short] But one coupling remained: to subscribe to OrderService dot OrderPlaced at all, [pause short] you need a compile-time reference to the OrderService type, like a using statement or a constructor parameter. [pause short] In a small application with a handful of publishers, that isn't a problem. [pause short] But in a real application with dozens of independent features like orders, inventory, analytics, notifications, loyalty, fraud detection, and audit logging, [pause short] each caring about events raised by several of the others, [pause short] direct subscription breaks down in three concrete ways. [pause short]
+
+First, every subscriber needs a direct reference to every publisher it cares about. [pause short] An analytics module that wants to react to order placement, inventory changes, and login events ends up depending directly on OrderService, InventoryService, and AuthService. [pause short] That creates the exact tangled, web-like dependency structure event-driven design was supposed to prevent in the first place. [pause short]
+
+Second, adding a new publisher-to-subscriber connection means both sides, or at least the setup code, must know both types. [pause short] A brand new, unrelated module can't announce that it cares about orders without someone manually wiring it to OrderService. [pause short]
+
+Third, the setup code becomes a single, enormous file of manual wiring. [pause short] Every publisher and subscriber pair in the entire application has to be connected line by line, [pause short] growing larger without bound as the application grows. [pause short]
+
+Here's how the solution works. [pause short] An event aggregator breaks the direct relationship entirely. [pause short] Every publisher and every subscriber depends on exactly one thing: the aggregator's interface. [pause short] A brand new analytics module can subscribe to OrderShipped the moment it's written, [pause short] with zero changes anywhere else in the codebase, [pause short] not to OrderService, not to the setup code, and not to any other subscriber. [pause short] The aggregator is the only shared dependency, [pause short] and it's a generic, reusable piece of infrastructure that you write once to serve every publish and subscribe relationship in the application for any event type. [pause short]
+
+Here's the key insight. [pause short] This achieves the same underlying goal as custom events by decoupling publishers from subscribers, [pause short] but takes it one step further. [pause short] Custom events decoupled subscribers from each other. [pause short] An event aggregator additionally decouples subscribers from the publisher's specific type. [pause short] The publisher doesn't even need its own event declaration anymore, [pause short] because Publish of T Event replaces it uniformly for every event type. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the structure of direct events versus an event aggregator. [pause short]
+
+Under direct events, an analytics module needs direct references to OrderService, InventoryService, and AuthService, [pause short] coupling it directly to every publisher it cares about. [pause short]
+
+Under an event aggregator, the analytics module needs only I Event Aggregator. [pause short] It subscribes to OrderShipped, StockLow, and UserLoggedIn through that single hub, [pause short] coupling it to just one shared abstraction instead of any specific publisher. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's build a simple event aggregator step by step. [pause short]
+
+Step one is to define the abstraction. [pause short] We create an interface called I Event Aggregator with two generic methods: [pause short] Publish of T Event taking an event object named evt, [pause short] and Subscribe of T Event taking an Action of T Event handler. [pause short] Both operations use generics over the event's own type, [pause short] so one interface handles every possible event type forever without needing any code changes when you add new events. [pause short]
+
+Step two is to store handlers keyed by event type. [pause short] We declare a private, read-only dictionary mapping Type to a List of Delegate, called subscribers. [pause short] Calling type of T Event serves as the key, [pause short] and every handler subscribed to that exact event type is stored inside its list. [pause short]
+
+Step three is implementing Subscribe to add a handler. [pause short] When Subscribe of T Event is called, it gets the type key for T Event. [pause short] If the dictionary doesn't have a list for that key yet, it creates a new List of Delegate. [pause short] Then it adds the passed-in handler to that list. [pause short]
+
+Step four is implementing Publish to call every subscribed handler. [pause short] When Publish of T Event is called, it looks up the list for T Event. [pause short] If no handlers exist for that type, it returns. [pause short] Otherwise, it copies the list to an array and calls each handler by casting it to Action of T Event and invoking it with the event object. [pause short]
+
+Notice that neither Publish nor Subscribe mentions OrderService, Analytics, or any specific application type. [pause short] The aggregator itself never needs to know what event types exist in advance. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a complete simple example in code. [pause short]
+
+We define our I Event Aggregator interface and the Event Aggregator class with its dictionary of types to delegate lists, [pause short] exactly as we just described. [pause short]
+
+Next, we define a plain record type called UserSignedUp containing a single string property for Email. [pause short]
+
+In our Program class inside the Main method, we create an instance of Event Aggregator as an I Event Aggregator called bus. [pause short]
+
+We subscribe two unrelated handlers to UserSignedUp. [pause short] The first handler prints a welcome email message to the screen with the user's email address. [pause short] The second handler prints an analytics message recording the signup for that email address. [pause short]
+
+Then we call bus dot Publish, passing a new UserSignedUp record for sam at example dot com. [pause short]
+
+When this code runs, the welcome email message prints first, followed immediately by the analytics message. [pause short]
+
+The code calling bus dot Publish has no idea that a welcome email handler or an analytics handler even exists. [pause short] Both subscribers found out about UserSignedUp purely by subscribing to the type through the shared bus, [pause short] with zero direct references to whoever eventually published it. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's rebuild an order fulfillment scenario using an event aggregator. [pause short]
+
+Imagine three completely independent classes in separate parts of your codebase: OrderFulfillmentService, AnalyticsModule, and NotificationModule. [pause short] None of them reference each other, or even know the other two exist. [pause short]
+
+First, we define a plain record called OrderShipped with properties for OrderId as an integer, TrackingNumber as a string, and OrderTotal as a decimal. [pause short]
+
+Second, we write OrderFulfillmentService, our publisher. [pause short] Its constructor accepts an I Event Aggregator named bus. [pause short] Inside its ShipOrder method, it formats a tracking number string, performs its internal shipping logic, and calls bus dot Publish with a new OrderShipped event holding the order ID, tracking number, and total. [pause short]
+
+Third, we write AnalyticsModule, our first subscriber. [pause short] Its constructor accepts I Event Aggregator and immediately subscribes to OrderShipped, [pause short] printing a message recording the order total and order ID for analytics whenever an order ships. [pause short] It never mentions OrderFulfillmentService. [pause short]
+
+Fourth, we write NotificationModule, our second subscriber. [pause short] Its constructor also takes I Event Aggregator and subscribes to OrderShipped, [pause short] printing a notification message with the order ID and tracking number. [pause short] It never mentions AnalyticsModule or OrderFulfillmentService. [pause short]
+
+Finally, in our Program Main method, we create the shared bus instance. [pause short] We construct AnalyticsModule and NotificationModule passing the bus, [pause short] and then construct OrderFulfillmentService passing the same bus. [pause short] Calling ShipOrder with an order ID of twenty hundred and two and a total of eighty-nine dollars and ninety-nine cents outputs both the analytics recording and the notification tracking message. [pause short]
+
+Compare this to traditional direct event wiring, where setup code had to manually connect orderService dot OrderPlaced plus equals inventoryUpdater dot HandleOrderPlaced, naming both types explicitly. [pause short] Here, the setup code constructs each module with the shared bus. [pause short] No single line of setup code names both a publisher and a subscriber together. [pause short] If you add a brand new FraudDetectionModule tomorrow, neither OrderFulfillmentService nor any existing subscriber requires a single line of change. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a radio station, not a phone call. [pause short]
+
+Earlier, we pictured a central notice board. [pause short] An event aggregator goes one step further: it's like a radio station for the whole building, broadcasting on many different channels, where each channel is an event type. [pause short]
+
+A department that wants order updates doesn't need to know which office originally announced them, [pause short] it tunes its radio to the OrderShipped channel. [pause short] The station itself doesn't know or care who's listening on any channel, [pause short] and a brand new department can start tuning in tomorrow without the station's engineers touching a single wire. [pause short]
+
+Every publisher and every subscriber only ever needs to know about the radio station, never about each other. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+An event aggregator isn't new machinery inside the C L R runtime. [pause short] It's built using standard generics, an ordinary dictionary, and standard delegate calls. [pause short] But a few implementation details are important to understand. [pause short]
+
+First, type identity is the routing key. [pause short] Calling type of T Event is what connects a Publish of OrderShipped call to every Subscribe of OrderShipped handler. [pause short] There's no string matching or method reflection, just a fast dictionary lookup using the C L R Type object. [pause short]
+
+Second, copying the handler list before iterating is essential. [pause short] Converting the subscriber list to an array with dot ToArray inside Publish takes a snapshot. [pause short] If a handler subscribes or unsubscribes while another handler is currently running, [pause short] modifying the live list during iteration would throw an error or cause unexpected behavior. [pause short]
+
+Third, execution is synchronous and in-process. [pause short] Just like a standard C sharp event, Publish calls every handler on the calling thread, in subscription order, before returning. [pause short] An event aggregator is a routing mechanism, not a background threading or queueing system. [pause short]
+
+Fourth, object lifetime still matters. [pause short] An aggregator that lives for the entire application, such as a singleton in a dependency injection container, holds a strong reference to every handler subscribed to it. [pause short] If a short-lived subscriber fails to unsubscribe, it creates a memory leak, [pause short] keeping the subscriber alive in memory just like a direct event subscription. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's address the confusion around the term message bus. [pause short]
+
+People sometimes call an event aggregator an in-process message bus, [pause short] but it's completely different from distributed message queues or brokers like Rabbit M Q, Kafka, or Azure Service Bus. [pause short] The event aggregator lives entirely inside one process's memory. [pause short] It has no durability, meaning if an event is published when nobody is subscribed, that event is immediately lost and cannot be replayed later. [pause short] It also involves zero network communication. [pause short] Unless someone specifically mentions distributed message queues or a product like Kafka, [pause short] an event aggregator in a codebase refers to this in-process memory pattern. [pause short]
+
+Here's a second common point of confusion. [pause short] An event aggregator does not replace the standard C sharp event keyword everywhere. [pause short] When a class has one well-known set of subscribers, such as a UI control's Click event or a domain object's StatusChanged event, [pause short] a standard C sharp event is still the right tool. [pause short] An aggregator earns its keep when you have many independent, unrelated subscriber modules where direct references between them create a heavy maintenance burden. [pause short] Using an aggregator for a simple two-party interaction adds unnecessary complexity. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is assuming the aggregator is durable or asynchronous by default. [pause short] It's a mistake to publish an event and expect a subscriber that registers a moment later to receive past events, [pause short] or to assume Publish returns immediately while handlers run in the background. [pause short] Remember that it's synchronous and has zero memory of past events. [pause short] A subscriber must be registered before Publish is called to receive that event. [pause short]
+
+The second mistake is forgetting to unsubscribe from an aggregator that lives for the whole application. [pause short] If a short-lived object subscribes in its constructor and is discarded without unsubscribing, [pause short] the aggregator's internal dictionary keeps holding onto it, leaking memory. [pause short] Always unsubscribe explicitly when a subscriber's lifetime ends, [pause short] or design your subscription API to return an I Disposable token that unsubscribes automatically when disposed. [pause short]
+
+The third mistake is forcing every single call in an application through the aggregator for consistency. [pause short] Using Publish and Subscribe for simple, direct, two-party interactions that could be expressed clearly with a direct method call or dedicated event adds unnecessary indirection. [pause short] Reserve the aggregator for genuinely decoupled, many-to-many communication across modules. [pause short] Direct calls remain easier to read and debug. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use an event aggregator when multiple unrelated modules across a growing application need to react to the same events without depending directly on whichever module raises them. [pause short]
+
+Use it when you expect new publishers and subscribers to be added independently over time by different teams without modifying shared setup code. [pause short]
+
+Skip it for simple, stable, two-party relationships where a standard C sharp event is simpler and allows code tools to find all references easily. [pause short]
+
+Skip it also for communication across separate applications or servers, [pause short] which requires dedicated message brokers capable of handling offline subscribers and surviving system crashes. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Standard events decouple subscribers from each other, but subscribers still depend on the publisher's type. [pause short]
+
+An event aggregator decouples both sides so that publishers and subscribers depend only on I Event Aggregator, never on each other. [pause short]
+
+Publish and Subscribe act as a reusable, type-routed version of a custom event. [pause short]
+
+It remains synchronous, in-process, and non-durable, requiring the same subscription lifetime discipline as standard events. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+An event aggregator is a shared, injectable service with Publish of T Event and Subscribe of T Event, allowing publishers and subscribers to communicate without direct references to each other. [pause short]
+
+It routes events by type using an internal dictionary keyed by Type, making it reusable across any event type without custom event declarations. [pause short]
+
+It eliminates many-to-many coupling between modules, though it trades away some direct code navigation features in development tools. [pause short]
+
+It operates synchronously in-process with no built-in durability, so it isn't a substitute for distributed message queues. [pause short]
+
+Subscription lifetime discipline still applies: short-lived subscribers must unsubscribe to prevent memory leaks. [pause short]
+
+That's the end of this lesson on event aggregation. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

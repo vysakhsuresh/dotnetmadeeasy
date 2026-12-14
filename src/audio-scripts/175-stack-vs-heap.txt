@@ -1,0 +1,135 @@
+Stack versus heap. [pause short] In this lesson, you'll learn the precise rules for when data lives on the stack versus the heap, [pause short] why reference types always live on the heap, [pause short] and how to trace through real code to see exactly what lives where. [pause short]
+
+Saying that value types live on the stack is the single most common oversimplification in all of C sharp. [pause short] Back in the Foundations lessons, you learned that value types are copied, while reference types are shared. [pause short] You probably also picked up the handy shorthand: value types live on the stack, and reference types live on the heap. [pause short] That rule of thumb helped you get through two entire books of lessons just fine. [pause short] But here's the truth: that's not actually what the C sharp language specification guarantees. [pause short] And that rule starts making completely wrong predictions the moment you run into closures, iterators, or async methods. [pause short]
+
+Now that you understand how the heap really works, [pause short] including generations, bump allocation, and garbage collection roots from our last three lessons, [pause short] you're ready for the precise rule instead of the beginner approximation. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple picture. [pause short] The stack and the heap are two completely different regions of memory. [pause short] They serve different purposes, and their memory is cleaned up in entirely different ways. [pause short]
+
+The stack is a simple region of memory that belongs to one single thread. [pause short] It grows and shrinks in strict last in, first out order as your methods are called and return. [pause short] The space on it is reclaimed instantly and automatically the moment a method finishes, [pause short] with zero involvement from the garbage collector. [pause short]
+
+The heap, on the other hand, is the shared pool managed by the garbage collector. [pause short] Objects placed on the heap stick around until the garbage collector proves that your program can't reach them anymore. [pause short]
+
+Now here's the technical definition, stated with complete precision. [pause short] The C sharp language specification and the E C M A C L I specification don't actually mandate where a value type's storage must live. [pause short] Saying value types go on the stack is just a common implementation choice that the mainstream dot net runtime makes for one specific, common case. [pause short] It isn't a hard language rule you can always count on. [pause short]
+
+In practice, on the mainstream dot net runtime, a local value-type variable or method parameter typically lives on the stack. [pause short] But that's only true unless it's captured by a closure, [pause short] used inside an iterator with yield return, [pause short] held inside an async method's state machine, [pause short] or declared as a field of an object that's already on the heap. [pause short] In any of those cases, the value type lives wherever its container lives, [pause short] which means it lives on the heap. [pause short]
+
+Reference types, by contrast, are always allocated on the heap, full stop. [pause short] There are no exceptions to that rule. [pause short] The only thing belonging to a reference type that can live on the stack is the reference itself, [pause short] which is just the pointer pointing to the object on the heap. [pause short] The object itself never lives on the stack. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why we have both regions, think about the problem the runtime would face without a stack. [pause short]
+
+Imagine if every single value, [pause short] every integer, every loop counter, and every quick calculation, [pause short] had to be tracked and cleaned up by the garbage collector on the heap. [pause short] The garbage collector would have an enormous amount of work to do. [pause short] Even the cheapest, most temporary values would slow down your program with collection overhead. [pause short] But local values that exist only inside a single method call don't need the garbage collector at all. [pause short] We already know their exact lifetime ahead of time: [pause short] they live only as long as that method runs. [pause short]
+
+The stack is the solution that exploits that known lifetime. [pause short] Because the stack works in strict last in, first out order, [pause short] where the most recently called method is always the first one to return, [pause short] reclaiming that method's memory is effortless. [pause short] The runtime just moves an internal pointer back. [pause short] There's no tracing, no checking who references what, and no garbage collection work at all. [pause short] It's even cheaper than the Gen zero bump allocation we covered recently, [pause short] because there's no collection cycle needed. [pause short] The exact moment to free the memory is already known. [pause short]
+
+Here's the catch: [pause short] that trick only works when a value's lifetime perfectly matches its method call. [pause short] The moment a value needs to outlive the method that created it, [pause short] like when a closure captures it or an async method needs it to survive across an await, [pause short] strict stack discipline can't keep it safe. [pause short] In those situations, the runtime has no choice. [pause short] It gives the value a home on the heap instead, [pause short] so its lifetime can be tracked by reachability just like any other heap object. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two side by side. [pause short]
+
+The stack belongs to a single thread and works in strict last in, first out order. [pause short] Its memory is cleaned up instantly when a method returns, with no garbage collector involved. [pause short] It holds ordinary local value types, method parameters, and references pointing to heap objects. [pause short] Each thread gets a fixed, relatively small stack, [pause short] and if your code recurses too deeply, you'll hit a Stack Overflow Exception. [pause short]
+
+The heap is shared across your entire process and is managed by the garbage collector, [pause short] using the generations, roots, and reachability rules we've been learning about. [pause short] Memory on the heap is only freed when the garbage collector determines that an object is unreachable. [pause short] The heap holds every reference-type object, [pause short] along with any value types that couldn't stay on the stack because they were captured, boxed, or embedded inside a heap object. [pause short] It has a much larger capacity and grows dynamically as your program needs more room. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace through a real method call, frame by frame, to see what goes where. [pause short]
+
+On the page, we have a class called Order, with an integer Id property and a decimal Total property. [pause short] Below it, we have a static method called ApplyDiscount, which takes two parameters: an integer called quantity, and a decimal called unitPrice. [pause short]
+
+Inside ApplyDiscount, the first line calculates a local decimal variable called subtotal, by multiplying quantity by unitPrice. [pause short] Next, it creates a new Order object, setting its Id to one and its Total to subtotal. [pause short] Then, it creates another local decimal called discount, setting it to point one if subtotal is greater than one hundred, or zero if it isn't. [pause short] Finally, it returns the discounted subtotal. [pause short]
+
+Now, let's look at what's where while ApplyDiscount is running. [pause short]
+
+On the stack, inside this method's frame, we have quantity and unitPrice. [pause short] They're method parameters and value types, so they live directly on the stack. [pause short] We also have subtotal and discount, which are local value types, so they live directly on the stack too. [pause short] Finally, the variable named order lives on the stack, [pause short] but remember, order is just a reference, a pointer, that points over to the heap. [pause short]
+
+Over on the heap sits the actual Order object. [pause short] That includes its object header, its integer Id field, and its decimal Total field. [pause short] Notice that! [pause short] Even though Total is a decimal, which is a value type, it's a field of a heap-allocated object. [pause short] So it lives inline, on the heap, right inside that Order object. [pause short]
+
+When ApplyDiscount finishes and returns, watch what happens. [pause short] The entire stack frame, [pause short] including quantity, unitPrice, subtotal, discount, and the order reference, [pause short] is instantly reclaimed with zero garbage collection work. [pause short] Meanwhile, the Order object on the heap is left behind. [pause short] Assuming nothing else holds a reference to it, it becomes unreachable and quietly waits for a future garbage collection run. [pause short]
+
+Notice the key lesson here: [pause short] subtotal is a decimal on the stack, [pause short] but order dot Total is also a decimal, and it lives on the heap. [pause short] It's the exact same data type, but with completely different storage locations, [pause short] because one is an independent local variable, while the other is a field embedded inside a heap object. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's see what happens when an ordinary, stack-bound value type gets moved to the heap. [pause short]
+
+On the page, there's a method called MakeCounter that returns a Func of int. [pause short] Inside MakeCounter, we declare an integer called count, set to zero. [pause short] It looks like a completely ordinary local integer. [pause short] But then, the method returns a lambda expression: [pause short] arrow plus plus count. [pause short]
+
+When you call MakeCounter, you get back that counter function. [pause short] Calling it once prints one. [pause short] Calling it a second time prints two. [pause short] The count variable is still alive and incrementing! [pause short]
+
+Why did this happen? [pause short] Count is an integer, an ordinary value type. [pause short] By the beginner shorthand, you'd expect it to live on the stack and vanish the moment MakeCounter returns. [pause short] But the lambda expression captures count by reference, [pause short] and that lambda has to keep working long after MakeCounter's stack frame is gone. [pause short] Strict stack rules can't support that. [pause short]
+
+So the C sharp compiler, Roslyn, creates a hidden class behind the scenes to hold count. [pause short] It allocates an instance of that hidden class on the heap. [pause short] Both MakeCounter's local code and the returned lambda access count through that shared heap object. [pause short] The variable never changed its type, [pause short] but it changed its storage location, because the program needed it to live longer than its original method call. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+This exact pattern happens every day in ordinary A S P dot net Core code and async methods you've been writing for a while. [pause short]
+
+On the page, we have an async method called GetOrderTotalAsync, which takes an integer orderId and returns a Task of decimal. [pause short] At the top of the method, we declare a local decimal variable called total, set to zero. [pause short] Then, we await a call to our repository to fetch the order. [pause short] That await is a suspension point! [pause short] After the await finishes, we calculate the sum of the order items and store it in total, then return total. [pause short]
+
+Here's the secret behind that code: [pause short] the total variable has to survive the await. [pause short] When an await runs, the method pauses, [pause short] and execution might resume later on a completely different thread and call stack. [pause short] Every async method with an await is transformed by the compiler into a state machine. [pause short] Any local variable that needs to stay alive across an await becomes a field of that state machine object, [pause short] and that state machine is allocated on the heap. [pause short] So even though total is an ordinary decimal value type, it lives on the heap for the exact same reason our closure did: [pause short] its required lifetime didn't fit inside a single, uninterrupted stack frame. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between a sticky note and a filing cabinet. [pause short]
+
+The stack is like a sticky note on your desk. [pause short] You keep it only while you're actively working on one specific task. [pause short] The moment you finish that task, you throw the sticky note in the bin. [pause short] There's no thinking required, because you know the exact second it stops being useful: [pause short] right when the task ends. [pause short]
+
+The heap is like a shared filing cabinet. [pause short] You put things in the cabinet because someone, somewhere in the office, might still need them later, [pause short] and you genuinely don't know ahead of time when they'll be done with them. [pause short] A filing clerk, the garbage collector, has to walk by periodically and ask if anyone is still using each file before throwing anything out. [pause short]
+
+The closure and async examples we just saw are the exact moments when a sticky note has to become a filed document. [pause short] You wrote down a number expecting to use it only for the current task. [pause short] But then you realized someone else needs that number after your current task is finished. [pause short] It can't be a disposable sticky note anymore, [pause short] it has to go into the filing cabinet so its lifetime can be tracked properly. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how the compiler makes these decisions, and what the stack really looks like under the hood. [pause short]
+
+First, remember that the stack is per-thread, fixed-size, and simple. [pause short] Each managed thread gets its own stack, typically around one megabyte by default. [pause short] That's far smaller than the heap, and it can't be resized while your app runs. [pause short] Every method call pushes a new frame holding its parameters and local value types, [pause short] and returning pops that frame off using pure pointer math. [pause short] If your code recurses too deeply and runs out of that one megabyte, you get a Stack Overflow Exception. [pause short]
+
+Second, this decision is made at compile time by Roslyn, not at runtime. [pause short] The compiler runs static analysis to see which local variables are captured by lambdas, iterators, or async state machines. [pause short] Any captured variable gets rewritten into a field of a compiler-generated class or struct, which is allocated on the heap. [pause short] Everything else, the uncaptured local value types, compiles to genuine stack storage in the JIT compiler's output. [pause short] Your original C sharp source code looks the same, [pause short] but the generated machine code is completely different. [pause short]
+
+Third, this isn't a hard language guarantee. [pause short] The C sharp and E C M A C L I specifications describe how value types behave, like copying on assignment, [pause short] but they deliberately avoid locking down physical storage locations. [pause short] That gives runtime authors the freedom to optimize. [pause short] For example, the JIT compiler can choose to keep a small value type inside a C P U register for its entire life without ever touching the stack at all, [pause short] which is even faster. [pause short] That's why saying typically on the stack is accurate, [pause short] while saying always on the stack is a promise the specification never made. [pause short]
+
+Fourth, let's set a deliberate boundary for this lesson. [pause short] C sharp does provide advanced tools like stackalloc and Span of T to deliberately place data on the stack for extreme performance. [pause short] Those are powerful features with their own safety rules, [pause short] and they get their own dedicated lesson later in this book. [pause short] Today, we're focusing on where ordinary variables end up by default. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First: value types are always on the stack, and reference types are always on the heap. [pause short] As you've seen, the second half of that sentence is true: reference-type objects are always on the heap. [pause short] But the first half is the oversimplification we're replacing. [pause short] A value type typically lives on the stack for normal local variables, [pause short] but it lives on the heap whenever it's a field of a heap object, captured by a closure, used across an await, or boxed. [pause short] The word typically is doing real work there. [pause short]
+
+Second: if a value type is a field of a class, does the field live on the stack while the class lives on the heap? [pause short] No, it doesn't. [pause short] A value-type field is stored inline, right inside the memory layout of its containing object. [pause short] If the containing object lives on the heap, every single field inside it lives on the heap too. [pause short] That's why order dot Total lived on the heap alongside order dot Id, even though decimal is a value type. [pause short]
+
+Third: does this mean you should avoid closures and async methods to save performance? [pause short] Absolutely not! [pause short] Closures, iterators, and async methods are essential, idiomatic parts of modern C sharp. [pause short] The heap allocations they create are small, and as you learned in earlier lessons, modern dot net handles short-lived allocations very efficiently. [pause short] The goal here is to build an accurate mental model, not to make you afraid of everyday language features. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is assuming that a struct field never touches the heap. [pause short] You might hear someone argue that because something is a struct, it will never allocate heap memory. [pause short] But you must look at the context. [pause short] A struct embedded as a field in a class lives on the heap. [pause short] A struct inside an array lives on the heap inside that array's memory. [pause short] Only an independent, uncaptured local struct gets the pure stack benefit. [pause short]
+
+The second mistake is being surprised when capturing a loop variable in a lambda moves it to the heap. [pause short] If you assign a lambda to a delegate or return it, [pause short] every variable that lambda captures is silently placed inside a heap object. [pause short] While that's usually fine, it's worth keeping in mind inside tight, high-frequency loops where allocating closures over and over can add up. [pause short]
+
+The third mistake is using stack and value type as exact synonyms in technical conversations. [pause short] Saying put it on the stack when you mean make it a struct is inaccurate. [pause short] Always use precise language: a value type's default behavior for a local variable is stack storage, [pause short] but where it actually lives depends entirely on context. [pause short]
+
+[pause long] Why does this matter for your code? [pause short]
+
+In everyday C sharp, you don't choose between the stack and the heap manually. [pause short] The compiler and the JIT make those choices for you. [pause short] What changes today is your ability to reason about memory with real precision. [pause short]
+
+Now, you can correctly predict when a struct will trigger a heap allocation, such as when it's captured, boxed, or placed in a class. [pause short] You understand why an async method with local state that survives an await allocates a state machine on the heap. [pause short] You can clearly explain to a teammate why a Stack Overflow Exception happens from deep recursion on a fixed one-megabyte stack, [pause short] while an Out Of Memory Exception happens when the much larger garbage-collected heap runs out of room. [pause short] And this lesson sets up our very next topic: [pause short] boxing, which is the exact mechanism that deliberately wraps an otherwise stack-bound value type and moves it onto the heap. [pause short]
+
+As a rule of thumb: write clean, clear code and trust the compiler's defaults. [pause short] Reach for this precise mental model when you're profiling hot execution paths, inspecting closures in tight loops, or tracking down unexpected allocations. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Here's your new mental model. [pause short] Reference-type objects always live on the heap, with no exceptions, [pause short] though the reference pointing to them may live on the stack. [pause short] Local value types typically live on the stack, [pause short] unless they're captured by a closure, an iterator, an async state machine, or embedded as a field of a heap object. [pause short] When that happens, they live wherever their container lives. [pause short]
+
+The real question to ask isn't just, is this a value type or a reference type? [pause short] The real question is: does this value's lifetime match its declaring method's call frame, [pause short] or does something need it to outlive that frame? [pause short] The stack only works when the answer is yes, it matches the frame. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The C sharp and C L I specifications don't mandate where value types physically live, [pause short] living on the stack is just a common runtime optimization. [pause short] In practice, local value types are typically stack-allocated, [pause short] but they move to the heap if captured by closures, iterators, async state machines, or embedded in heap objects. [pause short] Reference-type objects are always heap-allocated, without exception. [pause short] The stack is lightning fast because its last in, first out cleanup needs no garbage collection tracing. [pause short] And tools like stackalloc and Span of T exist for deliberate stack allocation when you need advanced performance later on. [pause short]
+
+That's the end of this lesson on stack versus heap. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,161 @@
+JIT compilation. [pause short] In this lesson, you'll learn how dot net decides which methods are worth optimizing, [pause short] and how tiered compilation gives you both fast startup and top-tier speed. [pause short]
+
+The jit doesn't optimize everything equally. [pause short] It places a bet on which methods are worth the extra effort, [pause short] and it usually bets right. [pause short]
+
+Earlier, you heard that the jit compiles I L to native code in tiers. [pause short] That was the high-level summary. [pause short] Now let's answer the question every curious developer asks sooner or later. [pause short] If full optimization makes code run faster, [pause short] why doesn't the jit just fully optimize every single method right from the start? [pause short]
+
+The honest answer is that optimization isn't free. [pause short] It costs C P U time and memory to compute those optimizations. [pause short] In a typical program, [pause short] most methods only run a handful of times in their entire life. [pause short] Spending heavy optimization effort on a method that runs twice is pure waste. [pause short] But spending that effort on a method that runs ten million times pays off enormously. [pause short] The jit's whole design is built around figuring out, [pause short] automatically and cheaply, [pause short] which methods belong in which bucket. [pause short]
+
+In this lesson, you'll go deep into how tiered compilation makes that choice, [pause short] what Dynamic P G O adds to it, [pause short] and why this trade-off works so well for real-world apps. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] J I T stands for Just In Time. [pause short] JIT compilation is the C L R translating your I L code into native machine code, [pause short] one method at a time, [pause short] at the exact moment each method is first called, [pause short] and not a moment before. [pause short] Tiered JIT means the runtime doesn't just create one version of that native code. [pause short] It can produce a quick, rough version first, [pause short] and later replace it with a slower-to-build, [pause short] faster-to-run version, [pause short] but only for methods that prove they're worth the extra work. [pause short]
+
+Now for the technical definition. [pause short] Modern dot net uses a two-tier strategy by default, [pause short] which has been turned on since dot net Core three point zero. [pause short]
+
+The first tier is Tier 0, [pause short] also known as QuickJit. [pause short] It uses minimal optimization. [pause short] It skips inlining for most calls, [pause short] and uses a basic approach to placing values in processor registers. [pause short] Because it skips those heavy calculations, [pause short] it produces native code very quickly, [pause short] minimizing the time it takes for your app to start executing. [pause short] Tier 0 code is also fitted with a call counter, [pause short] and since dot net eight, [pause short] lightweight profiling probes for Dynamic P G O. [pause short]
+
+The second tier is Tier 1, [pause short] which is fully optimized. [pause short] Here, the jit applies aggressive inlining, [pause short] smarter register allocation, [pause short] and deep loop optimizations. [pause short] It takes longer to generate this code, [pause short] but that cost is paid only once, [pause short] and only for methods that earned it. [pause short] Starting in dot net eight, [pause short] Tier 1 is also guided by real profiling data gathered through Dynamic P G O. [pause short]
+
+Promoting a method from Tier 0 to Tier 1 happens automatically on a background thread, [pause short] once the number of calls crosses an internal threshold. [pause short] The exact threshold is an internal detail that can change between dot net releases, [pause short] but the concept is clear. [pause short] A method called once stays at Tier 0 forever, [pause short] while a method called millions of times in a tight loop gets promoted almost immediately. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Tiered compilation exists because there's a real tension between startup time and running speed. [pause short]
+
+Picture the two extremes a jit compiler could choose. [pause short]
+
+The first extreme is to always fully optimize every method on its very first call. [pause short] If you do that, [pause short] every single method pays the full price of heavy optimization before it can run at all. [pause short] That includes setup methods called once during startup and never touched again. [pause short] For a large app, like a big A S P dot net Core web service that touches thousands of methods while starting up, [pause short] this can add noticeable seconds before the server can handle its very first request. [pause short]
+
+The second extreme is to never optimize, [pause short] always generating the fastest possible rough code. [pause short] Startup feels snappy, [pause short] but a hot loop that runs for the next six hours never gets the benefit of inlining, [pause short] smart register use, [pause short] or loop tuning. [pause short] You leave real performance on the table for the entire lifetime of your process. [pause short]
+
+Neither extreme is right for a server app that wants both a fast startup and high throughput over time. [pause short]
+
+Tiered compilation solves this tension by refusing to commit to either extreme upfront. [pause short] Every method gets the cheap, fast-to-compile version first, [pause short] so nothing holds up your startup. [pause short] Then, only the methods that run often enough to actually matter get the expensive treatment. [pause short] And by the time that happens, [pause short] the runtime has already watched how the method behaves in real life, [pause short] letting it make even smarter optimization choices than an ahead-of-time compiler ever could. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's trace a method's journey through the tiers. [pause short]
+
+First, the method is called for the very first time. [pause short] No native machine code exists yet, [pause short] so the C L R sends the call to the jit. [pause short]
+
+Second comes Tier 0 QuickJit compilation. [pause short] The jit quickly produces native code with minimal optimization, [pause short] and attaches an internal call counter. [pause short]
+
+Third, the method runs at Tier 0, [pause short] and its call count accumulates. [pause short] For most methods in a typical app, [pause short] this is where they live and die. [pause short]
+
+Fourth, if the call counter crosses the internal threshold, [pause short] the runtime queues the method for Tier 1 compilation on a background thread. [pause short] Since dot net eight, [pause short] real profiling data collected at Tier 0 feeds straight into this recompilation. [pause short]
+
+Fifth, the new Tier 1 native code is installed, [pause short] and future calls use it. [pause short] It's fully optimized, [pause short] guided by real profile data, [pause short] and barring rare edge cases, [pause short] it won't need to be compiled again. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through an example step by step. [pause short]
+
+In step one, the first call triggers Tier 0. [pause short] Imagine a small method called CalculateDiscount, [pause short] which takes a price and a boolean flag called isMember. [pause short] If isMember is true, [pause short] it returns the price multiplied by zero point nine, [pause short] otherwise, it returns the original price. [pause short] The first time CalculateDiscount is called, [pause short] the jit generates Tier 0 native code for it immediately. [pause short] It doesn't spend time deciding whether to inline the calculation or how to pack registers. [pause short] The method runs correctly, [pause short] just not at maximum speed yet. [pause short]
+
+In step two, the call count builds up. [pause short] If this method sits behind a busy online checkout endpoint that gets hit thousands of times a minute, [pause short] its counter climbs rapidly. [pause short] The C L R keeps track of these calls specifically to spot hot methods. [pause short]
+
+In step three, the threshold is crossed, [pause short] triggering background recompilation. [pause short] The runtime schedules Tier 1 compilation for CalculateDiscount on a separate background thread. [pause short] Your checkout requests keep running on the existing Tier 0 code in the meantime. [pause short] There's no pause, [pause short] no hiccup, [pause short] and nothing your code has to wait for. [pause short]
+
+In step four, Dynamic P G O uses real observed behavior. [pause short] P G O stands for Profile-Guided Optimization. [pause short] While CalculateDiscount was running at Tier 0, [pause short] lightweight probes recorded facts about how it was actually used. [pause short] For example, [pause short] it noticed whether isMember was almost always true in production, [pause short] or which exact class flowed through a method call. [pause short] When Tier 1 compiles the method, [pause short] it uses that real data. [pause short] It can arrange the machine code branches so the common case runs straight through without needing a processor jump, [pause short] while keeping a safe fallback in place for the rare case. [pause short]
+
+In step five, the Tier 1 code quietly takes over. [pause short] Once the background compilation finishes, [pause short] the C L R updates the method's entry point to point to the new native code. [pause short] Any calls already running finish on the old code, [pause short] and all new calls run the optimized version. [pause short] From your C sharp code's perspective, [pause short] nothing changed at all, [pause short] except the method suddenly got faster. [pause short]
+
+[pause long] A simple example. [pause short]
+
+You can see tiering in action by timing code execution, [pause short] though keep in mind this is an illustration rather than a formal benchmark. [pause short]
+
+On the page, there's a method called SumOfSquares that takes an integer n. [pause short] It loops from zero up to n, [pause short] adding the square of each number to a running total, [pause short] and returns that total. [pause short]
+
+The code starts a Stopwatch, [pause short] calls SumOfSquares with fifty million, [pause short] and prints the elapsed milliseconds. [pause short] That first call includes both the time to jit compile the method at Tier 0 [pause short] and the time to run that Tier 0 code. [pause short]
+
+Then the code resets the Stopwatch, [pause short] calls SumOfSquares with fifty million again, [pause short] and prints the elapsed milliseconds for the later call. [pause short] After enough iterations have triggered promotion to Tier 1, [pause short] that later call runs measurably faster. [pause short] It's the exact same C sharp method and the exact same I L, [pause short] but running on genuinely different, [pause short] more optimized native machine code. [pause short]
+
+This is why proper benchmarking tools, like Benchmark dot net, [pause short] always run a warm-up phase before recording measurements. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Comparing two different app setups shows why tiering is tuned automatically rather than using one fixed rule. [pause short]
+
+First, think of a long-running order-processing A P I. [pause short] It's deployed once, [pause short] runs for days or weeks, [pause short] and handles millions of customer requests. [pause short] Tiered jit is practically ideal here. [pause short] Startup is fast, [pause short] and the handful of truly hot methods, [pause short] like jason deserialization, [pause short] calculating order totals, [pause short] or database lookups, [pause short] quickly earn promotion to Tier 1. [pause short] Dynamic P G O tunes those hot paths specifically for your app's actual live traffic. [pause short]
+
+Now contrast that with a short-lived cloud function, like an Azure Function that wakes up to resize a single uploaded image. [pause short] The process might handle one request and shut down immediately. [pause short] Here, most methods never accumulate enough calls to reach Tier 1. [pause short] The whole run happens on Tier 0 code. [pause short] For short-lived jobs like this, [pause short] engineering teams often look at technologies like ReadyToRun, [pause short] which precompiles native code ahead of time, [pause short] skipping Tier 0 jit work at startup because Tier 1 would never have time to kick in anyway. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an orchestra handed a brand-new piece of music five minutes before the curtain goes up. [pause short]
+
+For most passages, [pause short] which are played once, briefly, in the background, [pause short] the musicians sight-read. [pause short] They play competently on the first pass with zero rehearsal. [pause short] That's Tier 0. [pause short] The audience doesn't mind, [pause short] because those passages don't repeat and don't define the piece. [pause short]
+
+But if the conductor notices a central recurring theme, [pause short] played over and over throughout the symphony, [pause short] that passage gets pulled aside for serious rehearsal. [pause short] The musicians refine their timing, [pause short] balance the volume, [pause short] and tighten coordination. [pause short] That's Tier 1. [pause short] The investment is worth it because that theme will be heard dozens of times. [pause short]
+
+Dynamic P G O is like the conductor listening during those initial sight-reading passes. [pause short] The conductor hears which instruments come in slightly early, [pause short] and where the rhythm naturally wants to push forward. [pause short] They use what actually happened in the room to guide the rehearsal, [pause short] instead of rehearsing blindly from the sheet music alone. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at the mechanics inside the runtime. [pause short]
+
+First, call counting is built right into the Tier 0 native code itself. [pause short] Methods compiled at Tier 0 include a tiny snippet of native instructions that bumps an internal counter on every call. [pause short] That counter has a small, real cost, [pause short] which is another reason Tier 0 isn't free, [pause short] and why rarely-called methods aren't worth promoting. [pause short]
+
+Second, recompilation runs on a dedicated background thread. [pause short] When a method is promoted, [pause short] Tier 1 compilation happens alongside your program's normal work. [pause short] It doesn't sit on the critical path of the web request or user click that triggered it. [pause short] Once the new code is ready, [pause short] the runtime atomically patches the method pointer so that all future calls use the optimized version. [pause short]
+
+Third, some methods skip tiering altogether. [pause short] Very small, simple methods, [pause short] or methods the jit knows aren't good candidates for tiering, [pause short] might get compiled directly with full optimization. [pause short] Methods with loops might also get promoted more eagerly, [pause short] because a single long-running loop can do enough work to justify optimization right away. [pause short] These are internal heuristics that the dot net team tunes continuously. [pause short]
+
+Fourth, Dynamic P G O instruments, then specializes. [pause short] At Tier 0, an instrumented version records branch choices [pause short] and the actual concrete types passing through interface or virtual calls. [pause short] Tier 1 compilation reads those records. [pause short] It can replace an indirect interface call with a direct call to the single concrete class that was actually observed in practice, [pause short] while keeping a safety check in case a different class ever appears. [pause short] Dynamic P G O has been turned on by default since dot net eight, [pause short] and it's a natural refinement of the tiering pipeline. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common misunderstandings. [pause short]
+
+First, thinking Tier 0 means unoptimized, terrible code. [pause short] Tier 0 is less optimized than Tier 1, [pause short] but it's not bad code. [pause short] It's still correct, reasonably efficient machine code. [pause short] It just skips the most expensive optimization passes, like heavy inlining and advanced register allocation. [pause short] For most methods in your app that only run a few times, [pause short] Tier 0 is completely fine, [pause short] and the performance difference is invisible. [pause short]
+
+Second, thinking Dynamic P G O is a special feature you have to enable. [pause short] Starting in dot net eight, [pause short] Dynamic P G O is on by default. [pause short] It's not a setting you have to remember to turn on. [pause short] It's useful to know about so you understand why Tier 1 code makes such surprisingly clever decisions, [pause short] basing its tuning on real runtime behavior rather than just looking at static I L. [pause short]
+
+Third, confusing tiered compilation with ReadyToRun. [pause short] Tiered jit happens live, at runtime, [pause short] on the machine running your app, [pause short] adapting based on real call counts. [pause short] ReadyToRun, on the other hand, [pause short] bakes native code ahead of time when you publish your app, [pause short] before it ever sees live traffic. [pause short] ReadyToRun is a way to skip Tier 0 jit work during startup. [pause short] It doesn't replace tiering, [pause short] because the runtime can still promote hot ReadyToRun methods to Tier 1 later on, [pause short] guided by Dynamic P G O. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is benchmarking without a warm-up phase. [pause short] If you write a quick Stopwatch loop that calls a method once or twice and then draw conclusions, [pause short] you're measuring Tier 0 compilation and cold execution. [pause short] Always call the method enough times to reach a steady state, [pause short] or use a proper tool like Benchmark dot net. [pause short] That way, you measure Tier 1 performance, [pause short] which is what matters once your app has been running for more than a few seconds. [pause short]
+
+The second mistake is trying to manually configure tiering for individual methods. [pause short] You don't need to hunt for C sharp attributes to force a method straight to Tier 1, [pause short] assuming faster is always better. [pause short] Trust the default heuristics for typical code. [pause short] They've been tuned against massive real-world workloads. [pause short] Manual knobs exist for rare, measured edge cases, [pause short] not as a standard fix for general performance questions. [pause short]
+
+The third mistake is confusing slow startup with a slow algorithm. [pause short] If you profile an app during startup and see lots of time spent in jit compilation across hundreds of methods, [pause short] don't assume your business logic is broken. [pause short] Distinguish jit warm-up cost, [pause short] which is compilation time paid once per method per process, [pause short] from algorithmic cost, [pause short] which is execution time paid on every call. [pause short] You fix startup by trimming the code path that runs during boot, [pause short] while you fix algorithmic issues with better data structures. [pause short]
+
+[pause long] Why does this matter for your code? [pause short]
+
+Tiered jit is on by default and self-tuning, [pause short] so you rarely need to make configuration choices about it. [pause short] But knowing how it works helps you understand your app's behavior. [pause short]
+
+You now know why the first minute of a load test often looks worse than steady-state results later on. [pause short] That's expected tiering behavior, not an error. [pause short]
+
+You understand why you must warm up code before running performance benchmarks. [pause short]
+
+You can reason clearly about when a short-lived process, like a command line tool or a quick serverless function, [pause short] might not benefit from Tier 1, [pause short] making ReadyToRun or Native A O T worth investigating. [pause short]
+
+And you understand why the exact same C sharp method can run at different speeds at different times in a process's life, [pause short] without you changing a single line of code. [pause short]
+
+As a rule of thumb, [pause short] don't try to outsmart the tiering system. [pause short] It already knows more about your program's real call patterns than you can guess. [pause short] Only reach for advanced jit settings after profiling proves there's a specific problem tiering isn't solving on its own. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Tier 0 means, get it running now. [pause short] Fast to compile, and good enough for most methods. [pause short]
+
+Tier 1 means, make the hot ones fast. [pause short] Slower to compile, but only paid for methods that prove their worth. [pause short]
+
+Dynamic P G O means, use what actually happened. [pause short] Tier 1 gets smarter by using data collected while running at Tier 0. [pause short]
+
+Remember, the jit places a bet on every method, [pause short] asking if it will run often enough to justify deep optimization. [pause short] And it keeps re-evaluating that bet live, [pause short] based on real call counts, [pause short] instead of guessing once and staying stuck. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Dot net jits I L to native machine code lazily, [pause short] per method, [pause short] on its first call. [pause short] Full ahead-of-time compilation isn't the default because it would slow down startup for optimizations that most methods never repay. [pause short]
+
+Tiered compilation balances startup speed against sustained throughput. [pause short] Tier 0 QuickJit gets your code running quickly, [pause short] while Tier 1 fully optimizes only the methods proven hot by real call counts. [pause short]
+
+Promotion between tiers happens automatically on a background thread, [pause short] without pausing your app or requiring code changes from you. [pause short]
+
+Dynamic P G O, enabled by default since dot net eight, [pause short] feeds real profiling data from Tier 0 into Tier 1 recompilation, [pause short] making optimization decisions smarter than static analysis alone. [pause short]
+
+And finally, this tiering system is why fair benchmarks need a warm-up phase, [pause short] why cold starts differ from steady-state speed, [pause short] and why short-lived apps benefit from exploring ReadyToRun or Native A O T. [pause short]
+
+That's the end of this lesson on JIT compilation. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

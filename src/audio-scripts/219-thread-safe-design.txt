@@ -1,0 +1,133 @@
+Thread safe design. [pause short] By the end of this lesson, you'll know how to shape your classes from the start so you don't have to spend your time patching concurrency bugs later. [pause short]
+
+The last few lessons were about reacting to problems. [pause short] We looked at race conditions and deadlocks, and we learned how to fix them with locks and timeouts. [pause short] That's useful, [pause short] but patching a bug isn't the same as designing a system well in the first place. [pause short] This lesson flips the toolkit around. [pause short] Instead of asking how to fix a bug, we're asking how to design a class so that most of those bugs never happen at all. [pause short]
+
+You'll learn a hierarchy of strategies, [pause short] starting with the strongest, which is immutability, [pause short] and moving down to minimizing shared state and encapsulating synchronization. [pause short] We'll also look at a real dot net convention for knowing which parts of a class are safe to use across threads, [pause short] and we'll finish by building a thread safe cache from the ground up. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Thread safe design means shaping your data and your A P I up front. [pause short] You want using the class from multiple threads to be either automatic, [pause short] or clearly documented and self contained. [pause short] The type should protect itself, [pause short] rather than trusting every single developer to remember to lock it correctly in every file they write. [pause short]
+
+To be more technical, [pause short] a type is thread safe if it behaves correctly [pause short] without the caller needing to add any external synchronization. [pause short] This means no race conditions, [pause short] no corrupted data, [pause short] and no crashes when multiple threads call its members at the same time. [pause short] Thread safe design is the discipline of achieving this on purpose, [pause short] rather than just adding lock statements whenever a bug pops up. [pause short]
+
+Here's the core message of the whole lesson. [pause short] The strongest and simplest way to make code thread safe is to make it so it doesn't need synchronization at all. [pause short] If an object has no mutable state after it's created, [pause short] it can be shared across any number of threads and read forever with zero locks and zero risk. [pause short] This is because a race condition requires state that can change, [pause short] and if nothing changes, there's no race. [pause short] Everything else we'll discuss is for those times when you genuinely can't avoid shared, changeable state. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that reactive locking doesn't scale when you're working in a team. [pause short] Imagine a class that has a public field, [pause short] like a Dictionary of string and int. [pause short] Now imagine there's a comment saying, remember to lock around this before using it from multiple threads. [pause short] That works only as long as every single developer, [pause short] on every single call, [pause short] in every single file, [pause short] forever, [pause short] reads and obeys that comment. [pause short] One missed spot [pause short] or one hurried bug fix [pause short] and you've got a live race condition. [pause short] The correctness of your whole system now depends on everyone's discipline, [pause short] rather than being enforced in one place. [pause short]
+
+That's why we need thread safety to be a property of the type itself. [pause short] Either there's nothing to protect, [pause short] or the type protects its own internals and gives the caller a safe contract. [pause short]
+
+The solution is a hierarchy of strategies. [pause short] We'll look at them from the strongest, [pause short] which eliminates risk entirely, [pause short] down to the weakest, [pause short] which just manages it. [pause short] You should always try to use the strongest option your design allows. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at these strategies side by side. [pause short]
+
+Strategy one is immutability. [pause short] This means no mutable state after construction. [pause short] Since nothing changes, there's nothing for a race condition to happen to. [pause short] This is the strongest approach because the risk is eliminated and no synchronization is needed. [pause short]
+
+Strategy two is minimizing shared state. [pause short] Here, you pass data through parameters and return values instead of using shared fields that multiple threads can reach. [pause short] This is a strong approach because there's less to protect in the first place. [pause short]
+
+Strategy three is encapsulated synchronization. [pause short] In this case, the class owns its own lock or uses a concurrent collection internally. [pause short] Callers just use a safe public A P I. [pause short] This is a good approach because correctness lives in one place, [pause short] not scattered across every caller. [pause short]
+
+Strategy four is caller managed synchronization. [pause short] This is where raw mutable state is exposed, [pause short] and every caller is expected to lock around it correctly from the outside. [pause short] This is the weakest approach because it's fragile and depends on every caller getting it right, forever. [pause short]
+
+Notice the pattern here. [pause short] As you go down the list, [pause short] more of the burden for correctness is pushed onto other people. [pause short] Good design means climbing as high up this list as possible. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's break down these strategies. [pause short]
+
+For strategy one, immutability, [pause short] you want no mutable state. [pause short] You can use readonly structs and records with init only properties for any type that represents a value rather than something that evolves. [pause short] An immutable instance can be read by any number of threads at once. [pause short] Since there's no write operation to race against, [pause short] it's automatically thread safe. [pause short]
+
+For strategy two, minimizing shared mutable state, [pause short] you should prefer parameters and return values over shared fields. [pause short] A local variable inside a method that isn't captured by anything else can't be raced on, [pause short] because nothing else can reach it. [pause short] By passing data through methods, [pause short] you keep state confined to a single call. [pause short] If you do need a field, [pause short] ask yourself if it really needs to be changeable, [pause short] and if it really needs to be reachable from more than one thread. [pause short]
+
+For strategy three, encapsulating necessary synchronization, [pause short] the class owns its own lock. [pause short] If a class needs shared internal state, [pause short] like a counter or a cache, [pause short] it should protect that state itself. [pause short] It can use a private lock or a concurrent collection and only expose a safe public A P I. [pause short] Callers never touch the raw field, [pause short] so they can't forget to lock it. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's make the difference between strategy three and four concrete. [pause short] Imagine a running total that multiple threads report progress to. [pause short]
+
+In strategy four, the caller manages the lock. [pause short] You'd have a class called Progress Tracker with a public integer called Completed. [pause short] This field is raw, public, and mutable. [pause short] Every single caller must remember to lock a shared lock object before incrementing that value. [pause short] This is fragile. [pause short]
+
+In strategy three, the synchronization is encapsulated. [pause short] You'd have a class called Progress Tracker with a private integer called underscore completed. [pause short] Instead of a public field, it has a method called Report One Completed. [pause short] Inside that method, it uses Interlocked dot Increment on the underscore completed field. [pause short] It also has a property called Completed that uses Volatile dot Read. [pause short] Now, every caller just calls the method. [pause short] There's no raw field to forget to protect. [pause short] The decision on how to synchronize was made once by the author, [pause short] in one place. [pause short]
+
+[pause long] Designing a thread safe cache from scratch. [pause short]
+
+Let's apply the whole hierarchy to a real world need: [pause short] a small in memory cache. [pause short]
+
+We'll create a sealed class called Simple Cache with two generic types, T Key and T Value. [pause short]
+
+First, we use strategy three. [pause short] We create a private readonly Concurrent Dictionary called underscore entries. [pause short] Because a Concurrent Dictionary handles its own internal locking, [pause short] this class doesn't need its own private lock object for getting and setting values. [pause short]
+
+Next, we provide a method called Try Get. [pause short] This calls Try Get Value on the internal dictionary. [pause short]
+
+Then, we have a method called Get Or Add. [pause short] This takes a key and a factory function. [pause short] It calls Get Or Add on the dictionary. [pause short] This is a single atomic operation. [pause short] It's not a separate check and then an add, [pause short] which would reintroduce a race condition. [pause short]
+
+We also add a Remove method that uses Try Remove, [pause short] and a Count property that returns the dictionary's count. [pause short]
+
+Looking at the design decisions, [pause short] no raw mutable field is ever exposed. [pause short] Every interaction goes through a safe method. [pause short] The synchronization is internal, [pause short] using a concurrent collection. [pause short] By using Get Or Add as one atomic operation, [pause short] we avoid the trap of composing two safe operations into one unsafe sequence. [pause short] Finally, the thread safety contract is explicitly written in the documentation, [pause short] so the caller doesn't have to guess. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a raw mutable public field as a cash box sitting on a counter. [pause short] Anyone walking by can reach in. [pause short] Whether the money stays correct depends entirely on every person remembering to be careful. [pause short]
+
+A class with encapsulated synchronization is like a bank vault with one teller window. [pause short] Customers never touch the cash. [pause short] They hand a request to the teller, [pause short] who follows the bank's internal procedures every single time. [pause short] The correctness lives in the vault's design, [pause short] not in the hope that customers behave. [pause short]
+
+And an immutable value is like a sealed, tamper evident envelope of cash. [pause short] Nobody can change what's inside once it's sealed, [pause short] so there's nothing to steal or corrupt, [pause short] no matter how many people pass it around. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+There's a real dot net convention you should know. [pause short] Across the Base Class Library, [pause short] an instance member is not guaranteed to be thread safe unless the documentation explicitly says so. [pause short] However, static members are generally expected to be safe for concurrent use. [pause short]
+
+This is why a plain List or Dictionary is documented as not thread safe for its instance members. [pause short] If two threads call Add on the same list at once, [pause short] you'll have a race condition. [pause short] That's why Concurrent Dictionary exists [pause short] to make an explicit promise about its instance members. [pause short]
+
+Let's summarize this in a table. [pause short] For instance members, the default expectation is that they are not thread safe unless documented otherwise, [pause short] like List dot Add. [pause short] For static members, they're generally expected to be safe, [pause short] like Math dot Max or string dot Concat. [pause short] And for explicitly documented instance members, [pause short] they're thread safe by design, [pause short] like the members of Concurrent Dictionary. [pause short]
+
+The practical rule is this: [pause short] never assume an instance member is safe just because it seems simple. [pause short] Check the documentation. [pause short] If it doesn't say it's safe, assume it isn't. [pause short] Either don't share it across threads, [pause short] or wrap it using the strategies from this lesson. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think that using a Concurrent Dictionary makes everything they do with it automatically safe. [pause short] That's not always true. [pause short] Each individual operation is safe in isolation. [pause short] But if you combine two safe operations yourself [pause short] like checking Contains Key and then setting a value, [pause short] you've recreated a check then act race. [pause short] That's why we use atomic operations like Get Or Add. [pause short]
+
+Second, thread safe doesn't mean any two operations can be called in any order and get the result you want. [pause short] A type can protect its internal state without guaranteeing the ordering of your business logic. [pause short] For example, [pause short] checking a balance and then withdrawing money across two separate safe calls can still race at the business level. [pause short] Thread safety protects the type's internals, [pause short] but it's not a substitute for designing atomic operations for your specific logic. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is exposing mutable state raw and just adding a comment saying, remember to lock. [pause short] Instead, encapsulate the synchronization inside the class so there's no raw state to mishandle. [pause short]
+
+The second mistake is assuming an instance member is safe because it seems simple. [pause short] Don't share a plain List or Dictionary across threads without checking the docs. [pause short] Default to assuming it's unsafe. [pause short]
+
+The third mistake is not documenting the thread safety contract you actually built. [pause short] If you build a thread safe class, [pause short] say so explicitly. [pause short] Or, if it's not thread safe, [pause short] tell the caller to synchronize it externally. [pause short] A clear decision is always better than silence. [pause short]
+
+[pause long] When should I use each strategy? [pause short]
+
+Use immutability whenever the type represents a value rather than an evolving thing. [pause short] This should be your first choice. [pause short]
+
+Minimize sharing whenever data can flow through parameters and return values instead of a shared field. [pause short]
+
+Use encapsulated synchronization when a type genuinely needs mutable, shared internal state. [pause short] Own the synchronization yourself. [pause short]
+
+And reserve caller managed synchronization for rare, well justified, and clearly documented cases. [pause short]
+
+As a rule of thumb, [pause short] before you write a single lock statement, [pause short] ask yourself if the data needs to be mutable at all, [pause short] and if it needs to be shared across threads at all. [pause short] Often, the answer to those questions will eliminate the need for the synchronization code entirely. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Thread safe design is about shaping the type so callers can't get it wrong, [pause short] instead of trusting them not to. [pause short] Remember that immutable state needs zero synchronization. [pause short] Less shared state means less to protect. [pause short] Necessary synchronization belongs inside the class. [pause short] Assume instance members are unsafe unless the docs say otherwise, [pause short] but assume statics are safe. [pause short] And remember that combining safe operations doesn't automatically make the whole sequence safe. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The strongest strategy is immutability, [pause short] which ties back to readonly structs and records. [pause short]
+
+Generally, you should minimize shared mutable state by preferring parameters and return values. [pause short]
+
+When synchronization is necessary, [pause short] encapsulate it inside the class. [pause short]
+
+Remember the dot net convention: [pause short] instance members aren't guaranteed safe unless documented, [pause short] but static members usually are. [pause short]
+
+Favor single atomic A P I calls, [pause short] like Get Or Add, [pause short] over composing check and act steps yourself. [pause short]
+
+And always document your type's thread safety contract explicitly. [pause short]
+
+That's the end of this lesson on thread safe design. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

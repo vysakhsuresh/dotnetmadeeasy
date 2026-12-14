@@ -1,0 +1,133 @@
+Concurrent collections. [pause short] A regular dictionary wasn't built with multiple threads changing it at the same time in mind. [pause short] The types in System dot Collections dot Concurrent were. [pause short]
+
+Back in the lesson on dictionary internals, [pause short] you saw how a Dictionary of T Key and T Value gets fast lookups using hash codes, buckets, and chains of entries that quietly grow and reorganize as it fills up. [pause short] All of that internal housekeeping, like resizing the bucket array, relinking chains, and moving entries around, assumes one thing that's rarely said out loud. [pause short] It assumes only one piece of code touches the dictionary at any given moment. [pause short]
+
+Now put that same dictionary inside a Parallel dot For Each loop, [pause short] or share it across several worker tasks, [pause short] and let more than one thread write to it at the exact same instant. [pause short] That assumption breaks, [pause short] and the results range from wrong values to a genuinely broken internal structure. [pause short] In this lesson, you'll learn why ordinary collections aren't safe when multiple threads change them at once, [pause short] meet the purpose-built alternatives in System dot Collections dot Concurrent, [pause short] and see a well-known surprise in Concurrent Dictionary dot Get Or Add that catches even experienced developers off guard. [pause short]
+
+[pause long] What is a concurrent collection? [pause short]
+
+Here's the simple explanation. [pause short] A concurrent collection is a collection type built so that multiple threads can safely read from it and write to it at the same time, [pause short] without you having to wrap every access in your own locking code. [pause short] You use it just like a regular collection to add, remove, or look up items, [pause short] while the type itself handles the coordination needed to keep its internal state right when several threads touch it at once. [pause short]
+
+Now let's look at the technical definition. [pause short] System dot Collections dot Concurrent is a namespace of thread-safe collection types, [pause short] where thread-safe means multiple threads can use them at the same time without breaking them. [pause short] Each one is the concurrent partner of a familiar collection. [pause short]
+
+Concurrent Dictionary of T Key and T Value matches a regular Dictionary of T Key and T Value, [pause short] used for looking up values by a key. [pause short] Concurrent Queue of T matches a regular Queue of T, [pause short] where the first item in is the first item out. [pause short] Concurrent Stack of T matches a regular Stack of T, [pause short] where the last item in is the first item out. [pause short] And Concurrent Bag of T has no direct plain counterpart. [pause short] It's an unordered collection tuned for the common case where each thread mostly adds and removes its own items. [pause short]
+
+Every one of these guarantees that any single operation, like an add, a remove, or a lookup, finishes properly and leaves the collection in a valid state, [pause short] no matter how many threads call into it at the exact same instant. [pause short] That guarantee is the whole reason this namespace exists. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that plain collections assume one thread at a time. [pause short] Dictionary, List of T, and every other collection in System dot Collections dot Generic were designed for the most common case, [pause short] where one thread uses the collection at a time. [pause short] That design buys real speed because there's no locking overhead on every single operation, [pause short] but it also means zero protection when multiple threads change them at the same time. [pause short]
+
+It helps to be concrete about what goes wrong, [pause short] because hearing that something isn't thread-safe can sound vague, when it's actually a real, mechanical failure. [pause short] First, you can get corrupted internal state. [pause short] Remember from the dictionary internals lesson that adding an entry can trigger resizing the bucket array and relinking chains. [pause short] If two threads both trigger that resize at the same moment, the dictionary's internal bookkeeping can end up genuinely inconsistent, [pause short] not just holding the wrong answer, but structurally broken. [pause short]
+
+Second, you can get thrown exceptions. [pause short] A classic symptom is an Invalid Operation Exception with a message saying the collection was modified while you were looping over it. [pause short] That happens when one thread is reading through a List of T or a Dictionary while another thread adds or removes an item at the same time. [pause short]
+
+Third, you can get silently lost updates. [pause short] Two threads both read a count, both add one to their own copy, and both write it back. [pause short] One of those writes overwrites the other, [pause short] and an update quietly disappears with no error at all. [pause short]
+
+The exact step-by-step mechanics of why uncoordinated shared access causes these bugs, [pause short] what's called a race condition, [pause short] gets its own dedicated lesson later in the course. [pause short] What matters here is that plain collections were never built to survive simultaneous changes, [pause short] and using one under those conditions is a real, common source of bugs in live software. [pause short]
+
+So what's needed? [pause short] Whenever multiple threads genuinely need to read and write the same collection at once, [pause short] say several Parallel dot For Each worker threads all recording results into one shared structure, [pause short] you need a collection type that has already solved the coordination problem internally. [pause short] That way every caller can just use it normally without writing locking logic by hand. [pause short]
+
+That brings us to the solution, purpose-built concurrent collections. [pause short] System dot Collections dot Concurrent gives you collections engineered from the ground up to keep their internal state right under concurrent access. [pause short] They use coordination techniques much more refined than wrapping every operation in one big lock, [pause short] which is what makes them worth reaching for instead of locking a plain collection yourself. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare a plain dictionary and a concurrent dictionary when multiple threads write to them at the same time. [pause short]
+
+A regular Dictionary of T Key and T Value has no internal coordination at all. [pause short] Multiple threads adding entries can corrupt its internal buckets and chains, [pause short] causing wrong values, thrown exceptions, or a broken dictionary. [pause short] It's fast for the single-threaded work it was designed for. [pause short]
+
+Concurrent Dictionary of T Key and T Value, on the other hand, is coordinated inside to stay valid under simultaneous access. [pause short] Multiple threads can safely add, update, and read at the same time. [pause short] You get no corruption and no collection-modified exceptions from concurrent use. [pause short] In exchange for that safety, you pay a small amount of overhead compared to an unsynchronized dictionary. [pause short]
+
+[pause long] How it works. [pause short]
+
+First, let's look at how Concurrent Dictionary uses fine-grained internal coordination, rather than one big lock. [pause short]
+
+The easiest way to make any collection thread-safe would be to wrap a plain dictionary in a single lock around every operation. [pause short] Think of it like a single gate that only one thread can pass through at a time, for any access anywhere in the dictionary. [pause short] That works, [pause short] but every operation, even two completely unrelated ones touching different keys, has to wait its turn behind that same gate. [pause short] Under real concurrent load, that single gate becomes a bottleneck. [pause short]
+
+Concurrent Dictionary takes a smarter approach. [pause short] Internally, it splits its storage into multiple segments, [pause short] each with its own smaller lock. [pause short] Two threads writing to keys that land in different segments can often proceed at the exact same time, without waiting on each other at all. [pause short] Only threads working in the same segment, or on the same key, actually need to coordinate. [pause short] That's why Concurrent Dictionary scales much better under heavy load than a plain dictionary with one big lock. [pause short]
+
+You can picture the two side by side. [pause short] With a plain dictionary plus one lock around everything, Thread A writing key X and Thread B writing key Y, completely unrelated keys, still wait for each other because there's only one gate for the whole structure. [pause short] With an internally segmented Concurrent Dictionary, Thread A writing key X and Thread B writing key Y can often run at the same time if their keys land in different segments, avoiding a lot of unnecessary waiting. [pause short]
+
+Next, let's look at the Get Or Add gotcha, [pause short] a real and well-documented surprise. [pause short]
+
+This is the single most important trap in this lesson, [pause short] and it trips up developers who naturally assume the method promises more than it actually does. [pause short] Calling Concurrent Dictionary dot Get Or Add with a key and a value factory function looks like it should mean, if the key exists, return its value, and otherwise run the value factory once to compute the value, store it, and return it. [pause short] The first half of that is true. [pause short] The second half isn't guaranteed. [pause short]
+
+On the page, there's a short example showing a Concurrent Dictionary named cache that maps strings to Expensive Object values. [pause short] It calls cache dot Get Or Add, passing a key and a small function that creates a new Expensive Object for that key. [pause short] If two threads call this for the same missing key at the exact same moment, [pause short] that creation function can run on both threads, [pause short] even though only one result actually ends up stored in the dictionary. [pause short]
+
+Here's what actually happens, and it's a documented behavior of the type, not a bug. [pause short] Under contention, when two or more threads call Get Or Add for the same missing key at close to the same instant, [pause short] Concurrent Dictionary may call your value factory more than once, once for each racing thread. [pause short] Only one of those computed values actually gets stored in the dictionary. [pause short] The rest are thrown away once the winning thread's value is saved. [pause short] Every caller still gets back that same, single, stored value, so the dictionary's contents stay completely consistent. [pause short] The catch is that if your value factory has side effects, like bumping a counter, writing a log line, opening a network connection, or creating an expensive resource, those side effects can happen more than once for no obvious reason where you called it. [pause short]
+
+Why does this happen, and what doesn't it mean? [pause short] This isn't sloppy engineering, it's a deliberate trade-off. [pause short] Guaranteeing that the factory runs strictly once per key, every time, would require holding a lock across the entire sequence of checking if the key is present, computing the value, and storing it, [pause short] including however long the factory itself takes to run, which could be slow. [pause short] Instead, Concurrent Dictionary chooses not to block other threads for that whole time, [pause short] accepting that the factory might occasionally run twice under contention as the price of staying fast and non-blocking for everyone else. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's walk through a really common shape, [pause short] several worker threads using Parallel dot For Each to count words into one shared dictionary. [pause short]
+
+In the code on the page, we create a Concurrent Dictionary of string and int called word Counts. [pause short] Then Parallel dot For Each runs across a collection of documents. [pause short] Inside, each worker loops through every word returned by a Tokenize method for its document. [pause short] For each word, it calls word Counts dot Add Or Update, [pause short] passing the word, an add value of one if the word is missing, [pause short] and an update function that takes the key and the existing count and returns existing count plus one. [pause short]
+
+Walking through what happens, [pause short] many documents are split into words across worker threads at the same time, [pause short] and every worker writes into the same shared word Counts dictionary. [pause short] Add Or Update handles both seeing a word for the first time and bumping an existing count as one indivisible step, [pause short] so there are no separate check-then-act steps where another thread could sneak in between. [pause short] A plain dictionary of string and int here would risk the corruption and lost updates we talked about earlier, [pause short] making this a textbook case for a concurrent collection. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at a per-key caching layer where the Get Or Add gotcha really matters, [pause short] and how to work around it when it does. [pause short]
+
+On the page, there's a class called Exchange Rate Cache. [pause short] It holds a private Concurrent Dictionary mapping string keys to Lazy of decimal values, [pause short] along with an exchange rate provider passed into its constructor. [pause short] Inside its Get Rate method, which takes a currency pair, it calls Get Or Add on the cache. [pause short] The factory creates a new Lazy of decimal wrapping a call to the provider's Fetch Live Rate method for that key. [pause short] Then Get Rate returns lazy Rate dot Value. [pause short]
+
+Without that Lazy of T wrapper, calling Fetch Live Rate directly inside the value factory would risk firing an expensive, possibly rate-limited network call more than once when multiple threads ask for an uncached currency pair at the same time. [pause short] That's the exact Get Or Add gotcha, now with a costly side effect attached. [pause short] Wrapping the factory's result in Lazy of T is a well-known, practical fix. [pause short] Get Or Add might still create a couple of losing Lazy of decimal objects under contention, [pause short] but constructing a Lazy wrapper itself does nothing expensive. [pause short] The actual network fetch only runs when dot Value is read on whichever Lazy object actually won and got stored. [pause short]
+
+Let's also briefly check the other three concurrent collections and when you reach for each. [pause short] Use Concurrent Queue of T when multiple threads are adding work items to a queue and other threads are pulling them off in roughly first-in, first-out order. [pause short] Use Concurrent Stack of T when multiple threads are pushing and popping items and last-in, first-out order is what you need, such as a pool of reusable objects. [pause short] And use Concurrent Bag of T when you're collecting results from parallel work, like a list of failures, and order truly doesn't matter. [pause short] It's tuned for the common pattern where each thread mostly adds and removes its own items. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of one filing cabinet with one key, versus many drawers with many keys. [pause short]
+
+A plain collection protected by one big lock is like a filing cabinet with a single master key. [pause short] Only one person can do anything with the cabinet at a time, [pause short] even if two people just want files from completely different drawers. [pause short] Everyone else stands in line, no matter how unrelated their task is. [pause short]
+
+Concurrent Dictionary is like a filing cabinet with many separate drawers, each with its own lock. [pause short] Two people wanting different drawers can work at the same time without ever getting in each other's way. [pause short] Only two people reaching for the exact same drawer have to wait their turn. [pause short] That's the practical benefit of fine-grained internal coordination over one big lock around everything. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Remember from the dictionary internals lesson that a plain dictionary uses a hash code to route each key to a bucket, [pause short] and then chains together any entries that land in the same bucket. [pause short] Concurrent Dictionary builds on that same hash-table idea, [pause short] except it divides its buckets into a number of segments, each guarded by its own lock rather than one lock protecting the entire bucket array. [pause short] Whether a particular operation has to wait for another thread depends on whether that other thread happens to be working in the same segment. [pause short] Unrelated keys in different segments generally don't get in each other's way at all. [pause short]
+
+The exact number of internal segments and the precise resizing details have evolved across dot net versions, [pause short] and aren't part of the guaranteed public contract. [pause short] What is a stable, documented guarantee is how the type behaves. [pause short] Every public member is safe to call from multiple threads at once, [pause short] the collection's own internal state won't ever be corrupted by that concurrent use, [pause short] and methods like Get Or Add and Add Or Update may call your supplied function more than once under contention, because guaranteeing it runs strictly once every time would sacrifice the very concurrency the type exists to provide. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often confuse developers. [pause short]
+
+First, thread-safe doesn't mean every multi-step sequence of operations happens as one unbreakable unit. [pause short] Each single method call on a concurrent collection is safe and internally consistent. [pause short] However, a sequence of separate calls, like calling Contains Key and then separately calling Add, isn't atomic as a whole, even on a concurrent collection. [pause short] Another thread can slip in between those two calls and change things. [pause short] That's why Concurrent Dictionary provides combined, truly indivisible operations like Get Or Add and Add Or Update instead of expecting you to check first and act second. [pause short]
+
+Second, Get Or Add running the factory twice doesn't mean the dictionary now has two entries. [pause short] It's easy to assume that extra execution leaves the dictionary duplicated or corrupted. [pause short] It doesn't. [pause short] The dictionary's actual contents stay completely consistent. [pause short] Strictly one value ends up stored per key, and every caller, even the losing ones, gets that same single, correct value back. [pause short] What can happen more than once is only the side effects of computing the discarded candidate values, not any damage to the dictionary's own data. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is sharing a plain dictionary or list across threads because you think it's just reads. [pause short] People sometimes assume that as long as most threads only read a shared plain collection, it's safe even if one thread occasionally writes to it. [pause short] In truth, even a single concurrent writer alongside readers is enough to cause corruption or an enumeration error on a plain collection. [pause short] If any thread might change a collection while other threads use it at the same time, that collection needs to be a concurrent type or protected by a lock. [pause short]
+
+The second mistake is putting expensive or side-effecting code directly inside a Get Or Add value factory. [pause short] On the page, the wrong example shows a Concurrent Dictionary mapping strings to Data calling Get Or Add with a function that increments a fetch counter and calls Fetch From Database. [pause short] Under contention, both that counter increment and the database query can genuinely run more than once. [pause short] The fix is to wrap the expensive work in Lazy of T so only the winning value is ever evaluated, as in our exchange rate cache example, [pause short] or else design around the possibility of it running more than once when the factory has to run right away. [pause short]
+
+The third mistake is reaching for a concurrent collection when a plain collection plus one lock would be simpler. [pause short] Defaulting to Concurrent Dictionary everywhere just in case isn't always right, even for a collection that only needs one small protected block around a few related steps. [pause short] Concurrent collections shine when multiple threads genuinely need to read and write the same collection independently at the same time. [pause short] When you actually need several related operations to happen together as one indivisible unit, rather than one call at a time, a plain collection guarded by a single lock, which we'll cover in the next lesson, is often easier to follow and just as right. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use a concurrent collection when multiple threads genuinely share one collection, [pause short] such as Parallel dot For Each workers writing results, or concurrent request handlers sharing an in-memory cache. [pause short] Use them when you need a single operation like Get Or Add, Add Or Update, or Try Add to be safe in one call under contention, without manual check-then-act code. [pause short]
+
+Keep in mind that multi-step sequences still need a lock. [pause short] If several related operations have to happen together as one unit, a lock around a plain collection can be clearer. [pause short] And they aren't needed for single-threaded code. [pause short] A plain Dictionary or List of T is faster and completely safe when only one thread ever touches it. [pause short]
+
+Here's a good rule of thumb. [pause short] If more than one thread might genuinely read and write the same collection at overlapping times, reach for the matching type in System dot Collections dot Concurrent. [pause short] If only one thread ever touches a collection, stick with a plain one, because the concurrency guarantee would be solving a problem you don't actually have. [pause short]
+
+[pause long] A simple mental model. [pause short]
+
+Plain collections are built for one thread at a time, and changing them from multiple threads corrupts them. [pause short] Concurrent collections are built for many threads at once, so each individual operation stays right. [pause short] Keep three facts in mind. [pause short] Concurrent Dictionary uses fine-grained internal coordination rather than one big lock, which keeps unrelated keys from blocking each other. [pause short] Get Or Add's value factory can run more than once under contention, storing only one result while side effects can repeat. [pause short] And individual operations are indivisible, while a sequence of separate calls isn't, even on a concurrent collection. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Plain collections like Dictionary of T Key and T Value and List of T aren't safe when multiple threads modify them, or when one thread modifies while another reads. [pause short] They can corrupt their internal state or throw exceptions. [pause short]
+
+System dot Collections dot Concurrent gives you purpose-built, thread-safe alternatives, [pause short] including Concurrent Dictionary, Concurrent Queue, Concurrent Stack, and Concurrent Bag. [pause short]
+
+Concurrent Dictionary achieves thread safety through fine-grained, segmented internal coordination instead of one big lock, [pause short] which lets unrelated keys avoid blocking each other. [pause short]
+
+Get Or Add's value factory can be called more than once under contention for the same missing key. [pause short] Only one computed value gets stored, [pause short] so if your factory has side effects or expensive work, wrap it in Lazy of T or design around redundant runs. [pause short]
+
+Reach for a concurrent collection when multiple threads genuinely share one collection, [pause short] and reach for a plain collection with a well-placed lock, covered in the next lesson, when several related steps need to happen together as one unit. [pause short]
+
+That's the end of this lesson on concurrent collections. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

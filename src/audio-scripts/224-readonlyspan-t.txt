@@ -1,0 +1,113 @@
+Read Only Span of T. [pause short] In this lesson, you'll learn how to work with strings and other data without making expensive copies in memory. [pause short]
+
+You've probably heard one of the most fundamental rules in dot net: a string is immutable. [pause short] This means that once a string is created, its characters can never change. [pause short] Every time you've used a method like To Upper, or Replace, or even just joined two strings together, you weren't actually changing the original text. [pause short] You were making a brand new string and leaving the old one exactly as it was. [pause short]
+
+Now, think back to our last lesson on the plain Span of T. [pause short] That tool lets you both read and write through the window it gives you. [pause short] If the method string dot As Span gave you a plain, writable Span of char, you'd be able to reach right through that window and change the characters inside the string. [pause short] That would break the immutability rule that the entire dot net system relies on. [pause short] Something has to give, and that's where Read Only Span of T comes in. [pause short]
+
+In this lesson, you'll meet the read only version of a Span. [pause short] It makes it safe to look at strings without copying them, and it unlocks a very important performance pattern: parsing text without creating a new string for every little piece you extract. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a simple explanation. [pause short] A Read Only Span of T is exactly what the name says. [pause short] It's a Span that only lets you read through the window, never write. [pause short] You get all the same benefits of slicing and indexing without any copying, but the compiler will stop you if you try to change a value. [pause short] It's a compile time refusal that keeps your data safe. [pause short]
+
+Now for a more technical definition. [pause short] Read Only Span of T, which lives in the System namespace, is a ref struct just like a regular Span. [pause short] It represents a continuous region of memory as a reference plus a length. [pause short] The difference is entirely in how the code interacts with it. [pause short] Its indexer returns a ref read only T instead of a regular ref T. [pause short] Because of this, the compiler catches any attempt to write to it while you're writing your code. [pause short] There's no hidden check or extra work when the program runs, so the safety comes with zero runtime cost. [pause short]
+
+This is why string dot As Span returns a Read Only Span of char. [pause short] Since strings can't be changed, the runtime can safely hand you a direct view of the characters inside it, as long as it's sure you can't write back into that memory. [pause short] Read Only Span of char is that guarantee in action. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that almost every string operation you've ever used allocates memory. [pause short] Think about string dot Substring. [pause short] It's one of the most common methods in dot net. [pause short] But every single time you call it, it allocates a brand new string object and copies characters into it. [pause short] This happens even if you only need to look at those characters for a second before throwing them away. [pause short]
+
+If you're writing a parser, like a C S V reader or a log file processor, and you use Substring for every field on every line, you're creating a massive amount of garbage. [pause short] For a large file, that's thousands of throwaway strings that the garbage collector has to track and clean up. [pause short] That's a lot of wasted effort. [pause short]
+
+The solution is Read Only Span of char. [pause short] It lets you slice a string's characters the same way you sliced an array in the last lesson, but without allocating any new objects. [pause short] You can walk through a line of text, find the markers like commas or spaces, and create narrower and narrower slices. [pause short] All of these slices point back to the original string's memory. [pause short] You only pay for a real string allocation at the very end, if you truly need to store a final value in an object. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the difference between the old way and the new way when parsing a simple C S V line like 42, comma, Widget, comma, 19 dot 99. [pause short]
+
+Without Read Only Span, you'd find the first comma at index 2. [pause short] Then you'd call line dot Substring from index 0 with a length of 2. [pause short] That allocates a new string just for the text 42. [pause short] Then you find the second comma at index 9. [pause short] You call Substring again to get the text Widget, which allocates a second string. [pause short] Finally, you call Substring for the last part to get 19 dot 99, which is a third allocation. [pause short] That's three allocations for just one line. [pause short] Over thousands of lines, that adds up fast. [pause short]
+
+With Read Only Span, the process is much cleaner. [pause short] You call line dot As Span, which costs nothing. [pause short] When you find the first comma, you take a slice of that span from index 0 to 2. [pause short] That's just a view onto the text 42, with zero allocation. [pause short] You do the same for the other fields. [pause short] You get views onto Widget and 19 dot 99 without making any copies. [pause short] You can parse those views into numbers directly and only make a real string if a field truly needs to be stored as one. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace the steps of going from a string to a slice and then to a final value. [pause short]
+
+Step one is to get a read only view over the string. [pause short] You take a string called line and call line dot As Span. [pause short] This gives you a Read Only Span of char with zero allocation and zero copying. [pause short]
+
+Step two is to find a delimiter and slice. [pause short] You can use span dot Index Of to find a comma. [pause short] Then you create a new slice, perhaps called I D field, by using the range syntax. [pause short] This slice is just another Read Only Span pointing into the same original string. [pause short]
+
+Step three is to parse directly from that slice. [pause short] You can call int dot Parse and pass it the I D field slice. [pause short] Modern dot net methods for parsing integers, doubles, and dates all have overloads that accept a Read Only Span of char. [pause short] This means the number is read straight out of the original string's memory, and no intermediate string object is ever created. [pause short]
+
+Step four is to only allocate a real string when you genuinely need one. [pause short] If you have a field like a name that you need to keep, you call dot To String on that slice. [pause short] This is a deliberate, one time allocation. [pause short] It's the right move when you need a standalone string to store in a model object. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a naive parser versus a span based parser side by side. [pause short]
+
+In the before version, we have a method called Parse Line Naive. [pause short] It finds the first and second commas using Index Of. [pause short] Then it calls Substring three times to get id text, name, and price text. [pause short] Each of those calls is an allocation. [pause short] It then parses the I D and the price. [pause short] Those three temporary strings were made purely as a way to hand the characters to the parsing methods. [pause short]
+
+Now look at the after version, called Parse Line Fast. [pause short] It starts by turning the line into a span. [pause short] It finds the first comma and takes a slice for the I D field. [pause short] Then it takes a slice of the rest of the string to find the second comma and get the name field and the price field. [pause short] When it calls int dot Parse and decimal dot Parse, it passes the slices directly. [pause short] No temporary strings are created. [pause short] It only calls dot To String for the name, because that's the one piece of text we actually want to keep as a string. [pause short]
+
+This matters because both functions give the exact same result, but the span version does much less work. [pause short] If you run this on a million line file, you've saved two million unnecessary allocations. [pause short] That's a measurable amount of work saved for the garbage collector. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+This pattern of repeated slicing instead of calling Substring is used constantly in high volume text processing. [pause short] You'll find it in log ingestion pipelines that have to parse timestamps and messages from millions of lines every hour. [pause short] It's used in tools that import massive C S V or T S V files. [pause short] It's also vital for protocol parsers, like those used for H T T P headers, where a server might be handling thousands of messages every second. [pause short]
+
+In fact, many of the core methods in dot net, like those for parsing integers, doubles, and even Guids, were given Read Only Span overloads. [pause short] This was done so that both the framework itself and your own apps could stop making intermediate strings just to read a value. [pause short] The lesson here is that any time you're calling Substring just to hand a piece of text to another method, you should check if that method can take a Read Only Span instead. [pause short] In modern dot net, it usually can. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a library book that you're allowed to read but not write in. [pause short] A plain Span of T is like a notebook you own. [pause short] You can read it and you can scribble in it. [pause short]
+
+A Read Only Span of T is like being handed a book from the library. [pause short] You can flip through the pages, you can read any part of it, and you can even use a bookmark to show a specific chapter to a friend. [pause short] That's like slicing. [pause short] But the librarian, which represents the compiler, won't let you write in that book. [pause short] This is exactly what we need for strings. [pause short] Since a string is meant to be read by many different parts of a program, the system needs a guarantee that no one can quietly change its contents. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how we convert between different types of spans. [pause short]
+
+Step one is widening. [pause short] Converting a regular Span of T into a Read Only Span of T is always safe and it happens implicitly. [pause short] If you have a writable view of an array, you can always treat it as a read only view. [pause short] You're just taking capabilities away, which is perfectly safe. [pause short] This is why methods that only need to read data should almost always ask for a Read Only Span. [pause short] It lets callers pass in either a regular Span or a Read Only Span without any extra work. [pause short]
+
+Step two is the reverse, and it's not a normal conversion. [pause short] Going from a Read Only Span back to a writable Span is not something the language lets you do easily. [pause short] There's a good reason for this. [pause short] If you could easily turn a Read Only Span of a string into a writable Span, the immutability of strings would be broken. [pause short] You could corrupt every string in your program. [pause short] There are very specialized escape hatches for this deep in the framework, but they are a deliberate choice to opt out of safety. [pause short] They aren't something you'll use in ordinary code. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+There are three main things that often confuse people. [pause short]
+
+First, some people think slicing a Read Only Span of char still allocates memory like Substring does. [pause short] That's not true. [pause short] Slicing never allocates. [pause short] It just calculates a new starting point and a length within the original memory. [pause short] Only calling dot To String makes an allocation. [pause short]
+
+Second, don't think that Read Only Span of T only exists for strings. [pause short] While strings are the most common use, it works for any kind of memory. [pause short] You can use it to create a read only view of an array that you don't want a method to accidentally change. [pause short]
+
+Third, you might try to cast a Read Only Span back to a writable Span when you need to write. [pause short] There is no plain cast for this, and that's on purpose. [pause short] If you need to write to character data, you should start with a character array or a Span of char that you've allocated yourself, rather than trying to use a view of a string. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is calling dot To String too early. [pause short] If you slice a span and then immediately call dot To String just to be safe, you've just made a copy. [pause short] This reintroduces all the allocations that spans were meant to fix. [pause short] Only call dot To String when you truly need a standalone string to keep. [pause short]
+
+The second mistake is assuming every string method has a span version. [pause short] While many modern parsing and comparison tools do, plenty of older parts of dot net still only accept strings. [pause short] In those cases, you will have to call dot To String, and that's fine. [pause short] The goal is to avoid unnecessary work, not to eliminate every single allocation at any cost. [pause short]
+
+The third mistake is trying to store a Read Only Span for later use. [pause short] Just like a regular Span, a Read Only Span is a ref struct. [pause short] It has the same restrictions we covered in the last lesson. [pause short] If you need a slice to last longer than the current method, you have to either call dot To String or use a different tool called Read Only Memory of T, which we'll look at in the next lesson. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should reach for a Read Only Span of T when you're writing or optimizing a text parser for things like C S V files or logs. [pause short] It's also the right choice for any method that only needs to read data, as it documents your intent and lets more people call your method. [pause short] It's also perfect when you want to show someone internal data without letting them change it. [pause short]
+
+You can skip it if your code isn't doing heavy parsing or isn't a performance critical part of your app. [pause short] Plain string methods are simpler and work just fine for everyday tasks. [pause short] You should also skip it if you need to store the text across an await or in a field. [pause short] And if you genuinely need a real, independent string for something like a dictionary key, just call dot To String once. [pause short]
+
+The rule of thumb is simple: if you're writing a loop that calls Substring over and over to break a string into pieces, that's your signal to use Read Only Span of char instead. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A Read Only Span of T is just a Span that the compiler won't let you write through. [pause short] When you call string dot As Span, you always get the read only version because a writable view of an immutable string would be a contradiction. [pause short] Slicing is always free and never allocates. [pause short] And remember that while you can easily turn a writable span into a read only one, the reverse is a dangerous operation that the system tries to prevent. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+ReadOnlySpan of T is the read only partner to Span of T. [pause short] It gives you a zero copy view of memory while preventing any writes at compile time. [pause short] Because strings are immutable, string dot As Span always returns the read only version. [pause short]
+
+While repeated Substring calls allocate new strings, repeated slices of a Read Only Span never do. [pause short] You can parse directly from these slices using the span overloads of methods like int dot Parse and decimal dot Parse. [pause short]
+
+Converting a Span to a Read Only Span is safe and automatic because it only removes capabilities. [pause short] The opposite is not true because it would be unsafe. [pause short] And finally, remember that this is a ref struct, which means it's short lived and only for synchronous code. [pause short]
+
+That's the end of this lesson on Read Only Span of T. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

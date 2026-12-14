@@ -1,0 +1,147 @@
+I Enumerable of T internals. [pause short] By the end of this lesson, you'll see the exact hidden state-machine class the compiler builds when you write yield return, [pause short] and you'll trace how lazy link queries work step by step. [pause short]
+
+You've used I Enumerable of T for a long time, [pause short] and you've written yield return dozens of times in custom collections and custom link extensions. [pause short] Every time, you were told that the compiler turns your code into a state machine. [pause short] But up until now, you've taken that on faith. [pause short]
+
+In this lesson, we're opening up that hidden class and reading it line by line. [pause short] You'll see the actual interface members behind a for each loop, [pause short] the exact statement-by-statement translation the compiler performs on for each, [pause short] and a full field-by-field walkthrough of the generated state-machine class. [pause short] You'll see its numeric state field, [pause short] its captured-variable fields, [pause short] and exactly how Move Next resumes execution from where the last call left off. [pause short] By the end, knowing that Where is lazy because of yield return won't just be something you were told, [pause short] it'll be a mechanism you can trace yourself. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] I Enumerable of T and I Enumerator of T are two small, separate contracts that together define something that can be walked through, one item at a time. [pause short] You've used both before. [pause short] What this lesson adds is the machinery underneath: [pause short] what the compiler actually builds when you write yield return instead of hand-writing an enumerator class yourself, [pause short] and exactly why that machinery makes an entire link operator like Where do nothing at all until something starts pulling items through it. [pause short]
+
+Now for the technical definition and exact interface shapes. [pause short] In the Base Class Library, I Enumerable of T inherits from the older non-generic I Enumerable, [pause short] and it defines a single method called Get Enumerator, which returns an I Enumerator of T. [pause short]
+
+I Enumerator of T inherits from non-generic I Enumerator and I Disposable. [pause short] It defines a property called Current that returns an item of type T. [pause short] From the non-generic interface, it inherits three members: [pause short] a method called Move Next that returns a boolean, [pause short] a method called Reset that returns nothing, [pause short] and a non-generic Current property that returns an object. [pause short]
+
+Notice that I Enumerator of T implements I Disposable. [pause short] This is why the compiler's translation of a for each loop always wraps the loop in code that guarantees Dispose runs, [pause short] even when the loop exits early because of a break, a return, or an exception. [pause short] An iterator that holds an open file or a database connection relies on that guarantee to clean up properly no matter how the loop ends. [pause short]
+
+So why is Reset effectively dead code? [pause short] Reset exists for historical reasons from older days before generics. [pause short] In practice, almost no modern I Enumerator of T implementation uses it. [pause short] Every compiler-generated state machine implements Reset by throwing a Not Supported Exception. [pause short] If you need to start over, the real C sharp way is to call Get Enumerator again to get a brand new enumerator, [pause short] never to call Reset on an existing one. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem. [pause short] Hand-writing an enumerator class is tedious and error-prone. [pause short] You have to write a private class, keep track of a position field, [pause short] write Move Next to increment and check bounds, and write Current to look up the item. [pause short] For a simple array, that's manageable. [pause short] But for complex logic with branches or loops, like returning every third even number until a total exceeds one hundred, [pause short] keeping track of positions becomes a fragile state machine, completely separate from the business logic you want to write. [pause short]
+
+Here's the solution. [pause short] The yield return keyword lets you write iteration logic as ordinary, straight-line code using normal loops and conditionals. [pause short] The C sharp compiler then mechanically rewrites your entire method body into a hidden class that implements I Enumerable of T and I Enumerator of T correctly every time. [pause short] You never see that class in your source code, [pause short] but it exists in the compiled code, and this lesson shows you what's inside it. [pause short]
+
+[pause long] The big picture. [pause short]
+
+When you write code that uses yield return and a for each loop, two separate compiler translations happen, chained together. [pause short]
+
+Imagine a method called Evens Below that takes a maximum number, loops through numbers, and uses yield return on every even number. [pause short] Then imagine a for each loop that calls Evens Below with ten and prints each number. [pause short]
+
+Translation A rewrites the body of Evens Below. [pause short] It turns the method into a hidden class implementing I Enumerable of int and I Enumerator of int, which acts as a state machine. [pause short]
+
+Translation B rewrites the for each loop. [pause short] It turns the loop into a call to Get Enumerator, followed by a while loop calling Move Next inside a try finally block. [pause short]
+
+Neither translation knows about the other. [pause short] They meet purely through the shared I Enumerable of T and I Enumerator of T contracts. [pause short] That's why hand-written enumerators plug into for each just as seamlessly as compiler-generated ones. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's break this down into two parts. [pause short]
+
+Part one is how for each desugars into raw code. [pause short] When you write a for each loop over a collection, [pause short] the compiler turns it into code that gets an enumerator by calling Get Enumerator. [pause short] Then it opens up a try block. [pause short] Inside, a while loop repeatedly calls Move Next on the enumerator. [pause short] As long as Move Next returns true, it assigns Current to a local variable and executes your loop body. [pause short] In the finally block, it calls Dispose on the enumerator. [pause short]
+
+That try finally structure is critical. [pause short] It guarantees that Dispose is called no matter how your loop exits, [pause short] whether you break early, return from inside the loop, or throw an exception. [pause short] As you'll see, the enumerator's Dispose method is what runs any finally blocks inside your iterator method, [pause short] ensuring resources like files or database connections are closed safely. [pause short]
+
+Part two is what yield return actually compiles into. [pause short] Consider a method called Count Up By that takes a start number and a step size. [pause short] It sets a local variable called current to start, [pause short] and while current is under twenty, it yields return current and adds step to current. [pause short]
+
+The moment the C sharp compiler sees yield return in a method, it doesn't compile it as a normal method. [pause short] Instead, it creates a hidden class, named something like Count Up By state machine, that implements both I Enumerable of int and I Enumerator of int. [pause short]
+
+Four key pieces make this state machine work. [pause short]
+
+First, a numeric state field. [pause short] A private int field records exactly where the method paused, [pause short] such as before starting, paused after a yield return, or finished. [pause short] Every call to Move Next checks this field and jumps straight to the right line using a switch statement, rather than starting from the beginning. [pause short]
+
+Second, fields for parameters and local variables that must survive between calls. [pause short] The start value, step size, and current variable all become instance fields on the hidden class. [pause short] Stack variables disappear when a normal method returns, [pause short] but fields on a heap object stay alive across every pause and resume. [pause short]
+
+Third, a field for the current yielded value. [pause short] A private field holds the latest value produced by yield return, so the Current property can quickly return it. [pause short]
+
+Fourth, a rewritten Move Next method. [pause short] Your original logic moves inside Move Next, [pause short] equipped with a jump table at the top driven by the state field. [pause short] It resumes execution at the exact statement after the last yield return, [pause short] and returns true whenever a new value is ready. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at what that generated state machine class looks like inside. [pause short]
+
+The class holds five fields: [pause short] a state field, a current value field, fields for the start and step parameters, and a field for the local variable current. [pause short]
+
+Its Current property returns the current value field. [pause short]
+
+Inside Move Next, a switch statement inspects the state field. [pause short] State zero means fresh, so it jumps to state zero logic. [pause short] State one means resuming after a yield return, so it jumps to state one logic. [pause short] Anything else returns false, meaning iteration is done. [pause short]
+
+In state zero, it sets the state to negative one to mark that it's running, [pause short] and assigns the start field to the local current field. [pause short] Then it checks if current is less than twenty. [pause short] If it isn't, it jumps to the end and returns false. [pause short] If it is, it stores current into the yielded value field, sets the state to one, and returns true. [pause short] That returning of true is what yield return compiles to. [pause short]
+
+When Move Next is called a second time, the switch sees state one and jumps straight past the initial setup to add step to current. [pause short] Then it loops back to check the condition again. [pause short]
+
+Its Dispose method runs any cleanup code, [pause short] its Reset method throws a Not Supported Exception, [pause short] and its Get Enumerator method returns itself. [pause short]
+
+Your original Count Up By method is rewritten to construct this state machine class, [pause short] store the parameters in its fields, and return it. [pause short]
+
+Calling Count Up By doesn't run your loop logic at all yet. [pause short] It only creates the state machine object and stores the parameters. [pause short] The first real work happens when Move Next is called for the first time. [pause short] It runs up to the first yield return, saves state one, and returns true. [pause short] The next Move Next doesn't restart the method, [pause short] it jumps straight to incrementing current because the state field remembered where it paused. [pause short] Pausing and resuming isn't magic, [pause short] it's a saved integer, a switch statement, and fields on an object. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+This state machine mechanism is the exact engine behind link operators like Where. [pause short]
+
+When you call Where on a collection with a filter predicate, [pause short] the Where method validates that neither the collection nor the predicate is null. [pause short] Then it returns a private helper iterator method. [pause short] Inside that helper method, a for each loop walks the source collection, [pause short] checks if the predicate returns true for each item, and calls yield return on matching items. [pause short]
+
+Now you can trace exactly why filtering a list of products with Where does zero work when you first call it. [pause short] Calling Where creates a state machine object with fields holding the source collection, the predicate delegate, and an initial state field. [pause short] Not a single item in products has been examined, [pause short] and your predicate delegate hasn't been called once. [pause short]
+
+Only when code calls Move Next, through a for each loop, a To List call, or an Any check, [pause short] does the generated Move Next method start pulling items from the source, [pause short] testing them against your predicate, and returning true when it finds a match. [pause short] Deferred execution isn't a separate feature someone added to link, [pause short] it's the direct mechanical outcome of how yield return compiles into a state machine. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a bookmark that remembers more than just the page number. [pause short] An ordinary bookmark only remembers where you stopped reading. [pause short] A yield return state machine is like a smart bookmark that also remembers everything that was in your head while reading: [pause short] which loop you were in, what you've counted so far, and what you were about to do next. [pause short]
+
+When you close the book by returning from Move Next, and reopen it later by calling Move Next again, [pause short] you don't just find the right page, [pause short] you pick up mid-thought, right where you left off, with all your tracked values intact. [pause short] That combination of the state field and the captured variable fields provides your program's complete mental state. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at four details that matter when writing real iterators. [pause short]
+
+First, the generated class is its own enumerator, with a clever twist. [pause short] The generated class implements both I Enumerable of T and I Enumerator of T. [pause short] When Get Enumerator is called, it checks if it's running on the original thread and hasn't been used yet. [pause short] If so, it returns itself to save a memory allocation. [pause short] If another loop calls Get Enumerator at the same time, it creates a fresh copy of the state machine so both loops get independent state fields. [pause short]
+
+Second, try finally blocks inside an iterator become part of Dispose. [pause short] If your yield return method contains a try finally block, the compiler wires the finally portion directly into the generated Dispose method. [pause short] If a caller exits a for each loop early using a break statement or because of an exception, the caller's try finally block calls Dispose, which triggers your iterator's cleanup code. [pause short]
+
+Third, code inside a yield return method doesn't run until Move Next is called, including parameter validation. [pause short] Any code at the top of an iterator method is deferred until the first Move Next call. [pause short] To validate arguments immediately when a method is called, separate the validation into an eager outer method that calls a private inner iterator method. [pause short]
+
+Fourth, struct-based enumerators exist as a separate performance optimization. [pause short] The compiler-generated state machine is a class on the heap. [pause short] However, some built-in collections like List of T return a hand-written struct enumerator from Get Enumerator, avoiding heap allocations entirely when the type is known at compile time. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let me clear up two common points of confusion. [pause short]
+
+First, some people think the state machine re-runs the whole method on every Move Next call. [pause short] That's incorrect. [pause short] Move Next doesn't restart your method from line one. [pause short] The switch statement on the state field jumps directly to the statement after the last yield return. [pause short] Code before that point doesn't run again, [pause short] which means you can safely put one-time setup logic at the very top of an iterator. [pause short]
+
+Second, captured fields in state machines aren't the same thing as lambda closure display classes. [pause short] Both mechanisms solve a similar problem by moving local variables to fields on heap objects. [pause short] However, lambdas generate a display class for delegates, [pause short] whereas yield return generates a state machine class with a numeric state field specifically for managing iteration. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is assuming a captured mutable variable is snapshotted when the iterator is created. [pause short] If you pass a list into an iterator method, the generated state machine stores a reference to that list in a field. [pause short] If you modify the list before starting the for each loop, the iterator reads the live reference and sees those modifications. [pause short] If you need a snapshot of the data at creation time, copy it explicitly before passing it in. [pause short]
+
+The second mistake is calling Reset expecting it to rewind a compiler-generated enumerator. [pause short] Calling Reset on a state machine created with yield return throws a Not Supported Exception at runtime. [pause short] To start over, call Get Enumerator again to get a fresh enumerator object. [pause short]
+
+The third mistake is forgetting that creating a state machine object still takes memory. [pause short] Calling an iterator method doesn't run your loop logic immediately, but it does allocate the state machine object on the heap and copy parameters into fields. [pause short] In high-performance code called millions of times, creating thousands of state machines can add up. [pause short] Deferred means the method body hasn't executed yet, not that no object was created. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Understanding this mental model is essential when debugging why a link query hasn't executed yet, [pause short] when reasoning about captured mutable data inside custom iterators, [pause short] when explaining why Where and Select are lazy, [pause short] and when reading decompiled stack traces that show generated state machine class names. [pause short]
+
+You don't need to write state machine classes by hand. [pause short] Writing yield return remains the cleanest, most idiomatic way to create custom iterators in everyday C sharp. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Calling an iterator method allocates the bookmark object without opening the book. [pause short] Calling Move Next opens the book to the saved page, reads to the next yield return, updates the bookmark, and closes the book. [pause short] The state field is the page number, and the captured variable fields hold the mental state preserved across pauses. [pause short]
+
+Remember: for each always desugars to Get Enumerator and a try finally wrapped while Move Next loop. [pause short] yield return compiles your method into a hidden class with a state field, captured variable fields, and a rewritten Move Next method. [pause short] Reset is dead weight on modern enumerators, so call Get Enumerator again instead. [pause short] And Where, Select, and other link operators work this way, which is why they're lazily evaluated. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+I Enumerable of T promises Get Enumerator, while I Enumerator of T promises Current, Move Next, a legacy Reset method, and Dispose. [pause short]
+
+for each is compiler sugar for calling Get Enumerator and running a while Move Next loop wrapped in try finally to guarantee Dispose is called. [pause short]
+
+A yield return method compiles into a hidden class with a numeric state field, fields for captured variables, and a rewritten Move Next method that resumes right where execution paused. [pause short]
+
+Nothing in an iterator's body runs until Move Next is called, including argument checks. [pause short]
+
+Where, Select, and nearly all link to objects operators are built using this exact pattern, which is the mechanical reason they rely on deferred evaluation. [pause short]
+
+That's the end of this lesson on I Enumerable of T internals. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

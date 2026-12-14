@@ -1,0 +1,143 @@
+Attributes. [pause short] In this lesson, you'll learn what attributes really are, [pause short] how they attach information to your code, [pause short] and how other tools read them to make things happen. [pause short]
+
+Have you ever written the Obsolete attribute above a method in C sharp? [pause short] When you do, the compiler warns anyone who tries to call it. [pause short] Or maybe you've seen the Required attribute on a model property in A S P dot net Core. [pause short] If a user leaves that field blank, the website rejects the form before your own code even runs. [pause short]
+
+Here's the strange thing that trips people up at first. [pause short] An attribute never runs a single line of code. [pause short] The Obsolete attribute doesn't actively do anything by itself. [pause short] It's pure data, [pause short] permanently attached to a method, a class, or a property. [pause short] It gets baked into your compiled assembly as metadata, [pause short] just sitting there quietly until another piece of code, like the compiler or a validation library, decides to go looking for it. [pause short]
+
+That's why this lesson comes right after reflection. [pause short] Attributes and reflection are a matched pair. [pause short] Attributes let you declare facts about your code, [pause short] and reflection is the mechanism that reads those facts back. [pause short]
+
+In this lesson, you'll learn what attributes actually are, [pause short] look at familiar built-in attributes you've probably already seen, [pause short] build your own custom attribute, [pause short] restrict where it can be placed using Attribute Usage, [pause short] and walk through a complete example that reads an attribute back to enforce a real rule. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a simple picture. [pause short] Think of an attribute as a labeled sticky note you stick onto a class, a method, a property, or a parameter in your source code. [pause short] In C sharp, you write them inside square brackets, like Obsolete, Serializable, or Required. [pause short] The sticky note itself does nothing on its own. [pause short] It just sits there, baked into the compiled type's metadata. [pause short] What gives the note any meaning at all is entirely up to whoever reads it later and decides to act on it. [pause short]
+
+Now for the technical definition. [pause short] An attribute is an instance of a class that inherits from System dot Attribute. [pause short] You apply it using square brackets right above or before a code element, like a class, method, or property. [pause short] When you compile your project, the C sharp compiler stores that attribute, along with any arguments you passed into its constructor, right inside the assembly's metadata. [pause short]
+
+Applying an attribute doesn't cause any code to run at that moment. [pause short] Consuming it is entirely up to whatever tool reads it back later. [pause short] Most of the time, that's your own code or a library using reflection, [pause short] though the C sharp compiler also reads a few special attributes directly, such as using Obsolete to show a warning. [pause short]
+
+To see the contrast, think about an ordinary method call, like logger dot Log. [pause short] That method runs immediately, step by step, while the program is running, [pause short] and it has an immediate effect. [pause short] By comparison, placing an Obsolete attribute above a method doesn't run anything. [pause short] It gets saved into metadata, [pause short] and only becomes meaningful when something else inspects it. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why attributes exist, let's look at the problem they solve. [pause short]
+
+Sometimes, you need to record important facts about your code that don't belong in the code's actual logic. [pause short] For example, this method is outdated and shouldn't be used. [pause short] Or this property is required for a web form to be valid. [pause short] Or this class can be converted into a stream of bytes. [pause short] Or this method is a unit test that a test runner should discover and execute. [pause short]
+
+None of those facts describe what the type actually does. [pause short] They're facts about the type, meant for an outside tool to inspect. [pause short] Before attributes, developers had to put this information in separate configuration files, [pause short] invent special naming rules that tools had to guess, [pause short] or create custom conventions that quickly drifted out of sync with the real code. [pause short]
+
+Developers needed a clean, standard way to attach structured data directly to the code it describes. [pause short] It needed to live right next to the code, [pause short] be discoverable by any tool through reflection, [pause short] and be checked by the compiler so typos in attribute names would cause immediate build errors. [pause short]
+
+That solution is attributes. [pause short] In dot net, an attribute is just an ordinary class inheriting from Attribute, applied with square brackets. [pause short] The entire dot net ecosystem shares this exact mechanism. [pause short] The compiler is just one consumer that knows about built-ins like Obsolete. [pause short] Everything else, from validation and serialization to test frameworks, works by reading attributes back using reflection. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Here's how metadata turns into actual behavior in two completely separate steps. [pause short]
+
+First, you write the attribute in your source code, like writing the Required attribute above an Email string property. [pause short] That happens at compile time. [pause short] The compiler embeds that note into the assembly's metadata. [pause short] At this stage, nothing has actually happened yet. [pause short]
+
+Later, when your program runs, a validation library uses reflection to inspect the model. [pause short] It finds the Required attribute, and checks whether the Email property is empty. [pause short] Finally, that library decides what to do, [pause short] such as rejecting the request or returning an error message. [pause short] Writing the metadata and acting on it are two completely different moments. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through creating, restricting, and reading a custom attribute step by step. [pause short]
+
+Step one is defining the attribute. [pause short] It's an ordinary class that inherits from Attribute. [pause short] On the page, we create a class called Range Attribute. [pause short] It has two get-only integer properties, Min and Max, [pause short] and a constructor that takes a min and a max to set them. [pause short] By convention, attribute class names end with the word Attribute. [pause short] When you use it in square brackets, C sharp lets you drop that suffix and just write Range. [pause short] Both names work, but leaving off the suffix is standard practice. [pause short]
+
+Step two is restricting where the attribute can be applied, using Attribute Usage. [pause short] Right above your attribute class, you add the Attribute Usage attribute. [pause short] You can pass it targets using the Attribute Targets enum. [pause short] In our example, we set Attribute Targets dot Property, or Attribute Targets dot Field. [pause short] That means our Range attribute can only be placed on properties or fields. [pause short] If someone tries to stick it onto a class or a method, the compiler immediately stops them with an error. [pause short] We also set Allow Multiple to false, which is the default. [pause short] That prevents someone from accidentally stacking two Range attributes on the exact same property. [pause short]
+
+Step three is applying the attribute to your code. [pause short] In a Product class, we have an integer property called Quantity. [pause short] Right above Quantity, we write Range with zero and one thousand in brackets. [pause short] It looks and feels just like any built-in attribute. [pause short]
+
+Step four is reading the attribute back using reflection. [pause short] This is where the attribute actually becomes meaningful. [pause short] In code, you get the property information for Quantity from the Product type. [pause short] Then you call Get Custom Attribute, specifying Range Attribute. [pause short] If the property has that attribute, you get back the Range Attribute object. [pause short] Then you can read its Min and Max properties, [pause short] and print that Quantity must be between zero and one thousand. [pause short] If the attribute isn't there, Get Custom Attribute just returns null. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at two built-in attributes you've likely seen before, to see how different consumers read them. [pause short]
+
+First, the Obsolete attribute. [pause short] In the example, we place Obsolete with a warning message above a Calculate Total method that only takes a subtotal. [pause short] Here, the C sharp compiler itself is the consumer. [pause short] When anyone calls that method, the compiler spots the attribute and emits a build warning. [pause short] There's no reflection code needed here, because the compiler is built to understand Obsolete directly. [pause short]
+
+Second, the Serializable attribute placed above a Legacy Settings class. [pause short] This is a marker for older dot net serialization tools. [pause short] Before attempting to save the object as bytes, the serializer uses reflection at runtime to check if that attribute is present. [pause short]
+
+Both examples use the exact same attribute system. [pause short] One is read by the compiler at build time, and the other is read by a library using reflection at runtime. [pause short] The attribute mechanism doesn't care who reads it. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's build a working validation system, very similar to how validation attributes like Required and Range work inside A S P dot net Core. [pause short]
+
+First, we define a Range Attribute restricted to properties, taking a min and a max value. [pause short]
+
+Next, we create a Product class. [pause short] It has a Name property with no attributes. [pause short] It has a Quantity property marked with Range from zero to one thousand. [pause short] And it has a Rating property marked with Range from one to five. [pause short]
+
+Then, we write a static Validator class with a Validate method that accepts any object instance. [pause short] Inside, it creates an empty list of error strings, [pause short] and gets the object's type using Get Type. [pause short] It loops over every property on that type. [pause short] For each property, it calls Get Custom Attribute looking for Range Attribute. [pause short] If the attribute is null, it skips the property, because there's no range rule to check. [pause short]
+
+If the attribute is present, it gets the property's current value using Get Value. [pause short] If that value is an integer, it checks whether it falls below Min or above Max. [pause short] If it's outside the range, it adds a descriptive message to the list of errors. [pause short]
+
+Let's see what happens when we test it. [pause short] We create a product with the name Widget, a quantity of fifteen hundred, and a rating of three. [pause short] We pass that product to our validator. [pause short] The validator returns one error: Quantity must be between zero and one thousand, but was fifteen hundred. [pause short] Rating is three, which is between one and five, so it passes. [pause short] And Name has no Range attribute at all, so it's ignored. [pause short]
+
+Notice something remarkable about that Validator class. [pause short] Nowhere in its code does it mention Product, Quantity, or Rating. [pause short] It's completely generic. [pause short] It'll validate any class you ever write that uses Range attributes on integer properties. [pause short] That's the power of combining attributes and reflection. [pause short] Attributes declare the rules, and reflection enforces them. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an attribute as a warning label printed on a bottle, like Keep Refrigerated. [pause short]
+
+The label itself doesn't cool the bottle down. [pause short] It doesn't run an engine or pump cold air. [pause short] It's just a piece of text stuck to the glass, sitting there whether someone looks at it or not. [pause short] It only has an effect when someone reads it. [pause short] A store clerk stocking the shelf reads the label and puts the bottle into a refrigerator. [pause short] A customer at home reads the exact same label and puts it in their own fridge. [pause short] The label carries the fact, and the reader provides the action. [pause short]
+
+In this analogy, reflection is the act of reading the label. [pause short] Without something deliberately choosing to look for it, a Range attribute on a property is just as quiet as an unread sticker. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how the C sharp compiler actually stores an attribute. [pause short]
+
+When the compiler sees Range with zero and one thousand on a property, it doesn't write any instructions that execute when that property is used. [pause short] Instead, it records an entry in the assembly's metadata tables, right alongside the property definition. [pause short] It records a reference to the Range Attribute class, along with the arguments zero and one thousand. [pause short]
+
+This metadata lives in the exact same tables that reflection uses. [pause short] That's why reflection methods like Get Custom Attribute work so naturally with attributes. [pause short]
+
+Here's an important detail. [pause short] The attribute instance isn't created when your program starts. [pause short] Only when code calls Get Custom Attribute does the runtime construct a real Range Attribute object from that metadata, [pause short] calling its constructor with zero and one thousand, and handing it back to you. [pause short] That means attribute lookups happen at runtime and carry reflection overhead, even though the attribute was declared at compile time. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common areas of confusion. [pause short]
+
+First, do attributes execute code? [pause short] No, never on their own. [pause short] They're pure metadata. [pause short] If you apply an attribute to a property, but no compiler, validator, or reflection code ever looks for it, your program runs as if the attribute wasn't there at all. [pause short] It compiles fine, but does nothing. [pause short]
+
+Second, constructor arguments versus named property arguments. [pause short] When you write Range with zero and one thousand, you're passing values directly into the attribute's constructor. [pause short] But attributes also let you set public properties by name. [pause short] For example, you might write Range with zero, one thousand, and then Error Message equals Out of range. [pause short] When the runtime reconstructs the attribute, it calls the constructor with zero and one thousand first, and then assigns the Error Message property. [pause short] Both styles get compiled the same way. [pause short]
+
+Third, attribute arguments must be compile-time constants. [pause short] You can't pass a method call into an attribute, like calling a method to fetch a minimum value from a configuration file. [pause short] Because attributes are baked into static metadata when the program builds, their values must be fixed at compile time. [pause short] You can use literals like numbers and strings, constant fields, or type of expressions, but never dynamic runtime values. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is creating a custom attribute and expecting it to do something automatically without a consumer. [pause short] Someone puts a Range attribute on a property and wonders why invalid values still get through. [pause short] Remember, an attribute is inert until something reads it. [pause short] Either use a framework that already looks for it, or write reflection code to inspect it yourself. [pause short]
+
+The second mistake is forgetting to add Attribute Usage to your custom attribute. [pause short] If you create a property validation attribute without specifying targets, a developer could stick it onto a whole class or a method. [pause short] It'll compile without complaint, but cause bugs or crashes later when your validator assumes it's on a property. [pause short] Always specify Attribute Targets so the compiler catches mistakes right away. [pause short]
+
+The third mistake is calling Get Custom Attribute over and over inside performance-critical code. [pause short] Because every call reconstructs the attribute object from metadata, doing this inside a tight loop or on every web request slows things down. [pause short] Look up the attributes once when your application starts, or the first time a type is used, and store the result in a cache. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Create custom attributes when you have descriptive information that belongs right next to your code, and you plan to inspect it using reflection. [pause short] Great examples include validation rules, hints for serialization, web routing information, and test tags. [pause short]
+
+Always look for built-in attributes before creating your own. [pause short] If dot net already provides Obsolete, Required, or String Length, use those instead of reinventing them. [pause short]
+
+Don't use attributes for code that should actually run, or for values that change while your program is running. [pause short] Attributes are static metadata, not containers for dynamic application state. [pause short]
+
+Before creating any custom attribute, ask yourself one question: who is going to read this back, and how? [pause short] If you don't have a clear answer, the attribute won't accomplish anything. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+An attribute is a sticky note attached to your code, stored as metadata, and quiet on its own. [pause short] Attribute Usage is the rule book that says where each kind of note is allowed to go. [pause short] Reflection is the act of reading the note back while the program runs. [pause short] And the consumer, whether it's the compiler, a serializer, or your own validator, is the one that decides what the note means and takes action. [pause short]
+
+Does an attribute run code? [pause short] Never by itself. [pause short] Does something run code because of it? [pause short] Only if a consumer chose to look. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Attributes are declarative metadata attached to your code elements and saved into the assembly's metadata. [pause short] They execute no code on their own. [pause short]
+
+Built-in attributes like Obsolete and Serializable work using this exact same system, they just have different consumers reading them. [pause short]
+
+A custom attribute is an ordinary class that inherits from Attribute, and using Attribute Usage restricts where it can be applied to catch mistakes at compile time. [pause short]
+
+All attribute arguments must be compile-time constants, because they're stored directly in metadata before the program runs. [pause short]
+
+And finally, attributes only become meaningful when reflection reads them back. [pause short] Using Get Custom Attribute lets you inspect those notes at runtime and turn descriptive rules into real behavior. [pause short]
+
+That's the end of this lesson on attributes. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

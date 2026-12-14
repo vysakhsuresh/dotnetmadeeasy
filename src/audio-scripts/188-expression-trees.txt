@@ -1,0 +1,159 @@
+Expression trees. [pause short] In this lesson, you'll learn how a small piece of C sharp code can become a data structure you can inspect, [pause short] and how that single difference lets E F Core turn your queries into sequel. [pause short]
+
+In earlier lessons, you might have written a query against a database, [pause short] asking for products where the price is greater than one hundred. [pause short] When you run that against an E F Core database set, [pause short] it doesn't pull every product into memory and check the prices in C sharp. [pause short] Instead, it creates a real sequel query with a WHERE clause, [pause short] and lets the database do the filtering. [pause short]
+
+Did you ever stop to ask how? [pause short] That check is written as a lambda. [pause short] Lambdas usually compile to processor instructions called I L. [pause short] But a database like sequel Server or PostgreSQL can't run dot net I L. [pause short] There's no way to run a compiled C sharp method inside a database engine. [pause short]
+
+So E F Core doesn't run your lambda at all. [pause short] It reads it as data. [pause short] It inspects the structure of your code, [pause short] and writes sequel based on what it finds. [pause short] The mechanism that makes a lambda readable as data, instead of only runnable as code, [pause short] is called an expression tree. [pause short] Up to now, every lambda you've written has turned into a delegate you can run. [pause short] This lesson is about the other thing a lambda can become. [pause short]
+
+By the end, you'll know how to build and inspect an expression tree by hand, [pause short] and you'll understand what E F Core is doing every time you query a database. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short version. [pause short] An expression tree is a way of representing a small piece of C sharp code, usually a lambda, [pause short] not as compiled instructions, [pause short] but as a tree of ordinary dot net objects that describe the code's shape. [pause short] The tree literally says, this is a comparison, [pause short] the left side is a property called Price, [pause short] and the right side is the number one hundred. [pause short] Because it's just a tree of objects, you can walk through it, inspect it, print it, [pause short] or translate it into an entirely different language, like sequel. [pause short]
+
+Now for the technical details. [pause short] Expression trees are built from types in the System dot Linq dot Expressions namespace. [pause short] They all inherit from a base class called Expression. [pause short]
+
+There are different kinds of nodes for different parts of your code. [pause short] A Binary Expression represents an operation with two sides, like a greater-than comparison. [pause short] A Method Call Expression represents calling a method. [pause short] A Member Expression represents accessing a property or field, like Price. [pause short] A Constant Expression represents a fixed value, like a number or text. [pause short] And a Parameter Expression represents an input to the lambda, like the letter p. [pause short] When an entire lambda is turned into a tree, it's wrapped in a type called Expression of T Delegate. [pause short]
+
+Here's the single most important rule in this lesson. [pause short] Whether a lambda becomes a runnable delegate or an expression tree depends entirely on the type you assign it to. [pause short] The lambda syntax itself doesn't change at all. [pause short]
+
+On the page, you'll see two lines side by side. [pause short] On the first line, we write x arrow x greater than five, [pause short] and assign it to a Func of int comma bool. [pause short] The compiler turns this into I L, [pause short] producing an ordinary delegate that you can execute. [pause short]
+
+On the second line, we write the exact same lambda, x arrow x greater than five. [pause short] But this time, we assign it to an Expression of Func of int comma bool. [pause short] Because the target type is an Expression, [pause short] the compiler turns it into data: [pause short] an object graph describing the comparison. [pause short]
+
+Let's compare them directly. [pause short] For a plain Func, the code compiles to I L, and eventually to native machine code. [pause short] You can only run it. [pause short] Passing ten returns true. [pause short] It's completely opaque, [pause short] meaning there's no supported way to look inside and ask what comparison it's making. [pause short]
+
+For an Expression of Func, the code compiles to a tree of Expression objects describing the logic. [pause short] You can inspect it. [pause short] You can see that the root is a greater-than check, the left side is the parameter x, and the right side is the number five. [pause short] And if you ever do want to run it, [pause short] you can call dot Compile on demand, which turns the tree back into a runnable delegate. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why expression trees exist, look at the limitation of delegates. [pause short] Once a lambda compiles to I L inside a delegate, its meaning is locked away. [pause short] You can call it, but you can't ask it what it does. [pause short] The compiler understood your code while building it, [pause short] but that information was flattened into raw instructions. [pause short]
+
+That's a huge problem for any library that needs to run your logic somewhere else. [pause short] E F Core's main job is turning a Where check on price into a sequel WHERE clause. [pause short] But sequel Server can't run dot net I L. [pause short] If Where only ever received a delegate, [pause short] E F Core's only choice would be to fetch every single row from the database into your app's memory, [pause short] and filter them using C sharp. [pause short] That's a well-known performance trap that brings systems to a crawl. [pause short]
+
+Expression trees solve this by giving the compiler a second option. [pause short] Instead of building runnable code, it builds an object graph describing the code's shape. [pause short] E F Core receives that tree and walks through its nodes one by one. [pause short] It sees an access to the Price column, [pause short] a greater-than symbol, [pause short] and the number one hundred. [pause short] From those pieces, E F Core writes the sequel text itself. [pause short] The C L R never executed your lambda at all, [pause short] it was only ever read. [pause short]
+
+Here's the key takeaway. [pause short] Every link provider that talks to an external system, like E F Core talking to sequel, [pause short] relies on expression trees. [pause short] When you query an in-memory list using I Enumerable, [pause short] link uses plain delegates and runs your C sharp directly. [pause short] When you query a database using I Queryable, [pause short] link uses expression trees and translates your code. [pause short] The syntax looks identical, [pause short] but the type of collection you're querying silently decides which one you get. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's follow your lambda on its journey to becoming sequel. [pause short]
+
+First, you write p arrow p dot Price greater than one hundred. [pause short]
+
+Because the method expects an Expression of Func, [pause short] the compiler doesn't generate I L for the check. [pause short] It builds a tree of objects. [pause short]
+
+Next, E F Core's query provider receives that tree and inspects its nodes. [pause short] It recognizes a Member Expression for Price, [pause short] followed by a greater-than comparison, [pause short] followed by a Constant Expression for one hundred. [pause short]
+
+Then, the provider emits the sequel text: [pause short] WHERE Price greater than one hundred. [pause short]
+
+Finally, that sequel runs on the database server. [pause short] Your original C sharp lambda was never executed by your app. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through building, reading, and running a tree step by step. [pause short]
+
+Step one is declaring the target type as an Expression of T Delegate. [pause short] You write Expression of Func of int comma bool expr equals x arrow x greater than five. [pause short] That target type is the only trigger that matters. [pause short] The compiler sees Expression, so it generates tree-building instructions. [pause short]
+
+Step two is inspecting the pieces of the tree. [pause short] The expression has a Parameters collection, [pause short] where the first item is the parameter named x. [pause short] It also has a Body property, which contains the logic. [pause short] If you cast that Body to a Binary Expression, [pause short] you can read its Node Type, which says Greater Than. [pause short] You can read its Left property, which gives you x, [pause short] and its Right property, which gives you five. [pause short]
+
+Step three is turning the tree back into code when you actually want to run it. [pause short] You call expr dot Compile. [pause short] This walks the tree, emits real I L at runtime, [pause short] and hands you back a regular delegate. [pause short] If you pass ten to that compiled delegate, it returns true. [pause short] Now it's truly running as code. [pause short]
+
+Step four is what a database provider does: [pause short] it skips step three completely. [pause short] E F Core never calls dot Compile on your lambda. [pause short] It stops at step two, inspecting the tree and generating sequel text from the nodes. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a complete program that builds an expression tree, inspects it, and then compiles it. [pause short]
+
+Inside the Program class, we declare an Expression of Func of int comma bool called expr, [pause short] set to x arrow x greater than five. [pause short] This produces an object tree, not a runnable delegate. [pause short]
+
+Next, we inspect the tree as data. [pause short] Printing expr dot Parameters at index zero dot Name outputs the letter x. [pause short] Printing expr dot Body outputs the text x greater than five in brackets. [pause short]
+
+Then, we cast expr dot Body to a Binary Expression. [pause short] Printing comparison dot Node Type outputs Greater Than. [pause short] Printing comparison dot Left outputs x. [pause short] Printing comparison dot Right outputs five. [pause short] We've pulled the code apart like any other data structure. [pause short]
+
+Finally, we turn it into runnable code. [pause short] We call expr dot Compile, [pause short] which gives us an ordinary Func of int comma bool called is Greater Than Five. [pause short] Calling that function with ten prints True. [pause short] Calling it with two prints False. [pause short]
+
+Notice that nothing about x greater than five ever ran as C sharp until the explicit call to dot Compile. [pause short] Before that line, expr was purely a description of code. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's revisit that database query. [pause short] You have a database context with products, [pause short] and you call Where, passing p arrow p dot Price greater than one hundred, [pause short] followed by dot To List. [pause short]
+
+Behind the scenes, context dot Products is an I Queryable of Product. [pause short] The Where method on I Queryable is different from the Where method on an in-memory list. [pause short]
+
+On an ordinary list, Where takes a plain Func delegate. [pause short] It runs your lambda in memory for every item. [pause short]
+
+On I Queryable, Where takes an Expression of Func of Product comma bool. [pause short] Because it expects an expression tree, the compiler hands E F Core a tree made of a Member Expression for Price, [pause short] a Constant Expression for one hundred, [pause short] and a Binary Expression for the greater-than check. [pause short]
+
+E F Core walks that tree and turns it into real sequel: [pause short] SELECT Id, Name, Price FROM Products WHERE Price greater than one hundred. [pause short]
+
+This also explains why calling your own custom helper methods inside an E F Core Where clause often throws an error. [pause short] If E F Core walks the tree and hits a C sharp method it doesn't know how to turn into sequel, [pause short] it has no choice but to fail. [pause short] It's not that E F Core can't run your method, [pause short] it's that E F Core never even tries to run it. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between a recipe and a cooked meal. [pause short]
+
+A delegate is a cooked meal. [pause short] It's ready to eat right away, [pause short] but you can't easily figure out the exact recipe just by tasting it. [pause short]
+
+An expression tree is the written recipe. [pause short] It says, take two cups of flour, add one egg, and mix. [pause short] You can't eat a recipe directly. [pause short] But you can read it, hand it to someone else, [pause short] or even send it to a completely different kitchen with different cooking equipment, [pause short] so they can make an equivalent dish. [pause short]
+
+That's E F Core's role. [pause short] Sequel Server is a completely different kitchen that doesn't have the dot net runtime. [pause short] Handing it the recipe, the expression tree, [pause short] is the only way it can cook up the right result using sequel. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what the compiler actually creates behind the scenes. [pause short]
+
+First, the compiler builds the tree using ordinary dot net factory methods. [pause short] When you write x arrow x greater than five as an expression, [pause short] the compiler emits code equivalent to calling static methods on the Expression class. [pause short] It calls Expression dot Parameter for x, [pause short] Expression dot Constant for five, [pause short] Expression dot Greater Than to link them, [pause short] and Expression dot Lambda to wrap the whole thing. [pause short] All of these are regular public methods in dot net. [pause short] You could write them by hand, [pause short] and libraries that build queries dynamically often do. [pause short]
+
+Second, calling dot Compile is the bridge back to runnable code. [pause short] Dot Compile inspects the tree and generates real I L on the fly at runtime. [pause short] Generating code like this takes measurable time and memory. [pause short] If you call dot Compile over and over on the same tree, rather than caching the delegate, [pause short] your application will slow down. [pause short]
+
+Third, not every lambda can be turned into an expression tree. [pause short] An expression tree lambda must consist of a single expression. [pause short] It can't have curly brackets with multiple statements, [pause short] it can't contain loops, [pause short] and in older C sharp versions it can't use ref or out parameters. [pause short] Every piece of the lambda has to map directly to an Expression class. [pause short] Plain delegates don't have this restriction because they compile straight to arbitrary I L. [pause short] That's why an E F Core Where clause won't let you write multi-line logic. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First, an Expression of Func is not a Func. [pause short] They are completely different types. [pause short] You cannot invoke an expression tree directly by writing expr with brackets and arguments. [pause short] It has no Invoke method. [pause short] You must call dot Compile first to get a callable delegate back. [pause short]
+
+Second, link does not always translate to sequel. [pause short] Calling Where or Select on a List or an array uses I Enumerable, [pause short] which takes plain delegates and executes your C sharp in memory. [pause short] Translation only happens when querying an I Queryable source, [pause short] like an E F Core database set. [pause short]
+
+Third, expression trees are not just for link. [pause short] The System dot Linq dot Expressions namespace is a general-purpose feature. [pause short] Any tool that needs to inspect, build, or cache code logic dynamically at runtime can use expression trees. [pause short] You'll find them in serialization libraries, mocking frameworks, and business rule engines, [pause short] completely separate from any database. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is calling a C sharp helper method inside a database query. [pause short] If you write a Where check that calls a custom C sharp method, [pause short] E F Core won't know how to translate it to sequel, and the query will throw an exception. [pause short] Keep your database queries limited to simple property checks, comparisons, [pause short] and the standard methods E F Core understands, like string dot Contains. [pause short] If you need custom C sharp logic, [pause short] fetch your data with dot To List first, [pause short] and then run your custom method on the in-memory results. [pause short]
+
+The second mistake is calling dot Compile repeatedly in a busy part of your app. [pause short] If you generate an expression tree and call dot Compile inside a loop or on every web request, [pause short] you're regenerating I L from scratch every single time. [pause short] Always compile once, store the resulting delegate in a field, and reuse it. [pause short]
+
+The third mistake is assuming every lambda works as an expression tree. [pause short] If you try to give an expression tree a lambda with curly brackets, multiple lines, and a return statement, [pause short] the code won't compile. [pause short] Expression trees only support single expressions. [pause short] If you need multiple statements, you must use a plain delegate instead. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You'll encounter expression trees constantly when writing database queries with E F Core, [pause short] even though the compiler builds them for you automatically. [pause short]
+
+You'll write expression tree code by hand if you ever build a custom link provider, [pause short] a dynamic query builder for search screens, [pause short] or a mocking and validation framework. [pause short]
+
+In your own methods, only accept an Expression of Func if your code genuinely needs to inspect or translate the logic. [pause short] For ordinary in-memory filtering, a plain Func is simpler, faster, [pause short] and doesn't have the single-expression restriction. [pause short]
+
+For everyday business applications, you'll consume expression trees through E F Core far more often than you write them yourself. [pause short]
+
+Here's the one-sentence rule to remember. [pause short] Asking for a Func tells the compiler, make this runnable. [pause short] Asking for an Expression tells the compiler, make this readable. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A Func builds code, which is a delegate you can run. [pause short] An Expression builds data, which is a tree of objects you can inspect. [pause short] Calling dot Compile turns that data back into code. [pause short] And E F Core reads that data to write sequel, [pause short] without ever running your C sharp lambda. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+An expression tree represents a lambda as a tree of dot net objects, [pause short] describing what the code does rather than compiling it into runnable instructions. [pause short]
+
+The compiler decides whether to build a delegate or a tree based purely on the target type, [pause short] even though your lambda syntax stays exactly the same. [pause short]
+
+You can inspect a tree using its Parameters and Body properties, [pause short] and you can turn it into an executable delegate at any time using dot Compile. [pause short]
+
+This is the exact mechanism E F Core uses to translate C sharp into sequel. [pause short] It reads the tree and writes the query, [pause short] leaving your original I L untouched. [pause short]
+
+And remember, expression trees can only contain a single expression, [pause short] so multi-statement blocks are out. [pause short]
+
+That's the end of this lesson on expression trees. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

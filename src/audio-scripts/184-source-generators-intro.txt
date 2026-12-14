@@ -1,0 +1,145 @@
+An introduction to source generators. [pause short] In this lesson, you'll learn how C sharp can write code for you at compile time, [pause short] giving you the convenience of reflection without its runtime performance penalty. [pause short]
+
+In the previous lessons, you saw a powerful team in action. [pause short] Attributes act as labels that describe your code, [pause short] and reflection acts as the detective that reads those labels while your program runs. [pause short] That pattern is genuinely useful, [pause short] but it comes with a real cost that you pay on every single call. [pause short] When your code needs to be blazing fast, [pause short] or when you build apps that start up instantly using ahead of time compilation, [pause short] that cost begins to hurt. [pause short]
+
+So, what if the detective work happened only once, [pause short] right when your code is building, [pause short] instead of over and over again while your program runs? [pause short] That's exactly what a source generator does. [pause short] In fact, you've almost certainly used one already without even knowing it. [pause short] The fast jason serializer in dot net, [pause short] and modern web logging in A S P dot net Core, [pause short] both use source generators quietly behind the scenes. [pause short]
+
+In this lesson, we'll keep things at an introductory level. [pause short] You'll discover what a source generator is, [pause short] why it was created to solve reflection's runtime cost and ahead of time limits, [pause short] how it works under the hood, [pause short] and how to picture it in your mind. [pause short] We won't get bogged down in writing one from scratch today, [pause short] because that belongs in a more advanced lesson later on. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A source generator is a small program that plugs directly into the C sharp compiler. [pause short] While your project is compiling, [pause short] the generator gets to inspect your code. [pause short] It looks at your classes, [pause short] your attributes, [pause short] and your method signatures. [pause short] Then, based on what it sees, [pause short] it writes brand-new C sharp source files that get compiled right alongside the code you wrote by hand. [pause short] You never see these generated files unless you go looking for them, [pause short] but they're real, ordinary C sharp. [pause short] They're fully type-checked, [pause short] and they run just as fast as anything you typed yourself. [pause short]
+
+Now for the technical definition. [pause short] A source generator is a compiler component, [pause short] most commonly written using an interface called I Incremental Generator. [pause short] It hooks into Roslyn, [pause short] which is the engine inside the C sharp compiler. [pause short] During compilation, [pause short] it gets access to the syntax and meaning of your code. [pause short] It inspects everything, [pause short] typically looking for specific marker attributes or class shapes. [pause short] Then it emits new C sharp source text, [pause short] which the compiler folds right into the build before creating your final assembly. [pause short] The result becomes part of your application, [pause short] exactly as if you'd sat down and typed it all out by hand. [pause short]
+
+Let's compare reflection with a source generator side by side. [pause short]
+
+First, when discovery happens. [pause short] Reflection discovers the shape of a type at runtime, [pause short] while the program is running. [pause short] A source generator discovers the shape of a type at compile time, [pause short] while the project is building. [pause short]
+
+Second, how often you pay the cost. [pause short] Reflection repeats the discovery cost on every call, [pause short] unless you write extra code to cache the results. [pause short] With a source generator, [pause short] discovery happens once during the build, [pause short] and after that, [pause short] the generated code runs like any ordinary direct method call. [pause short]
+
+Third, what types they can handle. [pause short] Reflection works even on types that your program didn't know about until runtime, [pause short] like an external plugin loaded on the fly. [pause short] A source generator only works on types that are known at compile time, [pause short] so it can't do completely dynamic discovery. [pause short]
+
+And fourth, how they work with ahead of time compilation. [pause short] Reflection can run into serious trouble with ahead of time builds, [pause short] while a source generator is completely compatible, [pause short] because the code it creates is normal, straightforward C sharp. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem this solves. [pause short] Reflection gives you enormous flexibility. [pause short] It's the secret sauce that makes serializers, [pause short] dependency injection containers, [pause short] and validation tools work automatically for any class you hand them. [pause short] But that flexibility comes with two major drawbacks. [pause short]
+
+The first drawback is runtime performance. [pause short] Looking up properties by name takes time. [pause short] Wrapping simple values into general object containers takes memory. [pause short] And the runtime's jit compiler can't easily optimize across reflective method calls. [pause short] You pay these costs on every single call. [pause short]
+
+The second drawback is compatibility with ahead of time compilation, [pause short] often called A O T. [pause short] Some modern dot net apps compile completely into native machine code before they ever run, [pause short] leaving out the jit compiler entirely. [pause short] This makes apps start up almost instantly, [pause short] and keeps memory usage tiny, [pause short] which is wonderful for mobile apps, [pause short] serverless cloud functions, [pause short] and trimmed deployments. [pause short] But an ahead of time compiler needs to know every piece of code that could possibly run in advance. [pause short] When code uses reflection to look up and invoke arbitrary things dynamically at runtime, [pause short] the ahead of time compiler can't always predict what's needed. [pause short] That can lead to broken behavior or unexpected crashes once the app is published. [pause short]
+
+Developers needed a better way. [pause short] They wanted the convenience of reflection, [pause short] where tools adapt automatically to whatever your classes look like, [pause short] without paying the runtime performance cost, [pause short] and without breaking ahead of time builds. [pause short]
+
+The solution is to shift the discovery work from runtime to compile time. [pause short] A source generator asks the exact same question reflection asks, [pause short] such as, what properties does this class have? [pause short] But it asks it once, [pause short] while your project is building. [pause short] Then, instead of looking up properties dynamically on every call, [pause short] it writes down direct, hand-crafted C sharp code that accesses those properties straight away. [pause short] That generated code has zero reflection overhead, [pause short] and the ahead of time compiler can see every single line of it clearly. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Here's a great way to contrast the two approaches. [pause short] Both have the same goal, [pause short] but they pay the price at totally different times. [pause short]
+
+With reflection, [pause short] your code compiles, [pause short] then your program runs, [pause short] and then discovery happens right there, on every single call, [pause short] before producing the result. [pause short]
+
+With a source generator, [pause short] discovery happens once at compile time. [pause short] The generated code compiles right alongside your own files. [pause short] Then the program runs, [pause short] and produces the result immediately, [pause short] with no discovery left to do at all. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the basic mental model in four clear steps. [pause short]
+
+In step one, you write ordinary C sharp code, [pause short] often marking it with an attribute or declaring a partial class. [pause short] For example, you might create an empty class called App Jason Context, [pause short] mark it as partial, [pause short] inherit from Jason Serializer Context, [pause short] and decorate it with a Json Serializable attribute pointing to your Customer class. [pause short] That attribute acts as a marker. [pause short] It tells the generator which type needs serialization code. [pause short] Just like you learned in the attributes lesson, [pause short] metadata is attached to your code, [pause short] but this time, [pause short] it's read by the compiler rather than at runtime. [pause short]
+
+In step two, the generator inspects your code during compilation. [pause short] It spots App Jason Context, [pause short] sees that you want support for Customer, [pause short] and inspects the Customer class itself. [pause short] It looks at properties like Name and Balance. [pause short] And it doesn't need reflection to do this, [pause short] because the compiler already knows every detail about your code while it's compiling. [pause short]
+
+In step three, the generator emits brand-new C sharp source files. [pause short] It writes out a helper method specifically for Customer, [pause short] which writes out Name and writes out Balance directly to the output stream. [pause short] There's no reflection involved. [pause short] This new file gets attached to the other half of your App Jason Context partial class. [pause short]
+
+In step four, the compiler compiles the generated code together with your own code. [pause short] By the time the build finishes, [pause short] the code the generator wrote is indistinguishable from your own code. [pause short] Both are converted into standard I L in the same assembly. [pause short] At runtime, calling the serializer is just a normal method call, [pause short] running as fast as hand-written code, [pause short] and completely friendly to ahead of time compilation. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at how this works in System dot Text dot Jason, [pause short] which is the most common place dot net developers meet source generators. [pause short]
+
+Imagine you have a Customer class with two properties: a string called Name, [pause short] and a decimal called Balance. [pause short]
+
+Next, you create the marker. [pause short] You write a public partial class called App Jason Context, [pause short] inheriting from Jason Serializer Context, [pause short] and put the Json Serializable attribute on top, passing in the type of Customer. [pause short]
+
+When you want to turn a customer into jason text, [pause short] the code looks almost identical to regular serialization. [pause short] You call Jason Serializer dot Serialize, [pause short] pass in your customer object, [pause short] and also pass in App Jason Context dot Default dot Customer. [pause short]
+
+Here's what that means. [pause short] If you called serialize without that second argument, [pause short] dot net would use runtime reflection to inspect Customer's properties every single time. [pause short] But when you pass in App Jason Context dot Default dot Customer, [pause short] dot net uses the dedicated, non-reflective code that the generator wrote at compile time. [pause short] The discovery is already done, [pause short] so the work runs much faster. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Another widespread source generator is the Logger Message attribute, [pause short] commonly used in modern A S P dot net Core services. [pause short]
+
+Normally, logging text with values can cause extra memory allocations and runtime string formatting. [pause short] But with a source generator, [pause short] you can make it nearly free. [pause short]
+
+On the page, there's a partial class called Order Service. [pause short] Inside it, [pause short] instead of writing a full logging method, [pause short] you declare a partial method called Log Order Shipped, [pause short] which takes an order I D integer and a destination string. [pause short] You don't write any code inside the method at all. [pause short] Instead, you put the Logger Message attribute on top, [pause short] specifying that the level is Information, [pause short] and the message template is, Order Order I D shipped to Destination. [pause short]
+
+Then, inside your Ship Order method, [pause short] you just call Log Order Shipped, passing the order I D and destination. [pause short]
+
+Behind the scenes, the source generator sees your partial method declaration and the attribute. [pause short] It inspects the parameters you defined, [pause short] and writes the actual method body in a separate generated file. [pause short] It writes highly optimized, allocation-minimal logging code that formats the message without boxing any numbers. [pause short] When you call Log Order Shipped, [pause short] it's just as fast as any hand-tuned method, [pause short] because the generator wrote the body for you during the build. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between a live interpreter and a printed script. [pause short]
+
+Reflection is like a live interpreter standing on stage beside a speaker. [pause short] Every time the speaker delivers a sentence, [pause short] the interpreter has to listen, think, and translate it out loud in real time, [pause short] for every single person, [pause short] every single time the speech is given. [pause short] That's very flexible, [pause short] because it works even if nobody has ever heard the speech before. [pause short] But it's noticeably slower, [pause short] and the work has to be redone from scratch every single performance. [pause short]
+
+A source generator is like translating the entire speech into a printed booklet once, [pause short] well before the event ever begins. [pause short] When the audience arrives, [pause short] everyone just opens their booklet and reads the translation directly. [pause short] There's no live interpreter scrambling on stage during the performance. [pause short] The translation work was still done, [pause short] but it was done once, [pause short] in advance, [pause short] taking all the pressure off the live event. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at where a source generator actually sits during the build process. [pause short]
+
+A generator plugs into Roslyn, the C sharp compiler, [pause short] as an extra build step. [pause short] Before your project's final assembly file is created, [pause short] the registered generators are given read access to your code's syntax trees and semantic models. [pause short] That's the rich, fully resolved type information that the compiler itself uses to check your code. [pause short]
+
+Each generator can then produce additional C sharp source text. [pause short] These generated files usually live in memory or in your build output folder rather than cluttering your project folder. [pause short] The compiler folds them right into your compilation, [pause short] alongside the code you typed. [pause short]
+
+Because that generated code goes through the exact same compilation pass, [pause short] it gets the exact same type checking, [pause short] and produces the exact same kind of ordinary I L instructions. [pause short] At the machine level, [pause short] it's completely indistinguishable from code you typed yourself. [pause short]
+
+Keep in mind that this is an introductory overview. [pause short] The full A P I for authoring your own generator, [pause short] using incremental pipelines for fast build times, [pause short] is a substantial topic that we'll cover in a dedicated, more advanced lesson. [pause short] For now, [pause short] the key mental model is simple: compile-time inspection goes in, [pause short] and compile-time ordinary code comes out. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First, some beginners worry that source generators generate code while the program is running. [pause short] That's a mistake invited by the name. [pause short] A source generator never runs inside your deployed application. [pause short] All of its work happens on the machine or build server compiling your project. [pause short] By the time your application ships, [pause short] the generator's job is completely finished, [pause short] and the generator itself isn't part of the running program. [pause short]
+
+Second, source generators don't replace reflection everywhere. [pause short] They only replace it when types are known at compile time. [pause short] If you're building a plugin system that loads arbitrary external assemblies that didn't exist when the app was built, [pause short] you still need reflection. [pause short] A source generator can't generate code for a class it has never seen. [pause short] But for types that exist right inside your project, [pause short] source generators shine. [pause short]
+
+Third, generated code isn't hidden magic. [pause short] It's real, ordinary C sharp. [pause short] Most modern development tools allow you to inspect these generated files directly in your editor, [pause short] or save them to your disk using project build settings. [pause short] Unlike reflection, [pause short] where discovery happens invisibly in memory, [pause short] you can open a generated file and read every line of code the generator wrote. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is expecting a source generator to handle types that are only known at runtime. [pause short] If you try to use compile-time jason serialization on a dynamically loaded plugin type, [pause short] it won't work, [pause short] because the generator never saw that type during the build. [pause short] For truly dynamic scenarios, [pause short] reflection is still the right tool. [pause short]
+
+The second mistake is forgetting to mark your class or method as partial. [pause short] If you put the Logger Message attribute on a method inside a regular class, [pause short] the compiler will complain. [pause short] Generators rely on the partial keyword so that your hand-written declaration and the generator's code can live in separate files that merge together during the build. [pause short] Always double check that both the class and the method are declared as partial. [pause short]
+
+The third mistake is assuming that using a source generator means reflection is completely gone from an entire library. [pause short] Many modern libraries provide both modes. [pause short] In System dot Text dot Jason, [pause short] you can use the traditional reflection mode for maximum flexibility, [pause short] or the source-generated mode for maximum speed and ahead of time support. [pause short] You pick the mode that best fits what your project needs. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Prefer a library's source-generated mode on hot paths, [pause short] such as busy web APIs doing high-throughput serialization or logging. [pause short] When the types are known up front, [pause short] it's a pure upgrade over reflection. [pause short]
+
+Reach for source-generated code whenever you target Native A O T or heavily trimmed deployments. [pause short] In those environments, [pause short] reflection can fail or cause trimming warnings, [pause short] whereas generated code compiles cleanly into native instructions. [pause short]
+
+Stick with reflection when your types genuinely aren't known until runtime, [pause short] or when the extra setup of partial classes and context registration isn't worth the trouble for a small, casual utility. [pause short]
+
+And remember, [pause short] writing your own source generator is a much bigger task than using an existing one. [pause short] It's primarily useful for library authors, [pause short] and we'll explore how to build one in a later lesson. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Reflection asks what a type looks like while the program runs, [pause short] paying a real cost on every single call. [pause short] A source generator asks what a type looks like while the project builds, [pause short] and writes down the answer as ordinary code. [pause short] The generated code looks and runs just like hand-written C sharp, [pause short] and by the time your program starts up, [pause short] the generator's job is already done. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A source generator is compile-time code that inspects your source files and adds new, ordinary C sharp files to the build. [pause short] It runs strictly during compilation, [pause short] never inside your deployed application. [pause short]
+
+It exists to eliminate reflection's two biggest problems: [pause short] per-call runtime overhead, [pause short] and incompatibility with ahead of time compilation. [pause short]
+
+Both jason serialization contexts and the Logger Message attribute are practical examples you can use in dot net today. [pause short]
+
+The code it produces goes through normal compilation, [pause short] creating standard I L that the runtime can inline and optimize. [pause short]
+
+And while source generators require your types to be known at compile time, [pause short] they offer the ideal blend of clean design and maximum speed. [pause short]
+
+That's the end of this lesson on source generators. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

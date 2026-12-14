@@ -1,0 +1,137 @@
+Deadlocks. [pause short] In this lesson, you'll learn what a deadlock is, [pause short] how the classic two-lock deadlock and the infamous async deadlock happen, [pause short] and how to stop them before they freeze your app. [pause short]
+
+In the previous lesson, a race condition kept your program running, quietly producing the wrong answer. [pause short] A deadlock is the exact opposite. [pause short] Nothing crashes. [pause short] Nothing throws an error. [pause short] No exception ever shows up in your logs. [pause short] A web request just never comes back. [pause short] A button stays greyed out. [pause short] Your C P U sits at zero percent, doing absolutely nothing, forever. [pause short] That silence is often scarier than a crash, because there's no stack trace pointing at the bug, [pause short] just threads that are still alive and permanently stuck. [pause short]
+
+One particular kind of deadlock, the async version built on the Synchronization Context you learned about earlier, [pause short] is one of the most infamous traps in all of dot net. [pause short] It's infamous because the code that causes it looks completely innocent. [pause short] Let's walk through both versions step by step, and finish with the fixes that keep your code moving. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A deadlock is a standoff. [pause short] Two or more threads are each holding something the other one needs, [pause short] and each refuses to move forward until it gets what it's waiting for. [pause short] The trouble is, the other thread won't hand it over, because it's waiting too. [pause short] Nobody backs down. [pause short] Nobody moves. [pause short] The threads haven't crashed, [pause short] they're just frozen in a permanent standoff. [pause short]
+
+Now let's look at the technical definition. [pause short] A deadlock happens when two or more threads each hold a resource that another thread in the group needs, [pause short] and each one is blocked waiting for a resource that a different thread already holds. [pause short] That creates a closed loop of dependencies where no thread in the loop can ever make progress. [pause short] Nothing from the outside is going to break that loop on its own. [pause short] Without someone stepping in, it lasts as long as the program keeps running. [pause short]
+
+There's one word here that matters above all others, and that word is cycle. [pause short] One thread waiting on another thread is completely normal. [pause short] That's most of what synchronization is. [pause short] The problem starts when you get a cycle, where Thread A is waiting on something Thread B holds, [pause short] and Thread B is waiting on something Thread A holds. [pause short] Follow the waiting-on arrows, and if they ever loop right back to where you started, you have a deadlock. [pause short] No cycle means no deadlock, no matter how much waiting is going on. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Ironically, the very fix for race conditions is what opens the door to this new risk. [pause short] To stop race conditions, you use locks so only one thread touches shared data at a time. [pause short] That's right and necessary. [pause short] But the moment your code needs to hold more than one lock at once, [pause short] maybe to protect two bank accounts, two caches, or two other resources at the same time, [pause short] a new danger appears. [pause short] What if two different threads try to grab the same two locks, but in opposite order? [pause short]
+
+What you need is either a guarantee that a waiting cycle can never form in the first place, [pause short] or a way to notice you're stuck and back out instead of waiting forever. [pause short]
+
+Dot net doesn't watch for deadlocks and magically break them for you. [pause short] There's no built-in watchdog in the runtime that spots a cycle and untangles it. [pause short] Preventing deadlocks is completely up to you, the developer. [pause short] You do that through good habits, [pause short] like locking things in a consistent order, [pause short] avoiding nested locks when you don't need them, [pause short] using timeouts so code fails fast instead of hanging forever, [pause short] and for async code, never blocking synchronously on an async call. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's picture the cycle. [pause short] Thread A holds lock X, and it's waiting for lock Y. [pause short] That means Thread A is waiting on Thread B. [pause short] Thread B holds lock Y, and it's waiting for lock X. [pause short] That means Thread B is waiting on Thread A, which loops right back to where we started. [pause short] Neither thread can ever move forward, because each one is waiting for the other to go first, and neither one will. [pause short]
+
+That's the exact shape of every deadlock in this lesson. [pause short] Whether it's two explicit locks, or a thread stuck waiting on its own async continuation, [pause short] you always have two sides, each holding what the other needs, forming a closed loop of waiting. [pause short]
+
+[pause long] The classic two-lock ordering deadlock. [pause short]
+
+Let's build the textbook version first, because the async version you'll meet next is the exact same shape in different clothes. [pause short] On the page, we have two lock objects called lock A and lock B, and two methods. [pause short]
+
+The first method, called Transfer From Account X To Y, runs on Thread A. [pause short] It enters a lock block on lock A, pauses for fifty milliseconds with Thread dot Sleep to simulate real work, [pause short] and then tries to enter an inner lock block on lock B to move the money. [pause short]
+
+At roughly the same time, the second method, called Transfer From Account Y To X, runs on Thread B. [pause short] It does the reverse. [pause short] It enters an outer lock block on lock B, pauses for fifty milliseconds, [pause short] and then tries to enter an inner lock block on lock A. [pause short]
+
+Let's trace how the deadlock forms, step by step. [pause short]
+
+Step one, Thread A grabs lock A. [pause short] No one else holds it, so Thread A walks right into its outer lock block. [pause short]
+
+Step two, at almost the same moment, Thread B grabs lock B. [pause short] Thread A hasn't touched lock B, so Thread B walks right into its outer lock block too. [pause short]
+
+Step three, after its short pause, Thread A reaches its inner lock on lock B. [pause short] Because Thread B is holding lock B right now, Thread A stops and waits for Thread B to let go. [pause short]
+
+Step four, Thread B reaches its inner lock on lock A. [pause short] Thread A is holding lock A, and Thread A is already frozen at step three. [pause short] So Thread B stops and waits too. [pause short]
+
+Step five, the deadlock is complete and the cycle is closed. [pause short] Thread A won't let go of lock A until it finishes its inner block on lock B. [pause short] Thread B won't let go of lock B until it finishes its inner block on lock A. [pause short] Neither can ever finish, so both wait forever. [pause short]
+
+This happened because the two threads grabbed the same two locks in opposite order. [pause short] Thread A went X then Y, while Thread B went Y then X. [pause short] If both methods had grabbed the locks in the same order, always X then Y, that cycle could never form. [pause short] Whichever thread got lock A first would walk straight into lock B with no resistance, finish its work, and release both locks, letting the other thread go next. [pause short]
+
+So the standard fix is clear. [pause short] Always acquire multiple locks in the exact same order across your entire codebase, [pause short] not just inside one method, but in every path that ever needs both locks. [pause short] A team rule like always lock accounts in ascending I D order makes this entire bug impossible, no matter how unlucky the timing gets. [pause short]
+
+[pause long] The async deadlock. [pause short]
+
+Now let's look at the async deadlock, which happens when you block on a captured context. [pause short] This one doesn't need two explicit locks at all. [pause short] It only takes one thread, one blocking call, and a captured Synchronization Context. [pause short] It's even more infamous than the two-lock version because the code looks totally harmless, [pause short] like someone calling an async method from a regular method and saying, I just want the result right now. [pause short]
+
+On the page, you'll see a button click handler called On Button Click, [pause short] the kind you'd write in a desktop app using W P F or WinForms, or in an older classic A S P dot net web app. [pause short] Both of those have a real Synchronization Context. [pause short] Inside On Button Click, the code calls Get Data Async, puts dot Result right on the end of it, [pause short] stores that in a string called data, and puts it into Message Label dot Text. [pause short] Underneath that is Get Data Async, an async method returning a Task of string. [pause short] It simulates a network call or database query by awaiting Task dot Delay for one thousand milliseconds, and then returns the word done. [pause short]
+
+Here's how that innocent-looking code freezes your app, step by step. [pause short]
+
+Step one, the U I thread runs On Button Click and hits dot Result. [pause short] Calling dot Result blocks the U I thread right there, refusing to move on until the Task finishes. [pause short]
+
+Step two, before that block takes hold, Get Data Async actually starts running on the U I thread, because that's who called it. [pause short] It reaches await Task dot Delay. [pause short] Because the U I thread has a Synchronization Context, the awaiter captures it. [pause short] That means whatever code comes after the await, called the continuation, is booked to run specifically back on the U I thread. [pause short]
+
+Step three, one second later, the delay finishes. [pause short] The runtime tries to run the rest of Get Data Async, including returning the word done. [pause short] Because of step two, it puts that continuation in the queue for the U I thread's captured context, [pause short] not just any free thread in the thread pool. [pause short]
+
+Step four, the only thread allowed to run that continuation is the U I thread. [pause short] But the U I thread is still parked inside dot Result back at step one, [pause short] completely blocked, not checking its message queue, and unavailable to run any queued work. [pause short]
+
+Step five, the cycle is closed. [pause short] The U I thread is waiting for the Task to finish. [pause short] The Task can't finish until its continuation runs. [pause short] The continuation can't run unless the U I thread runs it. [pause short] And the U I thread is busy waiting for the Task. [pause short] Nothing ever moves, forever. [pause short]
+
+Look at the shape of that bug. [pause short] It's the exact same standoff as the two-lock example, [pause short] except the U I thread is playing both sides, holding itself hostage while waiting on a continuation only it can run. [pause short]
+
+Now let's compare where this deadlocks and where it usually doesn't. [pause short] It deadlocks anywhere there's a real Synchronization Context. [pause short] That includes classic A S P dot net using System dot Web from before dot net Core, [pause short] W P F, WinForms, and any U I thread with a message pump. [pause short] On the other hand, it usually doesn't deadlock in A S P dot net Core, which has no Synchronization Context by default, [pause short] in console apps, or on plain thread-pool background work. [pause short]
+
+That difference is what makes this bug so sneaky in real life. [pause short] The exact same dot Result call that freezes a W P F button click instantly might run without a hitch in a console app or in A S P dot net Core. [pause short] Code that seems to work fine in one place can hang the moment someone reuses it in another. [pause short] That's why blocking on async code is dangerous everywhere, not just in the places where you've already seen it break. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Imagine two people, each locked inside their own small room, [pause short] and each holding the only key to the other person's door. [pause short] Person A can't leave until Person B unlocks A's door. [pause short] Person B can't leave until Person A unlocks B's door. [pause short] To walk over and unlock the other person's door, each one has to leave their own room first, which they can't do because they're locked in. [pause short] Neither person is injured, and nothing is broken, [pause short] yet the order of what has to happen first makes it impossible for either one to move. [pause short] That's a deadlock. [pause short]
+
+The async version has a fun twist on the same picture. [pause short] It's really just one person who steps out to run an errand, [pause short] arranges beforehand that they'll only let themselves back in through their own front door, [pause short] and then locks themselves inside a phone booth waiting for the errand to finish, unable to reach their own front door to open it. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's peek at what the runtime is actually doing in both cases. [pause short]
+
+The two-lock deadlock happens down at the level of the operating system's lock and monitor system. [pause short] The C sharp lock keyword compiles into Monitor dot Enter and Monitor dot Exit, wrapped in a try and finally block. [pause short] When a thread hits a monitor held by someone else, it blocks and waits. [pause short] Once a cycle of ownership forms, those blocking waits create the permanent standoff. [pause short] Neither async nor the thread pool is even involved. [pause short] You can trigger this with plain Thread objects and nothing else. [pause short]
+
+The async deadlock, by contrast, is all about how Synchronization Context and Task Scheduler schedule continuations. [pause short] An awaiter that captures a context doesn't just say, resume somewhere. [pause short] It specifically posts the continuation back to that captured context. [pause short] And a context tied to one single thread, like a U I thread, can only run posted work when that thread is free to pick it up. [pause short] Calling dot Result or dot Wait doesn't yield the thread while it waits. [pause short] It holds the thread hostage. [pause short] That's the missing piece that turns an ordinary await into a permanent hang whenever a captured context is present. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common mix-ups about deadlocks. [pause short]
+
+First, a deadlock is not the same thing as a race condition. [pause short] People lump them together as concurrency bugs, [pause short] yet they're almost opposites. [pause short] A race condition means threads keep running and end up with the wrong answer. [pause short] A deadlock means threads stop producing anything at all, forever. [pause short] If your app is stuck, the C P U is idle, and nothing is moving, that's a deadlock. [pause short] If it finished quickly and gave you the wrong total, that's a race condition. [pause short]
+
+Second, just because code works fine in a console app doesn't mean it's safe. [pause short] As we saw a moment ago, the same dot Result call is often harmless in a console app or A S P dot net Core because there's no captured context, [pause short] and fatal in W P F, WinForms, or classic A S P dot net. [pause short] Testing blocking async code only in a host with no context proves nothing about whether it'll hang somewhere else. [pause short]
+
+Third, adding more threads won't fix a deadlock. [pause short] A deadlock isn't caused by running out of threads. [pause short] It's caused by a cycle of mutual waiting. [pause short] Throwing extra threads into the thread pool doesn't untangle the cycle. [pause short] The specific threads trapped in the standoff are still stuck waiting on each other, no matter how many other threads are sitting around free. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three mistakes that regularly cause deadlocks in real projects. [pause short]
+
+Mistake one is inconsistent lock ordering across a codebase. [pause short] One method grabs lock A and then lock B. [pause short] Months later, someone else writes another method that grabs lock B and then lock A, because nobody wrote down the expected order. [pause short] The fix is to agree on one global lock order for any locks that might ever be held together, [pause short] write it down, and check for it in code reviews. [pause short] It's as much a team habit as a technical rule. [pause short]
+
+Mistake two is reaching for dot Result or dot Wait just to grab a value from an async library method. [pause short] A synchronous method calls dot Result because changing its own signature to async Task felt inconvenient at the time. [pause short] The fix is to go async all the way. [pause short] Let async flow up through your calling methods until it reaches a place where it can truly be awaited, just like we covered in the lesson on async mistakes. [pause short]
+
+Mistake three is nesting locks just in case, when you don't actually need both at once. [pause short] Someone grabs a second lock while still inside a first lock block out of habit. [pause short] Instead, hold each lock for the shortest, smallest block possible, [pause short] and don't take a second lock while holding a first unless your work truly needs both at the exact same moment. [pause short] Fewer locks held together means fewer chances for a cycle to form. [pause short]
+
+[pause long] Prevention techniques. [pause short]
+
+Let's bring all four prevention techniques together. [pause short] First, consistent lock ordering, so everyone grabs multiple locks in the same agreed order across the whole codebase. [pause short] Second, avoid nested locks wherever you can, because fewer locks held at once means fewer chances for a waiting loop. [pause short] Third, use lock-acquisition timeouts so your code fails fast instead of waiting forever. [pause short] Fourth, go async all the way and never block synchronously on async code. [pause short]
+
+Let's look closely at that third technique, because dot net gives you a specific tool for timeouts called Monitor dot Try Enter. [pause short] On the page, the example calls Monitor dot Try Enter, passing in lock A and a Time Span of two seconds, and saves the true-or-false answer in a variable called acquired. [pause short] If acquired is true, the code does its protected work inside a try block, [pause short] and in the finally block it always calls Monitor dot Exit on lock A to release it. [pause short] If acquired is false, meaning it couldn't get the lock within two seconds, [pause short] it jumps to the else branch and logs a warning using logger dot Log Warning, saying it timed out waiting for lock A. [pause short] From there you can retry after a pause or report an error. [pause short]
+
+Notice what a timeout does and doesn't do. [pause short] It doesn't fix the root cause of a deadlock, because two locks could still be grabbed in the wrong order somewhere. [pause short] What it does is turn an app that hangs silently forever into one operation that fails fast, logs clearly, and gives you a chance to recover. [pause short] In production, that's a huge improvement. [pause short]
+
+And for the async deadlock, the single most effective fix couldn't be clearer. [pause short] Never block synchronously on async code. [pause short] No dot Result, no dot Wait, and no Get Awaiter dot Get Result on any path that a caller with a captured Synchronization Context might ever reach. [pause short] Going async all the way isn't just a style choice. [pause short] It's the difference between code that runs reliably everywhere and code that's one button click away from hanging forever. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A deadlock is a waiting loop where I'm waiting for what you're holding, and you're waiting for what I'm holding, so nobody can move. [pause short] Two locks grabbed in opposite order with unlucky timing give you the classic deadlock, fixed by consistent lock ordering. [pause short] A blocking call like dot Result or dot Wait on a thread with a captured Synchronization Context ties up the exact thread the continuation needs, giving you the async deadlock. [pause short] A deadlock isn't a crash, it's total silence, with no exception and no stack trace. [pause short] Monitor dot Try Enter with a timeout turns hanging forever into failing fast and recovering. [pause short] And the best fix for the async version is never blocking on async in the first place, going async all the way. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A deadlock is a cycle of threads where each holds a resource another needs and waits on a resource another holds, leaving none able to move. [pause short]
+
+The classic two-lock deadlock happens when threads grab the same locks in opposite order, and you prevent it by always locking in one consistent global order. [pause short]
+
+The async deadlock happens when dot Result or dot Wait ties up the exact thread that a captured Synchronization Context needs to resume the continuation, especially in classic A S P dot net, W P F, and WinForms. [pause short]
+
+Using Monitor dot Try Enter with a timeout lets your code fail fast and recover instead of hanging forever. [pause short]
+
+And the single best fix for the async deadlock is never blocking synchronously on async code, going async all the way everywhere. [pause short]
+
+That's the end of this lesson on deadlocks. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

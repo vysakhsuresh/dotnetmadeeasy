@@ -1,0 +1,109 @@
+Array Pool of T. [pause short] By the end of this lesson, you'll know how to borrow arrays instead of creating new ones, [pause short] which will help you stop wasting memory and keep your apps running smoothly. [pause short]
+
+Let's start with a common scenario. [pause short] Imagine you've got a request handler that processes an uploaded file in small chunks. [pause short] In the code on the page, there's an async task called Process Upload Async that takes a stream. [pause short] Inside, it uses a while loop. [pause short] Every single time that loop runs, it creates a brand new byte array of eight thousand one hundred and ninety two bytes. [pause short] It reads data from the stream into that buffer, [pause short] and then it processes that chunk of data. [pause short] The moment that loop iteration ends, that buffer becomes garbage. [pause short]
+
+If your app isn't doing much, you won't even notice this. [pause short] But under a real load, [pause short] with thousands of uploads a minute, [pause short] you're handing the G C, [pause short] the garbage collector, [pause short] a relentless stream of short lived arrays to clean up. [pause short] This creates a lot of pressure on the system, [pause short] which is exactly what you want to avoid in high performance code. [pause short]
+
+That's where Array Pool of T comes in. [pause short] It's a shared pool of reusable arrays. [pause short] Instead of creating a new array, you borrow one, [pause short] use it, [pause short] and then hand it back so the next caller can use the exact same memory. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Array Pool of T is like a shared library of arrays. [pause short] You check one out when you need it, [pause short] and you return it when you're done. [pause short] The next person who needs an array of a similar size gets that same one, [pause short] already sitting in memory and ready to go. [pause short]
+
+Now for the technical side. [pause short] Array Pool of T is found in the System dot Buffers namespace. [pause short] It's a resource pool that manages arrays of type T, [pause short] which it organizes internally into buckets of different sizes. [pause short] For most of your work, you'll use Array Pool of T dot Shared, [pause short] which is a thread safe instance that's available across your whole process. [pause short]
+
+It has two main jobs. [pause short] First, the Rent method. [pause short] You tell it the minimum length you need, [pause short] and it hands you an array that's at least that long. [pause short] If the pool is empty, it'll just create a new one for you. [pause short] Second, the Return method. [pause short] This lets you give the array back to the pool so it can be reused later. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem. [pause short] When you repeatedly create large arrays in a hot loop, you create real G C pressure. [pause short] Every allocation is something the garbage collector eventually has to track and reclaim. [pause short] This gets worse as the buffers get bigger. [pause short] As you might remember from lessons on the G C, [pause short] any object eighty five thousand bytes or larger goes straight to the Large Object Heap, [pause short] or L O H. [pause short] The L O H isn't compacted by default, [pause short] so creating and tossing large buffers can lead to memory fragmentation over time. [pause short] A buffer of sixty four K B, [pause short] often used for files or networking, [pause short] is right in that danger zone. [pause short]
+
+The solution is to break that cycle of allocating, using, and discarding. [pause short] Instead of a fresh array every time, you rent one from the shared pool. [pause short] The pool absorbs the cost of creating the array just once, [pause short] and then that same piece of memory is used over and over again. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two ways of doing things. [pause short]
+
+Without the Array Pool, [pause short] you'd create a new byte array of eight thousand one hundred and ninety two bytes every single iteration. [pause short] Each buffer becomes garbage almost immediately, [pause short] and the G C has to clean up every single one. [pause short] If your buffers are large, you also risk fragmenting the L O H. [pause short]
+
+With the Array Pool, [pause short] you call Array Pool of byte dot Shared dot Rent. [pause short] This reuses an existing array whenever one's available. [pause short] When you're done, you return it. [pause short] A small handful of physical arrays can now handle thousands of iterations, [pause short] and the G C pressure drops dramatically. [pause short]
+
+[pause long] How it works. [pause short]
+
+The process follows three steps: rent, use, and return. [pause short]
+
+Step one is Rent. [pause short] You ask for at least N elements. [pause short] In code, this looks like a byte array called buffer equals Array Pool of byte dot Shared dot Rent, [pause short] passing in eight thousand one hundred and ninety two. [pause short] The pool gives you an existing array if it has one, [pause short] or it makes a new one. [pause short] Keep in mind, the array you get back might actually be larger than what you asked for. [pause short]
+
+Step two is Use. [pause short] Because the array might be larger than you expected, you have to track the logical length yourself. [pause short] For example, when reading from a stream, you'd use buffer dot As Memory, [pause short] specifying a start of zero and a length of eight thousand one hundred and ninety two. [pause short] When processing the data, you'd use buffer dot As Span, [pause short] using the actual number of bytes read. [pause short]
+
+Step three is Return. [pause short] You must always give the array back. [pause short] This is done by calling Array Pool of byte dot Shared dot Return, [pause short] passing in your buffer. [pause short] If you forget to do this, you won't have a memory leak in the traditional sense, [pause short] because the G C can still collect the array. [pause short] But you'll lose the pooling benefit for that array forever. [pause short]
+
+[pause long] A simple example of the safe pattern. [pause short]
+
+Let's look at the corrected version of our upload handler. [pause short]
+
+In this version, the buffer is rented outside the loop. [pause short] Then, we use a try block. [pause short] Inside the while loop, we read and process up to eight thousand one hundred and ninety two bytes at a time. [pause short] We don't assume the buffer's length is exactly what we asked for. [pause short] Finally, we have a finally block. [pause short] Inside that block, we call Array Pool of byte dot Shared dot Return. [pause short] This is the key, [pause short] because it guarantees the buffer goes back to the pool even if something goes wrong and an exception is thrown. [pause short]
+
+[pause long] Real world examples. [pause short]
+
+This tool is vital under high volume load. [pause short] It's used all over A S P dot net Core and the dot net framework itself [pause short] to handle things like request and response bodies. [pause short]
+
+You'll want to use it in your own apps for things like file upload or download handlers that stream data in fixed chunks. [pause short] It's also great for network protocols that read and write messages using byte buffers, [pause short] or image processing pipelines that need a temporary scratch buffer. [pause short] Basically, anywhere you're allocating, using, and discarding a temporary buffer frequently enough that it shows up in a profiler. [pause short]
+
+[pause long] An analogy to help it stick. [pause short]
+
+Think of it like a library of reusable takeout containers instead of disposable ones. [pause short] Imagine a kitchen that uses a brand new plastic container for every order and then throws it away. [pause short] It works, but it's wasteful. [pause short] Now imagine a shelf of sturdy, reusable containers. [pause short] You grab one that's big enough, use it, wash it, and put it back on the shelf. [pause short]
+
+Array Pool of T is that shelf. [pause short] Renting is grabbing a container, [pause short] which might be a bit bigger than you strictly need. [pause short] Returning is putting it back, clean, for the next person. [pause short] If you forget to put it back, the container isn't gone forever, [pause short] but it's not on the shelf where it can be useful. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+There are a few important things to understand here. [pause short]
+
+First, Rent can give you a larger array than you asked for. [pause short] Internally, the pool uses buckets, [pause short] often rounded up to powers of two. [pause short] If you ask for eight thousand one hundred and ninety two, [pause short] you might get sixteen thousand three hundred and eighty four. [pause short] This is by design and lets the pool be efficient. [pause short] This is why you must never trust the array dot Length property. [pause short] Always track your own logical length. [pause short]
+
+Second, forgetting to return an array doesn't cause a memory leak. [pause short] The array is still a normal managed object, [pause short] so the G C will eventually collect it. [pause short] But you've lost the reuse benefit. [pause short] If you do this a lot in a hot path, [pause short] you've just turned the Array Pool back into a regular array allocation with extra steps. [pause short] This is why the try finally block is so important. [pause short]
+
+Third, let's talk about the clear array option on the Return method. [pause short] By default, returning an array doesn't erase its contents. [pause short] The next person to rent it will see whatever data you left behind. [pause short] For most tasks, this is fine, [pause short] because you'll just overwrite those bytes anyway. [pause short] But for sensitive data, [pause short] like passwords or encryption keys, [pause short] this is a security risk. [pause short] In those cases, you should call Return and set clear array to true. [pause short] This zeroes out the array, [pause short] but it does cost a bit of performance, [pause short] so only use it when you really need to. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up a few things. [pause short]
+
+First, some think Rent always gives an exact length. [pause short] It doesn't. [pause short] It guarantees the array is at least the length you asked for, [pause short] but it could be more. [pause short] If you use array dot Length to process data, [pause short] you might end up processing garbage from a previous user. [pause short]
+
+Second, some believe forgetting to return causes a leak. [pause short] It doesn't. [pause short] It's a performance loss, not a correctness problem. [pause short]
+
+Third, some think clear array should always be true just to be safe. [pause short] That's usually a mistake. [pause short] You'll trade away performance for no real benefit unless you're handling sensitive data. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is trusting array dot Length after renting. [pause short] If you rent a hundred elements and loop up to the array dot Length, [pause short] you might actually be looping up to one hundred and twenty eight. [pause short] You'll be processing bytes you didn't intend to. [pause short] Always use your requested length, [pause short] or better yet, use a Span slice. [pause short]
+
+The second mistake is not returning on an exception path. [pause short] If you rent an array and then something throws an error before you hit the return call, [pause short] that array is gone from the pool. [pause short] Always use try finally. [pause short]
+
+The third mistake is returning the same array twice, [pause short] or using it after you've returned it. [pause short] Both of these will corrupt the pool's internal bookkeeping. [pause short] It can lead to two different parts of your code accidentally sharing the same array and overwriting each other's data. [pause short] Treat the return call as handing over ownership. [pause short] Once it's gone, it's gone. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for Array Pool of T when you need a plain array buffer that's allocated and discarded repeatedly on a hot path. [pause short] The buffer should be large enough that the allocation is actually causing G C pressure. [pause short] And it should be for an A P I that works well with arrays or Spans. [pause short]
+
+Skip it if the array is small, [pause short] or if the code is rarely executed. [pause short] The extra complexity isn't worth it. [pause short] Also skip it if you specifically need Memory Pool of T, [pause short] which we'll cover in the next lesson. [pause short]
+
+A good rule of thumb is to use Array Pool dot Shared on paths that allocate the same shaped buffer repeatedly under real load, [pause short] like a file upload loop or a socket reading loop. [pause short] For everyday, infrequent needs, just using new T is simpler and perfectly fine. [pause short]
+
+[pause long] A mental model for you. [pause short]
+
+Renting is borrowing, not buying. [pause short] You might get more than you asked for. [pause short] Returning is giving it back, and you should always do it in a finally block. [pause short] Remember that array dot Length is not your requested length, [pause short] so track your own logical length. [pause short] And remember, not returning isn't a leak, [pause short] it's just a missed opportunity for reuse. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Array Pool of T dot Shared dot Rent and Return let you reuse arrays. [pause short] This reduces G C pressure and avoids L O H churn for large buffers. [pause short]
+
+Rent may give you an array larger than requested. [pause short] Never trust array dot Length, [pause short] always track your own used length. [pause short]
+
+You must call Return, [pause short] ideally in a finally block, [pause short] or the array won't rejoin the pool. [pause short]
+
+And finally, use clear array equals true only for security sensitive data, [pause short] as it comes with a performance cost. [pause short]
+
+That's the end of this lesson on Array Pool of T. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

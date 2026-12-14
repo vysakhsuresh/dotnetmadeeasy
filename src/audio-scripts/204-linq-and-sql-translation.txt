@@ -1,0 +1,173 @@
+Link and sequel translation. [pause short] By the end of this lesson, you'll know how each link operator maps to sequel, [pause short] and why the exact same link query can give two different answers depending on a database setting. [pause short]
+
+In the previous lesson, you saw the translation pipeline in action, turning your link query into an expression tree and sending parameterized sequel to the database. [pause short] Now let me give you a direct, side-by-side tour of what sequel actually comes out for the operators you already know. [pause short] And we'll end with a genuinely surprising fact, where the exact same, unchanged link query produces different results based on a database setting that has nothing to do with your C sharp code at all. [pause short]
+
+You'll see before and after pairs for Where, Order By, Select, Group By, Skip, Take, and navigation property joins, [pause short] before diving into a classic gotcha around string comparisons and case sensitivity. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A translation pattern is a consistent, predictable mapping between a link operator and the sequel clause it creates. [pause short] Knowing these patterns by sight lets you read a link query and predict what sequel it becomes without having to run and check it every time. [pause short] That's a great skill for writing fast queries and reviewing code. [pause short]
+
+Now for a bit more detail. [pause short] These patterns aren't guarantees written into a formal contract. [pause short] They show the well-documented behavior of E F Core's sequel Server provider specifically. [pause short] Another database provider, like PostgreSQL or SQLite, might write syntactically different sequel that does the exact same job. [pause short] The skill to focus on is the mapping, learning which link operator drives which kind of sequel clause. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's connect every link operator you know to its sequel clause. [pause short]
+
+Where drives the WHERE clause, building on filtering. [pause short]
+
+Order By and Order By Descending drive the ORDER BY clause, building on sorting. [pause short]
+
+Select drives a narrower SELECT column list, building on projection. [pause short]
+
+Group By drives the GROUP BY clause, building on grouping. [pause short]
+
+Skip and Take drive OFFSET and FETCH NEXT rows in sequel Server, building on paging. [pause short]
+
+And navigation property access or Include drives JOIN clauses, building on relationships. [pause short]
+
+Every single row is a concept you already know, and now you can see what it becomes on the other side of translation. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through these patterns one by one. [pause short]
+
+First, let's look at how Where turns into a WHERE clause. [pause short]
+
+In C sharp, you write context dot Products, then Where with a condition that Price is greater than twenty and Stock is greater than zero. [pause short]
+
+In sequel, that becomes SELECT all columns from Products, WHERE Price is greater than parameter zero AND Stock is greater than parameter one. [pause short]
+
+The double ampersand in C sharp becomes AND in sequel, and each comparison gets its own parameter. [pause short] If you chain a second Where call, E F Core combines them with AND inside a single WHERE clause rather than creating nested subqueries. [pause short]
+
+Next, let me show you how Order By and Order By Descending map to ORDER BY. [pause short]
+
+In C sharp, you write context dot Products, then Order By Category, followed by Then By Descending Price. [pause short]
+
+In sequel, that translates directly to SELECT all columns from Products, ORDER BY Category ascending, then Price descending. [pause short]
+
+Calling Then By or Then By Descending adds additional comma-separated keys to the ORDER BY clause, preserving your exact tie-breaking order. [pause short]
+
+Now let's examine how Select narrows the column list. [pause short]
+
+In C sharp, you call Select on context dot Products, creating a new anonymous object with just Name and Price. [pause short]
+
+In sequel, that becomes SELECT Name comma Price FROM Products. [pause short]
+
+This is the big payoff of projection. [pause short] Select doesn't just reshape data after it arrives in C sharp. [pause short] E F Core translates it so the database only reads those two columns. [pause short] If your table has twenty columns, the database only sends back the two you asked for, never the other eighteen. [pause short]
+
+Let's look at how Group By translates to GROUP BY. [pause short]
+
+In C sharp, you write context dot Products, Group By Category, then Select a new object where Category is g dot Key and Count is g dot Count. [pause short]
+
+In sequel, that becomes SELECT Category comma COUNT star AS Count, FROM Products, GROUP BY Category. [pause short]
+
+The group key maps to the grouped column, while aggregate calls inside Select, like Count, Sum, or Average, map directly to sequel aggregate functions computed on the database server per group. [pause short]
+
+Now let's see how Skip and Take drive paging. [pause short]
+
+In C sharp, you write context dot Products, Order By Id, Skip twenty, Take ten. [pause short]
+
+In sequel Server, that turns into SELECT all columns from Products, ORDER BY Id, OFFSET twenty ROWS, FETCH NEXT ten ROWS ONLY. [pause short]
+
+This is how you get page three of your results. [pause short] Notice an important rule here. [pause short] Sequel Server's OFFSET and FETCH syntax requires an ORDER BY clause, and so does E F Core. [pause short] Calling Skip and Take without Order By gives an undefined row order, which most database providers reject or handle unpredictably. [pause short] Other providers use different syntax, like LIMIT and OFFSET in PostgreSQL or SQLite, but the link code stays identical. [pause short]
+
+Finally, let me show you how navigation properties turn into JOIN clauses. [pause short]
+
+In C sharp, you start with context dot Orders, Include Customer, and filter Where o dot Customer dot Country equals equals "IN". [pause short]
+
+In sequel, that turns into SELECT columns from Orders and Customers, INNER JOIN Customers ON Customer Id matching Id, WHERE Country equals parameter zero. [pause short]
+
+A simple dot-chained property path in C sharp tells E F Core to generate a real sequel JOIN, walking the foreign key relationship behind the scenes. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's look at a case-sensitivity gotcha that catches many developers off guard. [pause short]
+
+Imagine you have the exact same lambda expression checking if Name equals equals "smith" in lowercase. [pause short]
+
+First, let's run that against an in-memory list of customers in C sharp, using link to objects. [pause short] If the list contains a customer with the capitalised Name "Smith", calling Any with lowercase "smith" returns false. [pause short] That's because C sharp string equality is case-sensitive by default, so capital "Smith" isn't equal to lowercase "smith". [pause short]
+
+Second, let's run that exact same lambda against context dot Customers in sequel Server, using default settings. [pause short] Calling Any Async returns true. [pause short] That's because sequel Server's default database collation treats text as case-insensitive, so capital "Smith" matches lowercase "smith" matching in sequel. [pause short]
+
+Nothing changed in your C sharp code. [pause short] What changed is where the comparison actually ran. [pause short] One ran inside C sharp using strict case-sensitive rules, while the other ran inside the database engine using its own collation rules. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Here's why this trips up real teams. [pause short]
+
+A team writes a customer lookup method called Find By Name, which takes a collection and searches for a matching name using First Or Default. [pause short] They write a fast unit test using an in-memory list. [pause short] The test passes in a customer named capital "Smith", searches for lowercase "smith", and asserts that nothing was found. [pause short] The unit test passes, proving to the team that their search is case-sensitive. [pause short]
+
+Weeks later, that exact same Find By Name method runs in production against a real sequel Server database. [pause short] A support ticket comes in because a user searching for lowercase "smith" gets capital "Smith" in their search results. [pause short]
+
+Neither system is broken. [pause short] Both behaviors are correct for where they ran. [pause short] The bug was assuming that an in-memory test proves how a query behaves once translated and executed against a real database. [pause short]
+
+This isn't a universal rule about all databases either. [pause short] If sequel Server were configured with a case-sensitive collation, it'd behave just like the unit test. [pause short] PostgreSQL defaults to case-sensitive comparisons, while SQLite has its own rules. [pause short] The lesson isn't that database comparisons are always case-insensitive, but that database collation is a setting outside your link code that changes how text matching behaves. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of giving the exact same written instruction to two different filing clerks: pull the folder labeled Smith. [pause short]
+
+The first clerk is trained to match letters exactly as written. [pause short] When given lowercase "smith", they pull nothing because no folder matches that precise casing. [pause short]
+
+The second clerk is trained that capital and lowercase letters mean the same thing. [pause short] When given lowercase "smith", they hand over the "Smith" folder without hesitation. [pause short]
+
+Your written instruction never changed. [pause short] What changed was the internal rules of the clerk processing the request. [pause short] Your C sharp runtime is like the first clerk by default, while your database engine might be either clerk depending on its collation setting. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see why this isn't a bug in E F Core, but a boundary between two systems. [pause short]
+
+First, C sharp's equals equals operator on strings uses ordinal comparison by default. [pause short] It compares raw U T F sixteen code units directly, where capital 'S' and lowercase 's' are different values. [pause short] That's a fixed language rule that never changes based on machine or settings. [pause short]
+
+Second, E F Core translates equals equals directly into sequel's equals operator. [pause short] It doesn't re-implement C sharp's comparison rules inside sequel, because doing so would slow down queries dramatically. [pause short] Instead, the database engine's own rules take over. [pause short]
+
+Third, collation is a database or column setting configured when the database is created. [pause short] It controls text sorting and case sensitivity, and it's completely invisible inside your link query. [pause short]
+
+Fourth, different database providers use different defaults. [pause short] Sequel Server defaults to case-insensitive collations, while PostgreSQL defaults to case-sensitive matching. [pause short] None of this is dictated by link, E F Core, or C sharp. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, don't fall for the belief that sequel is always case-insensitive. [pause short] That's a half-truth based on standard sequel Server setups. [pause short] Case-sensitive collations, PostgreSQL, and SQLite all show that string sensitivity depends entirely on how the database is configured. [pause short]
+
+Second, don't assume a passing in-memory unit test proves your query will act the same way in production. [pause short] It only proves how link to objects behaves. [pause short] For anything involving text matching or dates, test against a real database instance to see true translation in action. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is relying exclusively on in-memory lists for testing text search logic. [pause short] When case sensitivity matters, test your queries against a real or realistic test database. [pause short]
+
+The second mistake is adding To Upper or To Lower calls to every comparison just to be safe. [pause short] Calling functions on indexed columns in a WHERE clause can prevent the database from using indexes efficiently, turning a minor correctness worry into a big performance penalty. [pause short] Check your database collation first, or use E F dot Functions dot Collate when you need explicit control over a specific query. [pause short]
+
+The third mistake is using Skip and Take without an explicit Order By call. [pause short] Skipping and taking rows without a defined order makes your page results unstable and unpredictable. [pause short] Always pair Skip and Take with Order By. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use the operator mapping table as a mental checklist when reading link code and predicting its sequel output. [pause short]
+
+When writing string equality filters where case sensitivity matters, check the actual target database collation rather than assuming. [pause short]
+
+When deploying to multiple database systems or migrating between them, re-verify string matching and paging on each platform. [pause short]
+
+And when building paged results, always pair Skip and Take with an explicit Order By. [pause short]
+
+Remember, reading link to predict sequel is a helpful mental guide, but for critical logic, always verify against the real database. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Where goes to WHERE. [pause short] Order By goes to ORDER BY. [pause short] Select goes to a narrower SELECT list. [pause short] Group By goes to GROUP BY. [pause short] Skip and Take go to OFFSET and FETCH. [pause short] And navigation properties turn into JOIN clauses. [pause short] Link mappings are predictable, but text matching sensitivity depends on database collation, a setting that lives outside your C sharp code. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Core link operators map directly to predictable sequel clauses. [pause short]
+
+Select filters columns on the database server, bringing back only what you ask for. [pause short]
+
+Skip and Take require an explicit Order By to produce consistent paged results. [pause short]
+
+C sharp string comparisons are case-sensitive by default, but translated sequel comparisons depend entirely on the target database's collation. [pause short]
+
+And because database providers have different defaults, always verify text-sensitive queries against your real target database. [pause short]
+
+That's the end of this lesson on link and sequel translation. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

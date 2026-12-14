@@ -1,0 +1,113 @@
+Memory of T. [pause short] By the end of this lesson, you'll know how to store memory views and pass them into async methods, [pause short] and you'll understand why this is the perfect partner for Span of T. [pause short]
+
+Let's start with a problem. [pause short] You might try to create a class called Buffer Holder with a private Span of byte field, [pause short] but the compiler will stop you, [pause short] saying you can't use a ref struct as a field. [pause short] Or you might try to use a Span of byte in an async method, [pause short] but if you try to use that data after an await, [pause short] the compiler will give you another error. [pause short]
+
+These aren't just quirky rules. [pause short] They're a direct result of what makes Span of T safe. [pause short] A ref struct, [pause short] which is a special kind of structure that can only live on the stack, [pause short] is tied to one single, synchronous method call. [pause short] But a class field lives on the heap, [pause short] which is the computer's long term memory, [pause short] for as long as the object exists. [pause short] And when an async method hits an await, [pause short] its local state gets moved into a state machine on the heap so it can survive the pause. [pause short] Since the heap can't give the compiler the guarantees it needs for a Span, [pause short] the compiler just refuses. [pause short]
+
+That's where Memory of T and Read Only Memory of T come in. [pause short] They're the heap friendly versions of Span. [pause short] They're designed to be stored, passed into async methods, and held across an await. [pause short] Then, the moment you're ready to do real work, [pause short] you convert them back into a fast Span of T. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Memory of T represents the same idea as Span of T, [pause short] which is a view onto a contiguous region of memory without owning or copying it. [pause short] But it's packaged as an ordinary struct instead of a ref struct. [pause short] That one change in how it's declared changes everything about where it's allowed to live. [pause short]
+
+Now for the technical definition. [pause short] Memory of T, [pause short] found in the System namespace, [pause short] is an ordinary, heap friendly struct. [pause short] It represents a contiguous region of memory, [pause short] usually backed by an array, [pause short] though it can wrap other sources too. [pause short] Because it's a normal value type and not a ref struct, [pause short] it can be stored as a field in a class, [pause short] captured by a lambda, [pause short] held across an await in an async method, [pause short] or even boxed and stored in a collection. [pause short]
+
+The trade off is that you don't get direct, fast indexing. [pause short] You can't read or write to a Memory of T the same way you do with a Span of T. [pause short] Instead, when you're ready to work with the data, [pause short] you call its dot Span property. [pause short] This hands you back a genuine, fast Span of T. [pause short] At that point, all the usual Span restrictions apply again, [pause short] but only for as long as you're using it. [pause short] Read Only Memory of T is the read only version, [pause short] and it has the same relationship to Memory of T that Read Only Span has to Span. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that Span of T just can't do certain things. [pause short] Its safety comes from being a ref struct restricted to the stack. [pause short] This makes it useless the moment you need a memory view to outlive a single synchronous stretch of code. [pause short] This happens all the time in real apps, [pause short] like when an object needs to remember a buffer for later, [pause short] or when an async operation needs to suspend and resume. [pause short] An await breaks the one continuous stack frame that Span depends on. [pause short]
+
+The solution is that Memory of T gives up the stack only guarantee. [pause short] This means it can live anywhere an ordinary struct can, [pause short] including the heap. [pause short] It still gives you a view onto memory without copying, [pause short] it just doesn't provide fast indexing on its own. [pause short] You carry the Memory of T through the parts of your code that need to store it or cross an await, [pause short] and then you convert it to a Span via dot Span at the precise moment you need to read or write bytes quickly. [pause short] That conversion is cheap, [pause short] and the resulting Span is just as fast as any other. [pause short] It's just scoped to a narrow, safe, synchronous window. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two. [pause short] Span and Read Only Span are ref structs, [pause short] meaning they're stack only. [pause short] They offer fast, direct indexing, [pause short] but they can't be fields, captured, or cross an await. [pause short] Use them for the actual synchronous work, [pause short] like reading, writing, or parsing. [pause short]
+
+Memory and Read Only Memory are ordinary structs, [pause short] so they can live anywhere. [pause short] They don't have direct fast indexing, [pause short] so you convert them to a Span first. [pause short] They can be fields, captured, and cross an await. [pause short] Use them for carrying a memory view around across time or async boundaries. [pause short]
+
+Think of it as two tools for two different jobs. [pause short] Memory of T is what you hold onto while you're not actively working with the data. [pause short] Span of T is what you switch to for the brief moment you actually are. [pause short]
+
+[pause long] How it works. [pause short]
+
+The rule is, store as Memory of T, [pause short] but work as Span of T. [pause short]
+
+First, you create a Memory of T from an array. [pause short] If you have a byte array called buffer, [pause short] you can call buffer dot As Memory. [pause short] This doesn't copy the data, [pause short] it's the same idea as As Span. [pause short]
+
+Second, you can store it wherever you need. [pause short] For example, you could have a class called Pending Write with a public property called Data that is a Memory of byte. [pause short] This is perfectly legal because Memory of T isn't a ref struct. [pause short] Doing this with a Span would cause a compile error. [pause short]
+
+Third, when you're ready to work with it, you convert it to a Span. [pause short] In a method called Write Header, [pause short] you could take a Memory of byte as a parameter. [pause short] Inside the method, you create a Span of byte by calling memory dot Span. [pause short] Now you have fast, direct access to the data, [pause short] like setting the first two bytes of the span to specific values. [pause short] Getting the Span is cheap, [pause short] and the resulting Span follows the usual ref struct rules. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Imagine an async method called Sum After Delay Async that takes a Memory of int called numbers. [pause short] Inside, it calls await Task dot Delay for fifty milliseconds. [pause short] Because we used Memory of int, [pause short] the parameter survives this suspension point without any trouble. [pause short] A Span parameter would not compile here. [pause short]
+
+Once we're past the await, [pause short] we convert the numbers to a Span of int using dot Span. [pause short] Then we can use a foreach loop to sum up the numbers. [pause short]
+
+To use this, you'd create an array of values, [pause short] and then call the method, [pause short] passing the array using values dot As Memory. [pause short] The result is then printed to the console. [pause short]
+
+[pause long] Real world example. [pause short]
+
+This is exactly why the Stream dot Read Async method is designed the way it is. [pause short] It accepts a Memory of byte, [pause short] not a Span of byte. [pause short]
+
+In the Stream class, [pause short] the Read Async method takes a Memory of byte buffer and a cancellation token. [pause short] If you're reading a file, [pause short] you'd create a byte array, [pause short] and then await the Read Async call, [pause short] passing the array as buffer dot As Memory. [pause short] After the await, [pause short] you can take the buffer and call As Span, [pause short] using the number of bytes read to create a slice. [pause short] Then you can pass that slice to a process method for fast, synchronous work. [pause short]
+
+The design makes complete sense. [pause short] Read Async is an operation that suspends and resumes. [pause short] If it took a Span of byte, [pause short] it could never be truly asynchronous, [pause short] because a Span can't survive an await. [pause short] Memory of byte is the only choice that allows an I O A P I to be async while still avoiding unnecessary copies. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of it as a claim ticket versus the item itself. [pause short] A Span of T is like actually holding the item in your hands. [pause short] You can use it immediately, [pause short] but you can't put it in a locker and walk away, [pause short] because you're physically holding it. [pause short]
+
+A Memory of T is like a claim ticket for that same item. [pause short] You can put the ticket in your pocket, [pause short] hand it to someone else, [pause short] or carry it across a lunch break, [pause short] which is like an await. [pause short] Whenever you're ready to use the item, [pause short] you hand the ticket to the counter, [pause short] which is like calling dot Span, [pause short] and you get the real, usable item back in your hands for as long as you need it. [pause short]
+
+The ticket itself can't do the work, [pause short] but it's exactly what you need for storage, [pause short] transport, [pause short] and waiting. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+The whole story comes down to the ref struct restriction. [pause short]
+
+First, a ref struct is stack only by compiler decree. [pause short] This ensures its internal reference never outlives the memory it targets. [pause short] Every restriction, [pause short] like no class fields or no surviving an await, [pause short] is a necessary consequence of this one rule. [pause short]
+
+Second, Memory of T sidesteps this by not being a ref struct at all. [pause short] It's an ordinary struct. [pause short] Internally, it usually holds a reference to the backing array, [pause short] a start index, [pause short] and a length. [pause short] None of these require the stack only guarantee. [pause short] Because it holds a genuine object reference, [pause short] the C L R and the garbage collector can track it just like any other struct, [pause short] even inside an async state machine on the heap. [pause short]
+
+Third, dot Span is where the two worlds meet. [pause short] Calling dot Span on a Memory of T creates a Span of T pointing at the same data. [pause short] It's a cheap operation, [pause short] not a copy. [pause short] But the result is a ref struct, [pause short] so it immediately picks up all the Span restrictions again. [pause short] That's why you call dot Span as late as possible. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think Memory of T is just a slower version of Span of T. [pause short] That's not true. [pause short] They're not competing, [pause short] they have different jobs. [pause short] Span is for the moment you're reading or writing data. [pause short] Memory is for when you're storing or passing that data across an await. [pause short] You'll often use both together. [pause short]
+
+Second, you might think you should just use Memory of T everywhere. [pause short] If you do, [pause short] you lose the fast, direct indexing that makes this whole topic worth learning. [pause short] Every access would have to go through dot Span first. [pause short] For a hot synchronous loop, [pause short] working with a Span is simpler and faster. [pause short]
+
+Third, some worry that getting a Span from a Memory of T copies the data. [pause short] It doesn't. [pause short] Just like slicing a Span, [pause short] converting to a Span via dot Span never copies anything. [pause short] It just creates a new view over the same memory. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is trying to make a method parameter a Span of T when the method needs to be async. [pause short] If you write an async method and use a Span parameter, [pause short] it won't compile the moment you add an await. [pause short] If the buffer needs to survive that await, [pause short] the parameter must be Memory of byte or Read Only Memory of byte. [pause short]
+
+The second mistake is holding onto a dot Span result across an await in the same method. [pause short] For example, [pause short] if you call dot Span to get a span, [pause short] and then call await Task dot Delay, [pause short] and then try to use that span again, [pause short] the compiler will stop you. [pause short] Don't call dot Span until after every await that comes before your work. [pause short]
+
+The third mistake is using Memory of T when a method is entirely synchronous. [pause short] Don't use Memory parameters just for consistency. [pause short] Default to Span or Read Only Span for ordinary synchronous methods. [pause short] They're simpler, [pause short] and anyone with a Memory of T can easily pass the dot Span property to your method. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Reach for Memory of T when you need a buffer parameter or field on an async method that must survive an await. [pause short] Use it when you need to store a zero copy view of data in a class field, [pause short] a collection, [pause short] or a captured closure. [pause short] It's also a safer, [pause short] more flexible default for public A P I s when you don't know if callers will need it across async boundaries. [pause short]
+
+Skip it when the method is entirely synchronous and doesn't need to store the data. [pause short] Use Span or Read Only Span instead. [pause short] Also, if you're inside a hot, tight, synchronous loop, [pause short] convert to a Span once at the top and work with that. [pause short]
+
+The rule of thumb is, if the signature needs to be async, [pause short] or the value needs to live in a field, [pause short] reach for Memory of T. [pause short] If you're doing the actual byte pushing work right now, [pause short] reach for Span of T. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Span of T is the tool for the moment you're working. [pause short] Memory of T is the tool for every moment you're not. [pause short] Dot Span is the bridge between them, [pause short] called as late as possible. [pause short] Remember, [pause short] the question isn't which is faster, [pause short] but does this value need to survive storage, [pause short] capture, [pause short] or an await? [pause short] If yes, [pause short] use Memory of T. [pause short] If it's all happening right now, [pause short] synchronously, [pause short] use Span of T. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Memory of T and Read Only Memory of T are ordinary structs, [pause short] not ref structs. [pause short] This means they can be stored in fields, [pause short] captured, [pause short] and held across an await, [pause short] which is exactly where Span and Read Only Span cannot go. [pause short]
+
+You can get a fast, directly indexable view back by calling dot Span. [pause short] This is cheap and doesn't copy data, [pause short] but it brings back the ref struct rules. [pause short]
+
+This is why async I O A P I s, [pause short] like Stream dot Read Async, [pause short] accept Memory of byte. [pause short] A truly async operation must be able to suspend and resume, [pause short] and a Span parameter can't survive that. [pause short]
+
+The pattern is, carry a Memory of T through storage and async boundaries, [pause short] and convert it to a Span of T right before doing the actual synchronous work, [pause short] as late as possible. [pause short]
+
+That's the end of this lesson on Memory of T. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

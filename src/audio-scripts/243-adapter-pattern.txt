@@ -1,0 +1,113 @@
+The Adapter Pattern. [pause short] In this lesson, you'll learn how to wrap an awkward third-party library behind your own clean interface, [pause short] so your code stays tidy and easy to change. [pause short]
+
+You can't change a third-party library's A P I, meaning the set of methods and rules it gives you to talk to it. [pause short] But you can change how your own code sees it. [pause short] Every third-party software development kit, or S D K, has its own opinions about method names, parameter order, and return types, [pause short] and you had no say in them. [pause short] For example, an older email library might give you a Send Mail method that takes five pieces of data in a row. [pause short] Who it's to, who it's from, the subject, the body, and a true or false flag for H T M L. [pause short] You'll never remember that order right. [pause short] Your app doesn't want to know or care about that awkward shape. [pause short] It just wants to send an email. [pause short]
+
+The Adapter Pattern is a structural design pattern from our earlier lesson on design patterns, [pause short] and it converts one interface into another interface that your code expects, without changing either side. [pause short] You can't change the third-party library's source code, [pause short] and you shouldn't have to twist your own clean design to match it. [pause short] An adapter sits in the middle and translates. [pause short] By the end of this lesson, you'll build an adapter around an awkward third-party S D K, [pause short] and you'll see why this is Dependency Inversion applied specifically to external code you don't own. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] An adapter is a class that takes an object with one interface shape, [pause short] and presents it to your code as if it had a different, friendlier shape. [pause short] It does that without changing the original object's class, [pause short] and without changing the code that uses the adapter. [pause short]
+
+Now here's the technical definition. [pause short] An adapter converts the interface of a class into another interface that clients expect. [pause short] It lets classes work together when they otherwise couldn't because their interfaces don't match, [pause short] most often because one of those interfaces belongs to code you don't own and can't modify. [pause short]
+
+Here's the classic, most common real-world case. [pause short] You depend on a third-party library or an older S D K whose method names, parameter shapes, and habits you have zero control over. [pause short] Instead of scattering direct references to that library's specific types and awkward calls all through your app, [pause short] you write one adapter class that implements your own clean interface. [pause short] Then every other class in your app depends only on your interface, [pause short] and never talks to the third-party library directly. [pause short]
+
+[pause long] Why does it exist, and what problem does it solve? [pause short]
+
+Without an adapter, a third-party S D K's awkward shape leaks straight into your app everywhere you use it. [pause short] Let's look at the first code example on the page. [pause short] It brings in a new get package called Legacy Pay Co dot S D K that you don't control. [pause short] Inside a class called Checkout Service, there's a method called Charge Customer Async that takes an order. [pause short] It creates a new Legacy Pay Co Client using a merchant I D and a secret key from configuration. [pause short] Then it calls Process Transaction on that client. [pause short] That method expects the order total turned into cents as a whole number, [pause short] a three-letter currency text like U S D, [pause short] and the customer I D turned into text. [pause short] Even worse, it returns a plain whole-number result code instead of a clear result object. [pause short] So Checkout Service checks whether that result code equals equals zero, [pause short] assuming zero means success, even though that rule isn't clear from the code and is easy to get wrong. [pause short] Because of this, every class that charges a customer now ties itself directly to Legacy Pay Co Client, [pause short] its constructor inputs, its cents-as-a-whole-number rule, and its mysterious result numbers. [pause short] Switching payment providers later means editing every single one of those classes. [pause short]
+
+So here's the flow from problem, to need, to solution. [pause short] The problem is that a third-party library's awkward shape is referenced directly across your app, [pause short] coupling your app to a vendor's design choices, not just what it does. [pause short] The need is one clean interface, shaped around what your app actually needs, standing between your code and the vendor's S D K. [pause short] And the solution is an adapter class that implements your interface, [pause short] and internally translates every call into whatever shape the third-party S D K actually requires. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare how your app looks without an adapter versus with one. [pause short] Without an adapter, Checkout Service goes straight to Legacy Pay Co Client, [pause short] so that awkward third-party class gets referenced everywhere it's needed. [pause short] With an adapter, one class absorbs all the awkwardness. [pause short] Checkout Service talks to I Payment Gateway, which is your own clean interface. [pause short] I Payment Gateway leads to Legacy Pay Co Gateway Adapter, [pause short] and that adapter talks to Legacy Pay Co Client. [pause short] Only the adapter touches the S D K directly. [pause short]
+
+This is the Dependency Inversion Principle applied right at the boundary with an external dependency. [pause short] Your high-level policy, Checkout Service, depends on an abstraction shaped around your needs, [pause short] not around the S D K's native shape. [pause short] The adapter is the low-level implementation that fits your abstraction, [pause short] except instead of writing new code from scratch, it adapts someone else's code. [pause short]
+
+[pause long] How it works. [pause short]
+
+Building an adapter takes four steps. [pause short]
+
+Step one is to define your own interface, shaped around what your app needs. [pause short] On the page, that's I Payment Gateway, with a method called Charge Async taking a decimal amount and a string customer I D. [pause short] It uses decimal dollars rather than cents as a whole number, [pause short] and returns a rich Payment Result instead of a mystery number. [pause short]
+
+Step two is to write the adapter class that implements your interface. [pause short] You name it Legacy Pay Co Gateway Adapter, implementing I Payment Gateway, [pause short] and make it the only class in your app allowed to reference Legacy Pay Co Client directly. [pause short]
+
+Step three is to translate every detail inside the adapter. [pause short] You convert dollars into cents, [pause short] map numeric result codes into a real Payment Result, [pause short] and hide the S D K's specific constructor arguments behind your own constructor. [pause short]
+
+Step four is to register the adapter for your interface, and use the interface everywhere else. [pause short] You call services dot Add Scoped to pair I Payment Gateway with Legacy Pay Co Gateway Adapter, [pause short] and every other class depends only on I Payment Gateway. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's walk through the full code example on the page, piece by piece. [pause short]
+
+First comes the third-party S D K in the Legacy Pay Co dot S D K namespace, which you didn't write and can't change. [pause short] It has a sealed class called Legacy Pay Co Client that takes a merchant I D and a secret key. [pause short] Its Process Transaction method takes an amount in cents as a whole number, a currency code string, and a customer reference string. [pause short] It returns a number where zero means success, [pause short] and anything else is an undocumented failure code. [pause short]
+
+Next comes your own clean interface, I Payment Gateway. [pause short] It has one method, Charge Async, taking a decimal amount and a customer I D, [pause short] and returning a Task of Payment Result. [pause short] Right below it is a sealed record called Payment Result, [pause short] holding a boolean called Success and an optional Failure Reason string that defaults to null. [pause short]
+
+Then comes the adapter, Legacy Pay Co Gateway Adapter. [pause short] It receives a Legacy Pay Co Client in its primary constructor and implements I Payment Gateway. [pause short] Inside Charge Async, it multiplies the decimal amount by one hundred and casts it to an integer to get cents. [pause short] Then it awaits client dot Process Transaction, passing those cents, the text U S D, and the customer I D. [pause short] Finally, it uses a switch expression to translate the numeric result code into a real Payment Result. [pause short] Zero returns Success true, [pause short] one returns Success false with the failure reason Insufficient funds, [pause short] and anything else returns Success false with Unknown gateway error. [pause short]
+
+Last is Checkout Service, which takes I Payment Gateway in its constructor. [pause short] Its Charge Customer Async method awaits gateway dot Charge Async with the order total and customer I D, [pause short] and returns result dot Success. [pause short] Checkout Service never sees Legacy Pay Co Client at all. [pause short]
+
+So Checkout Service only knows about I Payment Gateway, with clean decimal amounts and a proper result type. [pause short] Legacy Pay Co Gateway Adapter is the single isolated place absorbing the cents conversion, the currency code, and the magic numbers. [pause short]
+
+[pause long] A real-world example, swapping providers. [pause short]
+
+Now let's see the real payoff. [pause short] Six months later, the business decides to switch from Legacy Pay Co to a completely different provider, Modern Pay, [pause short] with its own brand-new S D K and a totally different shape. [pause short]
+
+In the code on the page, the Modern Pay dot S D K namespace has a sealed class called Modern Pay Client that takes an A P I key. [pause short] Its method is called Create Charge Async, taking a decimal amount in U S D and a customer token, [pause short] and it returns a Charge Response record with a boolean called Succeeded and an optional Decline Reason. [pause short]
+
+To make the switch, you write a second adapter called Modern Pay Gateway Adapter. [pause short] It takes a Modern Pay Client and implements the exact same I Payment Gateway interface. [pause short] Inside Charge Async, it awaits client dot Create Charge Async with the amount and customer I D, [pause short] and wraps the response's Succeeded and Decline Reason into your own Payment Result. [pause short]
+
+Then you make the one and only change anywhere else in the entire app, in the startup registration area called the composition root. [pause short] You change the services dot Add Scoped line from Legacy Pay Co Gateway Adapter to Modern Pay Gateway Adapter. [pause short]
+
+Checkout Service's source code stays completely unchanged. [pause short] Every other class that charges a customer, across controllers, background jobs, and admin tools, needs zero changes, [pause short] because none of them ever depended on Legacy Pay Co Client or Modern Pay Client in the first place. [pause short] Nothing outside the new adapter and that one registration line even knows the payment provider changed. [pause short]
+
+[pause long] An analogy, the travel power adapter. [pause short]
+
+Here's an easy way to picture this. [pause short] Imagine travelling with your laptop. [pause short] Your laptop charger has a specific plug shape, just like your app's expected interface. [pause short] A hotel wall socket in another country has a completely different shape, just like the third-party S D K's interface, [pause short] and you certainly can't rewire the hotel's walls. [pause short]
+
+So you put a travel power adapter between the two. [pause short] Your charger plugs into one side just as it always does, [pause short] and the other side is shaped to fit whatever wall socket happens to be there. [pause short] Neither your charger nor the hotel's wiring changed. [pause short] Only the adapter sitting between them knows about both shapes. [pause short]
+
+[pause long] Under the hood, how the adapter object works. [pause short]
+
+Let's look at what the adapter object actually holds and does behind the scenes. [pause short]
+
+First, the adapter holds a reference to the object it's adapting, called the adaptee. [pause short] This uses composition, meaning holding another object inside a field, rather than inheritance. [pause short] Legacy Pay Co Gateway Adapter holds a Legacy Pay Co Client field. [pause short] It doesn't inherit from that third-party S D K class, and usually can't anyway, because third-party classes are often marked sealed. [pause short]
+
+Second, every method on the adapter translates and then delegates. [pause short] It converts incoming parameters into the adaptee's expected shape, [pause short] calls the adaptee's real method, [pause short] and converts the return value back into your own type. [pause short]
+
+Third, remember that this is still compile-time coupling, just quarantined to one file. [pause short] The adapter itself still has a hard compile-time reference to the S D K's assembly. [pause short] The Adapter Pattern doesn't eliminate that dependency. [pause short] Instead, it isolates it inside one small, easily replaced class. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, let's clear up the difference between Adapter and Decorator, because the interface shape gives it away. [pause short] Both hold a reference to another object and delegate to it, [pause short] and that's where the similarity ends. [pause short] Decorator, which we covered in the previous lesson, implements the exact same interface as what it wraps, [pause short] so it can add extra behaviour while keeping the shape identical. [pause short] Adapter implements a different interface from the thing it wraps, specifically to change its shape. [pause short] If you're asking whether calling a method does something extra, that's Decorator. [pause short] If you're asking whether calling a method translates to a completely different method signature underneath, that's Adapter. [pause short]
+
+Second, people often ask if this is just Dependency Inversion again. [pause short] Yes, it is, applied to one specific, very common situation. [pause short] Dependency Inversion is the general principle that high-level code should depend on abstractions it owns, not on low-level details. [pause short] Adapter is what that principle looks like when the low-level detail is a third-party library whose source code you can't touch at all. [pause short] Because you can't add an interface onto someone else's S D K class, you wrap it in your own class that implements your interface instead. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is letting the third-party S D K's types leak past the adapter. [pause short] For instance, if an adapter method returns the S D K's own Charge Response type directly instead of translating it into your Payment Result, [pause short] Checkout Service still needs a using statement for Modern Pay dot S D K just to compile. [pause short] That defeats the whole purpose. [pause short] Every method on your adapter must accept and return only your own types, doing full translation in both directions every time. [pause short]
+
+The second mistake is shaping your own interface around the S D K instead of around your app's needs. [pause short] If you write I Payment Gateway with a method called Process Transaction taking an amount in cents and a currency code, [pause short] you're just mirroring the vendor's shape under a new name. [pause short] That's a fake abstraction. [pause short] You've renamed the coupling, not removed it. [pause short] Design I Payment Gateway around what your checkout logic naturally wants to say, like dollars, a customer I D, and a rich result, [pause short] following the exact same guidance Dependency Inversion gives for shaping any abstraction. [pause short]
+
+The third mistake is skipping the adapter because you think you'll only ever use this one S D K. [pause short] Calling Legacy Pay Co Client directly everywhere because you're sure switching providers will never happen is risky. [pause short] Vendor contracts end, pricing changes, S D Ks get retired, and never is rarely true for anything you don't personally control. [pause short] Even with no plan to switch providers, an adapter is still worth it purely for testability, [pause short] because you can fake I Payment Gateway in a unit test without touching the real S D K or its network calls. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use an adapter any time you integrate a third-party library, an external S D K, or legacy code whose interface shape you don't own and can't modify. [pause short] Use it when you want to unit test code that depends on external infrastructure without standing up the real, network-calling S D K in your test suite. [pause short] And use it when connecting two systems built separately with genuinely incompatible interface shapes, where you can modify neither. [pause short]
+
+When is it overkill? [pause short] For a tiny script or a truly one-off integration where you're sure the library will never change and testability genuinely doesn't matter, [pause short] wrapping a single, trivial, three-line S D K call in a full interface and adapter class can be more ceremony than the situation warrants. [pause short] For anything living in a real application's core logic, though, the adapter almost always earns its cost. [pause short]
+
+Here's a handy rule of thumb. [pause short] If your application's core logic would need a using statement for a third-party S D K anywhere outside of one dedicated adapter class, [pause short] the third-party library's shape has leaked further than it should have. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Picture your clean interface on one side, the third-party S D K's awkward shape on the other side, and one class translating between them. [pause short] The payoff is huge: swap the vendor, write one new adapter, change one registration line, and nothing else in the app moves. [pause short]
+
+Hold on to three things. [pause short] Shape your own interface around what your code needs, and never mirror the vendor's shape under a new name. [pause short] Remember that Adapter is Dependency Inversion right at the boundary with code you don't own. [pause short] And remember the quick check: same interface as what's wrapped means Decorator, while a different, translated interface means Adapter. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+An adapter converts one interface shape into another that your code expects, without modifying either the client or the class being adapted. [pause short] The classic case is wrapping a third-party library or legacy S D K behind your own clean interface, so its awkward shape never leaks into your app. [pause short] This is Dependency Inversion applied specifically to external dependencies you don't own and can't modify. [pause short] The real payoff is that swapping vendors later means writing one new adapter and changing one registration, [pause short] while every other class coded against your interface stays untouched. [pause short] Always shape your interface around your own needs, not around the vendor's A P I, because mirroring the vendor's shape under a new name is a fake abstraction. [pause short]
+
+That's the end of this lesson on the adapter pattern. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

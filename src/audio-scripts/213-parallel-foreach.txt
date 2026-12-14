@@ -1,0 +1,133 @@
+Parallel dot For Each. [pause short] By the end of this lesson, you'll know how to run a loop across multiple processor cores at once, [pause short] control how much work happens together, [pause short] and tell when going parallel helps or hurts. [pause short]
+
+A regular for each loop visits one item at a time, on one processor core. [pause short] Parallel dot For Each hands whole chunks of the same collection to several cores at once, [pause short] and it expects your loop body to behave safely when that happens. [pause short]
+
+In the previous lesson, you met Parallel dot Invoke for running a small, fixed handful of independent tasks. [pause short] In real projects, though, you'll much more often want to run the same operation once per item across a large collection, maybe a thousand items. [pause short] Think of resizing every image in a folder, [pause short] recalculating a score for every account, [pause short] or checking every row in an imported file. [pause short]
+
+Doing that with a plain for each loop uses just one core, one item at a time, [pause short] even if your computer has other cores sitting idle. [pause short] Parallel dot For Each is built for this exact shape of work. [pause short] It takes the same C P U bound work, meaning work that keeps the processor busy calculating, [pause short] and spreads it across as many cores as are available. [pause short] You'll learn its syntax, [pause short] how to tune it with Parallel Options, [pause short] how the runtime splits the collection up behind the scenes, [pause short] and when it helps versus when it quietly makes things worse. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] Parallel dot For Each looks and acts a lot like a regular for each loop. [pause short] It runs the same block of code once for every item in a collection. [pause short] The big difference is that the runtime is free to run several of those passes at the exact same instant on different cores, [pause short] instead of strictly one after another. [pause short]
+
+Now for the technical picture. [pause short] Parallel dot For Each of T Source is a static method on System dot Threading dot Tasks dot Parallel. [pause short] It has several versions, called overloads, and there are two you'll reach for most often. [pause short] On the page, you'll see both signatures. [pause short] The first takes two things, [pause short] an I Enumerable of T Source for the collection you want to loop over, [pause short] and an Action of T Source for the code you want to run on each item. [pause short] The second takes three things, [pause short] the collection, [pause short] a Parallel Options object to control how it runs, [pause short] and the action for each item. [pause short]
+
+Just like Parallel dot Invoke, this is a blocking call. [pause short] That means it doesn't return until every item has been processed, [pause short] or until the loop is stopped or cancelled. [pause short] When it finishes, it gives back a Parallel Loop Result that you can check to see whether the whole loop ran to completion. [pause short]
+
+In the short example on the page, you pass a collection called images into Parallel dot For Each, [pause short] along with an action that takes each image and calls Resize with a target width of eight hundred. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+First, look at the problem it solves. [pause short] A plain for each loop runs strictly in order, one step after another. [pause short] Item one has to finish completely before item two even starts. [pause short] If each item takes fifty milliseconds of real C P U work and you have ten thousand items, [pause short] that adds up to five hundred seconds. [pause short] It doesn't matter how many cores your machine has, [pause short] because only one core is ever doing any work at a given moment. [pause short]
+
+What you need is a loop that keeps the familiar idea of doing something for every item, [pause short] while processing several items genuinely at the same time across all the cores your machine offers. [pause short] And you want that without having to split up the collection by hand or manage worker threads yourself. [pause short]
+
+That's the job Parallel dot For Each takes over. [pause short] Behind the scenes, it splits your collection into chunks, [pause short] hands each chunk to a worker task on dot net's thread pool, which is its shared pool of ready-to-use worker threads, [pause short] and lets those workers run side by side across available cores. [pause short] Meanwhile, the loop body you write reads almost identically to an ordinary for each loop. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two approaches side by side. [pause short]
+
+With a regular for each loop on one core, [pause short] item one goes to item two, which goes to item three, and so on up to item N, strictly in order. [pause short] Only one item's work is happening at any instant. [pause short] The total time is roughly the time per item multiplied by N. [pause short] Adding more C P U cores to the computer changes nothing. [pause short]
+
+With Parallel dot For Each across many cores, [pause short] the collection is split into chunks and handed out to worker tasks. [pause short] Multiple items are processed at the exact same instant on separate cores. [pause short] The total time drops to roughly the time per item multiplied by N, [pause short] divided by the number of usable cores, before you count any coordination overhead. [pause short] And the order in which items finish isn't guaranteed to match the order they went in. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through what happens step by step when Parallel dot For Each runs. [pause short]
+
+Step one, the source collection is divided into chunks. [pause short] Instead of handing out one single item per worker at a time, which would create constant coordination overhead, [pause short] the runtime groups nearby items into small batches. [pause short] That way, each worker can handle several items before checking back in for more. [pause short]
+
+Step two, each chunk is scheduled onto a thread pool worker. [pause short] As many chunks as the allowed level of parallelism permits can run at the same instant, [pause short] each on its own thread and core. [pause short]
+
+Step three, your loop body runs once per item inside whichever worker owns that chunk. [pause short] The body doesn't know which worker it's running on, [pause short] and there's no built-in guarantee about the order compared to other items. [pause short]
+
+Step four, as workers finish their chunks, they pick up more work. [pause short] If one worker gets an easy chunk and finishes early, it doesn't sit idle. [pause short] It grabs another chunk, so uneven work per item doesn't leave some cores sitting around while others are still busy. [pause short]
+
+Step five, Parallel dot For Each returns once every item is done. [pause short] The thread that called it stayed blocked the whole time, waiting for all the workers to finish. [pause short]
+
+Let's zoom in on how partitioning works conceptually. [pause short] You don't pick the exact chunk boundaries yourself, [pause short] and you shouldn't write code that assumes a fixed chunk size. [pause short] The internal partitioner adapts based on the size and shape of your collection. [pause short] The helpful mental model is just this. [pause short] Parallel dot For Each groups items into chunks first to keep coordination overhead low compared to the actual work. [pause short] And that's also why it's a poor fit when each item's work is tiny and fast, as we'll see soon. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a simple example that does real C P U work on every item, [pause short] computing an expensive checksum for every data file in a folder. [pause short]
+
+First, the code calls Directory dot Get Files to grab all the dot dat file paths in a folder, [pause short] and creates a Concurrent Dictionary called checksums to map each string path to a long result. [pause short] Then it passes those file paths to Parallel dot For Each. [pause short] Inside the loop body, for each path, it calls Compute Expensive Checksum, [pause short] and stores the result in the checksums dictionary under that path. [pause short] When the loop finishes, Console dot Write Line prints how many checksums were computed. [pause short]
+
+Notice three things about this code. [pause short] First, Compute Expensive Checksum is genuinely C P U bound, meaning there's no waiting on a network or disk, just heavy computation. [pause short] That's what makes it a great fit for Parallel dot For Each instead of async and await. [pause short] Second, several files have their checksums calculated at the exact same instant on different cores. [pause short] Third, the results go into a Concurrent Dictionary instead of a plain Dictionary. [pause short] That's because multiple threads write to it at the same time, [pause short] and a plain Dictionary isn't safe for that. [pause short] You'll explore why in detail in the lesson on concurrent collections. [pause short]
+
+Now let's look at how you control the loop with Parallel Options. [pause short] Parallel Options lets you tune how Parallel dot For Each runs, [pause short] and the setting you'll use by far the most is Max Degree Of Parallelism. [pause short]
+
+In the next code snippet, we create a new Parallel Options object. [pause short] We set Max Degree Of Parallelism to four, so no more than four iterations run at the same instant, [pause short] and we pass in a Cancellation Token. [pause short] Then we pass the file paths, the options object, and the same loop body into Parallel dot For Each. [pause short]
+
+By default, Max Degree Of Parallelism is minus one, [pause short] which tells the runtime to decide on its own and scale up to as many cores as it sees fit. [pause short] Setting a lower cap on purpose is actually a common and deliberate choice, [pause short] for reasons that have nothing to do with the loop being too slow. [pause short]
+
+First, you might want to leave headroom for other work. [pause short] If this loop runs inside a web server or a service handling other concurrent requests, [pause short] letting it grab every available core could starve everything else on the machine. [pause short] Second, you might need to respect an external resource's own limit. [pause short] If each iteration also calls a rate-limited external A P I, or a database with a ceiling on open connections, [pause short] capping parallelism keeps you within its limits instead of firing far more simultaneous calls than it's built to handle. [pause short]
+
+Parallel Options also accepts a Cancellation Token. [pause short] If you pass one in and it gets signaled, the loop stops promptly and throws an Operation Canceled Exception. [pause short] That uses the exact same cancellation system you've seen across the course, rather than needing some separate custom stop mechanism. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's look at a more realistic example, [pause short] an image-processing service generating thumbnails for a batch of uploaded photos, [pause short] while deliberately capping concurrency so it doesn't take over a machine shared with other work. [pause short]
+
+On the page, a method called Generate Thumbnails accepts a read-only list of image paths. [pause short] It sets up a Concurrent Bag of string called failures to collect any paths that go wrong, [pause short] and an integer called success Count starting at zero. [pause short] Next, it creates a Parallel Options object, [pause short] setting Max Degree Of Parallelism to Environment dot Processor Count minus one, wrapped in Math dot Max with one so it's never less than one. [pause short] That leaves one core free for other work on the machine. [pause short]
+
+Then it calls Parallel dot For Each with those paths and options. [pause short] Inside a try block, each iteration calls Generate Thumbnail at two hundred by two hundred pixels, [pause short] which is genuinely C P U heavy image resizing. [pause short] Right after that, it increments success Count using Interlocked dot Increment. [pause short] If an exception happens, the catch block adds that file path to the failures bag. [pause short] At the end, the method returns a Thumbnail Batch Result containing the success count and the failures converted to an array. [pause short]
+
+Pay special attention to two thread-safety choices here, both previewed for deeper lessons later on. [pause short] First, success Count is updated with Interlocked dot Increment instead of success Count plus plus. [pause short] A plain increment isn't safe when several threads change the same variable at the same time. [pause short] Second, failed paths go into a Concurrent Bag of string instead of a plain List of string, [pause short] because many worker threads might call Add at the exact same instant. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Here's an everyday picture to keep in mind. [pause short] Think of one sorter versus a whole sorting room. [pause short]
+
+A regular for each loop is one person sorting a giant bin of mail, one envelope at a time, from start to finish. [pause short] Parallel dot For Each is handing stacks of that same mail to several sorters working at separate tables at the same time. [pause short] Each sorter takes a stack, which is a chunk, works through it, and grabs another stack when they're done. [pause short]
+
+Now imagine two sorters both need to write into the same shared logbook at the same moment, [pause short] maybe to tally a running total of processed letters. [pause short] They'll collide unless they coordinate. [pause short] That's your thread-safety requirement. [pause short] And what if the mail itself is trivially light, like postcards that take one second each to glance at? [pause short] Then the time spent organizing sorters and splitting stacks can cost more than just letting one person handle the whole bin. [pause short] We'll look closely at that trap in a moment. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's peek at what the runtime is actually doing underneath. [pause short] Parallel dot For Each is built on top of the thread pool, [pause short] the same shared pool of worker threads that powers Task dot Run and everything else in this area, which gets its own dedicated lesson elsewhere in the course. [pause short]
+
+What Parallel dot For Each adds on top is a partitioner. [pause short] That's the piece of logic that decides how to slice your source collection into chunks, [pause short] so thread pool workers can each take a batch of items without constantly checking back in for every single item. [pause short] When your source is an array or an I List of T, the partitioner can take advantage of knowing the size and jumping straight to any index. [pause short] When your source is a plain I Enumerable of T that has to be walked through item by item, [pause short] the partitioner pulls small batches from the enumerator as workers ask for more. [pause short]
+
+Exact chunk sizes and the exact number of workers spun up are runtime decisions. [pause short] The A P I deliberately doesn't promise fixed numbers, because the right answer depends on your machine, the size of the collection, and current system load. [pause short] What stays stable and worth remembering is the shape of the strategy. [pause short] Batch items into chunks, hand chunks to workers, and let workers ask for more as they finish, [pause short] rather than trying to assign every item number upfront to a fixed core. [pause short]
+
+There's one crucial rule to keep in mind here. [pause short] Thread safety is your responsibility, not Parallel dot For Each's. [pause short] Parallel dot For Each guarantees your loop body can run concurrently for different items. [pause short] It makes no guarantee about what happens if that body touches shared, changeable data without protecting it. [pause short] If two iterations write to the same plain List of T, [pause short] increment the same plain integer, [pause short] or change the same field on a shared object at the same instant, [pause short] you have a race condition, full stop. [pause short] Making your loop body thread-safe through concurrent collections, locks like lock or Semaphore Slim, or atomic operations like Interlocked is entirely on you. [pause short] Those tools all get full, dedicated coverage in other lessons. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two misunderstandings that often trip people up. [pause short]
+
+First, people sometimes think Parallel dot For Each guarantees iteration order. [pause short] It doesn't. [pause short] A regular for each loop always processes item one, then item two, then item three, in exact order. [pause short] Parallel dot For Each makes no such guarantee. [pause short] Item five hundred might genuinely finish before item three, depending on which worker picks up which chunk and how long each item's work takes. [pause short] If your logic depends on processing order, Parallel dot For Each is the wrong tool completely. [pause short] Reach for a regular sequential loop instead. [pause short]
+
+Second, people sometimes think Parallel dot For Each is just a faster for each. [pause short] It's not a free, drop-in speed boost. [pause short] It's a different tool with different rules, and it changes the execution model completely. [pause short] The body may run concurrently across threads. [pause short] Exceptions behave differently, getting captured into an Aggregate Exception just like with Parallel dot Invoke. [pause short] Break and continue don't work the same way either, since early stopping uses a separate Parallel Loop State mechanism. [pause short] Most importantly, any shared state the body touches now needs to be thread-safe. [pause short] Treat the switch as a real design decision, not a mechanical find-and-replace. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let's look at three common mistakes and how to fix them. [pause short]
+
+Mistake one is mutating a plain shared collection or variable from inside the loop body. [pause short] In the wrong example on the page, a plain List of int called results and a plain integer called total sit outside the loop. [pause short] Inside Parallel dot For Each, every iteration computes a square, calls results dot Add, and adds the square to total. [pause short] Neither of those is thread-safe. [pause short] Adding to a plain List of T from many threads at once can corrupt its internal state, [pause short] and adding to a plain integer can lose updates under concurrent access. [pause short] In the corrected version, results becomes a Concurrent Bag of int, which is built for concurrent adds, [pause short] and total is updated with Interlocked dot Add, which performs the addition as one atomic step. [pause short]
+
+Mistake two is using Parallel dot For Each over I O bound work, [pause short] meaning work that waits on a network, a disk, or a database. [pause short] In the wrong snippet, the code loops over a collection of web address strings with Parallel dot For Each, [pause short] and inside the body it calls H T T P Client dot Get String Async, blocks on it right away with Get Awaiter dot Get Result, and then calls Process. [pause short] That parks a thread pool thread for every web address while it just waits on the network, instead of freeing it. [pause short] That's the thread-pool starvation problem covered in its own lesson. [pause short] For I O bound work, use async and Task dot When All instead, optionally paired with a Semaphore Slim to cap concurrency. [pause short] In the corrected snippet, we turn each web address into an async task that awaits H T T P Client dot Get String Async and calls Process, [pause short] and then we await Task dot When All on those tasks. [pause short]
+
+Mistake three is trying to parallelize trivially small, fast per-item work. [pause short] Imagine wrapping a loop that just adds two numbers or checks a string's length in Parallel dot For Each, expecting it to be faster. [pause short] Partitioning the collection, scheduling chunks onto worker threads, and coordinating completion all cost real time. [pause short] For work that's already extremely cheap per item, that coordination overhead can easily exceed whatever time was saved, [pause short] making the parallel version slower than a plain for each. [pause short] As a rough rule of thumb, each item's work needs to be substantial enough, at least on the order of microseconds to milliseconds of real C P U work rather than nanoseconds, [pause short] so spreading it across cores meaningfully outweighs the coordination cost. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use Parallel dot For Each when you have C P U bound, per-item work with real cost, [pause short] like image resizing, cryptographic hashing, or numeric simulation across many independent items. [pause short] Make sure you can make the loop body thread-safe using concurrent collections, locks, or atomic operations for any shared state it touches. [pause short]
+
+Avoid it for I O bound work. [pause short] Network, disk, and database calls belong to async and Task dot When All, not Parallel dot For Each. [pause short] And avoid it for tiny, ultra-fast per-item work, where partitioning and coordination overhead outweigh the work being parallelized. [pause short]
+
+Here's a handy rule of thumb. [pause short] Ask two questions before reaching for Parallel dot For Each. [pause short] First, is each item's work genuinely C P U bound, with no network, disk, or database waiting inside it? [pause short] Second, is each item's work substantial enough that spreading it across cores is worth the coordination overhead? [pause short] If both answers are yes, it's a strong fit. [pause short] If either is no, reach for async and Task dot When All for I O bound work, [pause short] or a plain for each loop if the work is too small to bother. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Parallel dot For Each means for each, except chunks of the collection run on different cores at once, [pause short] and your loop body has to be okay with that. [pause short]
+
+Keep four points in mind. [pause short] Chunks, not single items, get handed to workers, which is why it's a poor fit for tiny, fast per-item work. [pause short] Max Degree Of Parallelism caps concurrency deliberately, for headroom or to respect an external resource's limits. [pause short] There's no ordering guarantee, and the loop body must be thread-safe if it touches shared state. [pause short] C P U bound work goes to Parallel dot For Each, while I O bound work goes to async and Task dot When All, never Parallel dot For Each. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Parallel dot For Each applies the same C P U bound operation to every item in a collection, [pause short] spreading the work across multiple cores by partitioning the source into chunks and scheduling them onto the thread pool. [pause short] Max Degree Of Parallelism on Parallel Options caps concurrency on purpose, either for headroom on a shared machine, [pause short] or to respect a downstream resource's own concurrency limit. [pause short] Remember that there's no guaranteed iteration order, [pause short] and the loop body must be thread-safe for any shared, changeable state it touches, or you have a race condition. [pause short] It genuinely helps when per-item work is C P U bound and substantial enough to outweigh coordination overhead, [pause short] and it actively hurts for tiny, fast per-item work, or especially for I O bound work, which belongs to async and Task dot When All instead. [pause short]
+
+That's the end of this lesson on Parallel dot For Each. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.
