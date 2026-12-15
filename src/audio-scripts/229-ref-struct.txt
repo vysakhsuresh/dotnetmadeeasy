@@ -1,0 +1,105 @@
+Ref struct. [pause short] In this lesson, you'll learn how C sharp makes high performance memory views completely safe, [pause short] by giving the compiler strict rules that keep them locked to the stack. [pause short]
+
+A type called Span of T lets you look at a slice of memory without copying it, [pause short] even when that memory lives right on the stack. [pause short] At first, that might worry you a little. [pause short] If a value points to stack memory, [pause short] what stops it from sticking around after that stack frame is gone? [pause short] Reading memory after its method finishes is a classic dangling pointer bug, [pause short] the kind of dangerous mistake that used to require raw pointers and unsafe code. [pause short]
+
+Span of T stays safe, not because developers are being careful, [pause short] but because it's declared as a ref struct. [pause short] The C sharp compiler enforces a strict set of rules on every ref struct, [pause short] making it physically impossible to write code that lets one outlive its memory. [pause short] In this lesson, you'll learn what a ref struct is, [pause short] the four restrictions the compiler enforces, [pause short] why a separate type called Memory of T had to exist, [pause short] and how to write your own custom ref struct. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple idea. [pause short] A ref struct is a regular struct with the word ref added in front. [pause short] That one extra word tells the compiler something crucial. [pause short] It means this type might point to memory whose lifetime is tied to a single stack frame, [pause short] so never let it escape beyond that frame. [pause short] The compiler then polices that rule everywhere the type's used. [pause short]
+
+Technically, ref struct arrived in C sharp seven point two. [pause short] It introduces compile-time rules, often called the stack-only rules, [pause short] ensuring no instance can ever move anywhere the runtime can't prove is still valid. [pause short] Under the hood, Span of T is just a reference paired with a length, [pause short] and that reference might point to stack memory created just for the current call. [pause short] That's why Span of T and Read Only Span of T are both declared as ref struct types. [pause short]
+
+Let's compare an ordinary struct with a ref struct side by side. [pause short] An ordinary struct can be boxed into an object or an interface, [pause short] but a ref struct can't ever be boxed. [pause short] An ordinary struct can be a field inside an ordinary class, [pause short] while a ref struct can't. [pause short] An ordinary struct can be captured inside a lambda or stored in iterator state, [pause short] but a ref struct can't. [pause short] An ordinary struct can stay alive across an await, [pause short] but a ref struct can't. [pause short] And while an ordinary struct can freely be used as a generic type argument, [pause short] a ref struct can only be used with generic parameters specially marked with allows ref struct, [pause short] a feature introduced in C sharp thirteen. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why, think about the danger. [pause short] A Span of T can wrap memory allocated right on the current method's stack. [pause short] That gives you fast, bounds-checked access with zero copying. [pause short] But the second that method finishes, its stack frame's wiped out and reused. [pause short] If that span could somehow sneak out, [pause short] maybe saved in a class, or captured by a background task, [pause short] it'd suddenly be pointing at recycled memory. [pause short] It'd silently read garbage, or worse, read private data written by some other method. [pause short] That's a dangling pointer bug. [pause short]
+
+Instead of asking programmers to be disciplined, [pause short] C sharp solves this at compile time. [pause short] The compiler bans every language feature that could move a value onto the heap, [pause short] where the garbage collector controls its lifetime. [pause short] Closures, iterators, async state machines, and boxed objects all live on the heap. [pause short] By blocking a ref struct from entering any of those places, [pause short] dangling pointers become impossible to write. [pause short] You get total safety with zero performance cost at runtime. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Underneath the four rules you're about to hear, [pause short] there's really just one single principle. [pause short] A ref struct value can never be placed anywhere the compiler can't prove will disappear before the current stack frame does. [pause short] Boxing, class fields, closures, iterators, and async methods all allocate objects on the managed heap. [pause short] The compiler can't tie heap memory to a single method call. [pause short] So all five situations are completely off-limits, for the exact same reason. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the four restrictions, one at a time. [pause short]
+
+Restriction number one is no boxing. [pause short] Boxing wraps a value in a heap object and hands back a reference. [pause short] That reference could live forever. [pause short] In the code on the page, [pause short] creating a stack-allocated byte buffer as a Span of byte, [pause short] and then trying to assign it to a variable of type object, [pause short] triggers an immediate compile-time error. [pause short] The compiler refuses to box a ref struct. [pause short]
+
+Restriction number two is that a ref struct can't be a field of an ordinary class. [pause short] A class instance always lives on the heap, [pause short] and its fields live as long as the class does, [pause short] long after your method call's done. [pause short] In the example, a Parser class tries to declare a private field of type Read Only Span of char. [pause short] The compiler rejects this right away, [pause short] because a class field can't be a ref struct. [pause short]
+
+Restriction number three is no lambda capture and no iterator state. [pause short] When you use a local variable inside a lambda or a yield return iterator, [pause short] the compiler secretly builds a hidden class behind the scenes, [pause short] and turns your variable into a field on that class. [pause short] Because that hidden class lives on the heap, [pause short] it's the exact same danger as restriction number two. [pause short] On the page, allocating four integers on the stack and trying to read them inside a Func delegate fails to compile, [pause short] because a lambda can't capture a ref struct. [pause short]
+
+Restriction number four is that a ref struct can never live across an await. [pause short] When an async method hits an await, it pauses, [pause short] and might resume later on a completely different thread. [pause short] To make that possible, the compiler packs any variables that need to survive the pause into a heap-allocated state machine. [pause short] That's heap storage again. [pause short] In the example, a method allocates a buffer on the stack and calls Task dot Delay. [pause short] If the buffer were used after that await line, [pause short] the code wouldn't compile. [pause short]
+
+[pause long] Simple example, writing your own ref struct. [pause short]
+
+You don't have to stick to built-in types. [pause short] You can write your own ref struct whenever you need one. [pause short] On the page, there's a custom type called SpanCursor. [pause short]
+
+SpanCursor has two private fields: [pause short] a Read Only Span of char holding the text, [pause short] and an integer tracking the current position. [pause short] Its constructor takes the text span and sets the position to zero. [pause short] A method called TryReadChar checks if the position's reached the end of the text. [pause short] If it has, it outputs a default character and returns false. [pause short] Otherwise, it grabs the character at the current position, [pause short] moves the position forward by one, [pause short] and returns true. [pause short] There's also a property called Remaining, [pause short] which slices the text from the current position to the end. [pause short]
+
+Why does this compile cleanly? [pause short] SpanCursor holds a Read Only Span of char as a field. [pause short] That's only allowed because SpanCursor's itself marked as a ref struct. [pause short] If you tried to write an ordinary class or struct with that field, the compiler'd block it. [pause short] And because you use SpanCursor strictly as a local variable within a single method call, [pause short] every rule's satisfied automatically. [pause short]
+
+[pause long] Real-world example, a specialized tokenizer. [pause short]
+
+A very common real-world use for a custom ref struct is a high speed tokenizer, [pause short] like splitting a log line or a line of comma-separated values without creating any new strings. [pause short]
+
+On the page, there's a type called CsvFieldEnumerator. [pause short] It holds a private Read Only Span of char called remaining. [pause short] The constructor takes an incoming line of text and stores it. [pause short] It has a property called Current, which returns a Read Only Span of char representing the current field. [pause short]
+
+Its MoveNext method does the work. [pause short] First, it checks if the remaining span's empty, and if so, it returns false. [pause short] Next, it looks for the index of the next comma. [pause short] If there aren't any commas left, it sets Current to the rest of the text, [pause short] and sets remaining to empty. [pause short] If a comma's found, it slices everything up to the comma into Current, [pause short] and updates remaining to start just after the comma. [pause short] Then it returns true. [pause short]
+
+When you use it, you pass a string of date, product, quantity, and price into the enumerator. [pause short] A while loop calls MoveNext, [pause short] grabs each field as a zero-copy span, [pause short] and prints it out. [pause short] There aren't any intermediate arrays allocated, [pause short] and there aren't any extra strings created along the way. [pause short] Because this tokenizer's a ref struct, [pause short] the compiler guarantees nobody can accidentally cache it in a field or send it across a background thread. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a ref struct like a visitor badge at a high-security office building. [pause short] That badge's only valid inside this specific building, today. [pause short]
+
+The front desk enforces that rule at every turn. [pause short] You can't put the badge in the post and mail it to your house, that's boxing to the heap. [pause short] You can't laminate it into your permanent employee card, that's saving it as a class field. [pause short] You can't hand it to a courier to deliver to someone tomorrow, that's capturing it in a lambda or an iterator. [pause short] And you can't walk off to have lunch across town and expect the badge to still be active when you return, that's trying to hold it across an await. [pause short] None of these rules exist to annoy you. [pause short] The badge only works because its validity's tied strictly to right here, right now. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Understanding these rules reveals why a companion type, Memory of T, had to exist in dot net. [pause short]
+
+Because Span of T is a ref struct, it can't ever be stored in a class, [pause short] and it can't cross an await. [pause short] But real programs constantly need to do asynchronous work with data buffers. [pause short] Think of methods like Stream dot ReadAsync. [pause short] They take a buffer, kick off an operation, and return a Task that you await. [pause short] A Span of T can't do that, because the compiler won't allow it. [pause short]
+
+That's why dot net created Memory of T. [pause short] Memory of T is an ordinary struct, not a ref struct. [pause short] It can live in a class field, survive an await, and be stored for later. [pause short] To do that safely, Memory of T gives up direct stack access. [pause short] It wraps a heap object, like an array or a memory manager, along with an offset and length. [pause short] When you're finally ready to read or write the data synchronously, [pause short] you call dot Span on it, get a temporary Span of T, [pause short] use it right then, and throw it away. [pause short]
+
+So the division of labor's clear. [pause short] Span of T's for fast, stack-friendly, synchronous work in a single method call. [pause short] Memory of T's for asynchronous pipelines where data must cross an await or live in a field. [pause short]
+
+There's also a newer development in C sharp thirteen: allows ref struct. [pause short] In the past, generic types couldn't ever take a ref struct as a type argument. [pause short] C sharp thirteen added a narrow, opt-in feature where a generic parameter can explicitly specify that it allows ref struct. [pause short] When a library author turns that on, [pause short] the compiler re-applies all four stack-only restrictions inside that generic code. [pause short] It's an opt-in tool for specialized buffer interfaces, [pause short] not a general removal of the rules. [pause short] The classic restrictions still apply everywhere else. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, people often think ref struct's about making code faster. [pause short] It isn't. [pause short] It's about safety. [pause short] Span of T's fast because it avoids allocations and copying, [pause short] but the ref struct keyword's the safety net that makes using that memory safe in regular C sharp code. [pause short]
+
+Second, don't assume a ref struct's just a normal struct with a couple of minor warnings. [pause short] These rules are load-bearing. [pause short] Returning a ref struct, taking one as a parameter, or trying to store one changes where code can legally run throughout your entire project. [pause short]
+
+Third, you shouldn't make your own types ref struct just to be safe. [pause short] If a struct's just holding ordinary data like an ID and a price, [pause short] adding ref'll only hurt you. [pause short] You'll lose the ability to store it in a List of T, use it with LINQ, or use it across async calls. [pause short] Only reach for it when your type wraps a span or stack memory. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake's trying to save a Span of T inside a class field. [pause short] You might think, I'm only using this service during a single web request, so it should be fine. [pause short] The compiler'll reject it every single time, with no exceptions. [pause short] Instead, make the field a Memory of byte, [pause short] and call dot Span inside the specific method that reads it. [pause short]
+
+The second mistake's passing a Span of T into an async method and using it after an await. [pause short] Because the method pauses and resumes, that span can't survive across the await point. [pause short] Either finish all your span work before the first await, [pause short] or redesign that method to accept Memory of T instead. [pause short]
+
+The third mistake's assuming C sharp thirteen removed these limitations completely. [pause short] The allows ref struct keyword's a narrow feature for authors of generic libraries. [pause short] It doesn't mean you can suddenly box a ref struct or stash it in an ordinary class. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Write your own ref struct when your type needs to hold a span field, [pause short] when you're building a synchronous, high performance parsing helper like a cursor or tokenizer, [pause short] or when you want the compiler to actively guarantee that a buffer can't escape the stack. [pause short]
+
+Skip ref struct when you need to store the value in a field or collection, [pause short] when it's got to survive an await, [pause short] or when it's just an ordinary data container. [pause short] When in doubt, start with an ordinary struct or a readonly struct. [pause short]
+
+Here's the rule of thumb. [pause short] If your type's core purpose is to be a fast, non-owning view over memory that somebody else owns, [pause short] it's a great candidate for ref struct. [pause short] If it's meant to be stored and passed around freely, it isn't. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Think of a ref struct as meaning, this value's only ever valid for the current stack frame, and the compiler won't let it escape. [pause short] It's one rule with four faces: [pause short] no boxing, no class fields, no lambda or iterator capture, and no crossing an await. [pause short] Every one of those is a heap-lifetime escape hatch, and every one's firmly closed. [pause short] Memory of T exists specifically because Span of T can't escape. [pause short] It's an ordinary struct that trades direct stack access for the freedom to be stored, [pause short] and gets converted back to a Span of T only at the point of actual, immediate use. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A ref struct's a stack-only contract enforced by the compiler. [pause short] Instances can't ever be boxed, stored in an ordinary class, captured by a lambda or iterator, or kept alive across an await. [pause short] All four restrictions exist for one reason: [pause short] to prevent stack memory from escaping to the heap and turning into a dangling pointer. [pause short] Span of T is a ref struct, [pause short] and Memory of T exists specifically to handle the async and storage scenarios that Span of T can't touch. [pause short] And whenever you need zero-allocation, hot-path helpers like tokenizers or cursors, [pause short] you can build your own custom ref struct with total confidence. [pause short]
+
+That's the end of this lesson on ref struct. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

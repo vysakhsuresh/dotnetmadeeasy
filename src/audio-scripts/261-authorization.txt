@@ -1,0 +1,99 @@
+Authorization. [pause short] In this lesson, you'll learn how to decide what a user is allowed to do once they've logged in. [pause short]
+
+Knowing exactly who someone is settles nothing about what they're allowed to do next. [pause short] In the last lesson, we ended with a fully authenticated request. [pause short] Imagine a logged-in customer named Priya. [pause short] Now a request comes in to delete an order. [pause short] The server knows, with certainty, that this is Priya. [pause short] But that fact alone doesn't tell us if she should be allowed to delete that specific order. [pause short] Is it her order? [pause short] Is she an administrator? [pause short] Authentication did its job by telling you who is asking. [pause short] Authorization is the separate process that decides if they're allowed to do what they're asking for. [pause short]
+
+By the end of this lesson, you'll understand the Authorize and Allow Anonymous attributes, [pause short] how to use roles, [pause short] and how to build flexible rules called policies. [pause short] You'll also learn about claims, which are the basic facts that both authentication and authorization use to make decisions. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Authorization is the process of deciding whether a caller who's already been identified is permitted to do a specific action. [pause short] It always runs after authentication. [pause short] It never asks if the user is real, [pause short] it only asks, given that this person is who they say they are, are they allowed to do this? [pause short]
+
+Technically, in A S P dot net Core, authorization is implemented as a piece of middleware called Use Authorization. [pause short] It works with attributes and services that check requirements against the current user identity. [pause short] That identity is stored in H T T P context dot User. [pause short] The simplest check is just making sure someone is logged in. [pause short] More specific checks look at roles or named policies. [pause short] Every one of these checks reads claims, [pause short] which are individual facts attached to the identity. [pause short]
+
+Let's compare the two. [pause short] Authentication asks, who is this? [pause short] It runs first and produces the identity. [pause short] If it fails, the user gets a four zero one error. [pause short] Authorization asks, what can this identity do? [pause short] It runs second, using the identity authentication already found. [pause short] If it fails, the user gets a four zero three error, [pause short] which means forbidden. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that not every authenticated user should do everything. [pause short] Almost every real app has different kinds of users. [pause short] Customers can view their own orders, but only staff can issue refunds. [pause short] Only an administrator can delete another user's account. [pause short] If the only gate is whether someone is logged in, every user would be equally powerful, [pause short] which is a big security risk. [pause short]
+
+We need a way to express permission rules. [pause short] Sometimes it's simple, like must be an admin. [pause short] Other times it's complex, like must be over eighteen and from a specific country. [pause short] We need to evaluate these rules consistently without scattering if-statements all over our code. [pause short]
+
+The solution is the A S P dot net Core authorization system. [pause short] It offers three levels. [pause short] First, the bare Authorize attribute for any logged-in user. [pause short] Second, role-based checks for simple group membership. [pause short] And third, policy-based authorization for any kind of custom, reusable requirement. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Think of claims as the currency everything else is built from. [pause short] Authentication produces a principal that holds a set of claims, [pause short] like the name Priya, the role of Admin, or a specific birthdate. [pause short] Role-based authorization looks specifically for the role claim. [pause short] Policy-based authorization can read any claim and combine them. [pause short] If the requirements are met, the request is allowed. [pause short] If not, it's denied with a four zero three forbidden response. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the levels step by step. [pause short]
+
+The first step is the Authorize attribute. [pause short] When you put Authorize above a method, like one called Get My Profile, it requires any authenticated identity. [pause short] It doesn't matter what their role is, [pause short] as long as they're logged in, they pass. [pause short]
+
+The second step is Allow Anonymous. [pause short] This is an explicit way to opt out, even inside a protected controller. [pause short] Imagine an Account Controller that has the Authorize attribute at the top. [pause short] This means every action inside it requires a login. [pause short] But you can add Allow Anonymous to a specific method, like Register, [pause short] so that new users can still sign up. [pause short] Allow Anonymous always wins. [pause short]
+
+The third step is role-based authorization. [pause short] You can say Authorize, then in brackets, set Roles equals Admin. [pause short] This protects a method so only admins can use it. [pause short] You can also list multiple roles separated by a comma, like Admin and Manager. [pause short] This is an or condition, [pause short] meaning the user needs at least one of those roles to pass. [pause short]
+
+The fourth step is policy-based authorization. [pause short] This is where you register a named requirement in your startup code. [pause short] For example, you could create a policy called Must Be Over Eighteen. [pause short] Inside that policy, you write a bit of logic that finds the date of birth claim, [pause short] tries to parse it, [pause short] and checks if the user is at least eighteen years old today. [pause short]
+
+The fifth step is applying that policy by name. [pause short] You use the Authorize attribute and set Policy equals Must Be Over Eighteen. [pause short] The method itself doesn't know how the check works. [pause short] It just knows it needs that policy to pass. [pause short] This makes the logic reusable across your whole app. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at why policies are more flexible than roles. [pause short] Imagine a rule that says a user must have completed their onboarding and be from the U S, Canada, or Great Britain. [pause short] This has nothing to do with roles, so a role check can't do it. [pause short]
+
+In your configuration, you add a policy called Can Place Orders. [pause short] You tell it to require a claim called onboarding complete with a value of true. [pause short] Then you add another requirement for a country claim with the values U S, C A, or G B. [pause short]
+
+A role check can only ask if a user is in a specific group. [pause short] A policy can ask anything about the identity. [pause short] It can combine multiple claims or even use custom logic. [pause short] Roles are actually just a narrow special case of the claims system that policies use. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Imagine a support ticketing system. [pause short] We can set up a policy called Owns Ticket Or Is Support Staff. [pause short] This policy checks if the user is in the Support or Admin roles. [pause short] If they aren't, it checks if the user's I D matches the creator of the specific ticket being requested. [pause short] This is a rule tied to a specific resource, [pause short] which roles alone could never express. [pause short]
+
+On a Tickets Controller, we can see all four shapes of authorization working together. [pause short] A method for public system status uses Allow Anonymous so anyone can see it. [pause short] A method to create a ticket uses a bare Authorize attribute because any logged-in user can do it. [pause short] A method to close a ticket uses role-based authorization for Support or Admin roles. [pause short] Finally, the method to get a specific ticket uses our custom policy, [pause short] because it needs that resource-aware logic. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think back to the I D check analogy from the last lesson. [pause short] Showing your photo I D at the front desk was authentication. [pause short] Authorization is the colored wristband or access badge you're given after that check. [pause short] Different wristbands let you into different areas. [pause short]
+
+A general admission wristband is like a bare Authorize attribute. [pause short] It gets you through the front door but nothing more. [pause short] A staff badge with Backstage printed on it is like a role check. [pause short] It gets you into areas regular people can't reach. [pause short] Finally, a badge that's programmed to open only your specific assigned locker is like a policy. [pause short] It depends on exactly which locker you're standing in front of, [pause short] not just what category of person you are. [pause short] By this point, the guard already knows who you are, [pause short] they're just checking the wristband color or the badge programming. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how a principal is actually evaluated. [pause short] A claim is just a simple key and value pair attached to an identity. [pause short] It could be a role of Admin or an email address. [pause short] A principal can hold one or more identities, [pause short] and each one has its own claims. [pause short]
+
+Role checks are actually just a shorthand. [pause short] When you check if a user is in a role, the system is looking through the claims for a claim type called role that matches the value you want. [pause short]
+
+A policy is a collection of requirements. [pause short] Each requirement has a handler that inspects the current user and the resource they want. [pause short] If the requirement is satisfied, the handler marks it as a success. [pause short] By default, a policy only succeeds if every single requirement inside it succeeds. [pause short] This lets you layer different rules together cleanly. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One common mix-up is thinking authorization is just another word for authentication. [pause short] It isn't. [pause short] By the time authorization runs, the identity is already settled. [pause short] If you get a four zero three error, it doesn't mean your login was bad. [pause short] It means you're logged in perfectly fine, [pause short] but you aren't allowed to do that specific thing. [pause short]
+
+Another confusion is thinking roles and claims are different systems. [pause short] They aren't. [pause short] Roles are just one specific kind of claim. [pause short] Role-based authorization is a convenient shorthand for the same mechanism that policies use. [pause short] Claims are the underlying currency for everything. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using a comma-separated list of roles and expecting an and condition. [pause short] If you write Admin comma Manager, it's an or condition. [pause short] Any one of those roles is enough. [pause short] If you need someone to have both roles, you should use two separate attributes or a policy. [pause short]
+
+The second mistake is creating too many role names as your rules get complex. [pause short] If you find yourself making roles like Admin Over Eighteen, you're doing it wrong. [pause short] Once a rule depends on more than just a group name, [pause short] like age or region, [pause short] you should use a policy instead. [pause short]
+
+The third mistake is forgetting Allow Anonymous on login or registration methods. [pause short] If you protect your whole controller with Authorize, [pause short] users won't be able to reach the very methods they need to log in. [pause short] Always mark those specific actions as Allow Anonymous. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use a bare Authorize attribute when you just need a logged-in user, [pause short] like for a profile page. [pause short] Use role-based authorization for simple categories like staff-only or admin-only. [pause short]
+
+Use policy-based authorization as soon as a rule needs more than just a role name, [pause short] such as checking age, [pause short] region, [pause short] or who owns a resource. [pause short] And use Allow Anonymous for the specific exceptions in a locked-down controller. [pause short] A good rule of thumb is that if you're inventing a role name just to combine two facts, [pause short] it belongs in a policy instead. [pause short]
+
+[pause long] Mental model. [pause short]
+
+A claim is a single fact about an identity. [pause short] A role check is a shorthand for checking a specific role claim. [pause short] A policy is a named, reusable rule that can look at any claim. [pause short] And Allow Anonymous is your escape hatch. [pause short] Just remember, authentication answers who you are, [pause short] and authorization answers what you can do. [pause short]
+
+[pause long] Key takeaway. [pause short]
+
+Authorization decides what a user is allowed to do, [pause short] and it always runs after authentication. [pause short] You use Authorize to require a login and Allow Anonymous to make exceptions. [pause short] Role-based checks look for group membership, [pause short] and remember that a list of roles is an or condition. [pause short]
+
+Policies are the most flexible option because they can check any claim or use custom logic. [pause short] Claims are the basic facts that everything else is built on. [pause short] Role checks are just a convenient way to use those claims. [pause short]
+
+That's the end of this lesson on authorization. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

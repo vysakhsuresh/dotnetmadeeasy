@@ -1,0 +1,135 @@
+Caching. [pause short] In this lesson, you'll learn how caching works in A S P dot net Core, [pause short] how to store expensive results in memory, [pause short] and how to keep your data fresh without slowing down your app. [pause short]
+
+Imagine your homepage shows a list of the top ten products. [pause short] To calculate that list, your system queries every order from the last thirty days, [pause short] groups them by product, [pause short] adds up the quantities, [pause short] and sorts the results. [pause short] That query takes four hundred milliseconds and hits your database hard. [pause short]
+
+That would be fine if one person loaded the homepage once a day. [pause short] But ten thousand people load it every minute, [pause short] and the list of popular products barely changes from one minute to the next. [pause short] You're doing the exact same expensive work, [pause short] over and over, [pause short] to produce the exact same answer thousands of times an hour. [pause short]
+
+Caching exists to fix this exact problem. [pause short] You do the expensive work once, [pause short] remember the answer, [pause short] and hand out that stored answer to everyone who asks next, [pause short] until it's no longer trustworthy. [pause short]
+
+In this lesson, you'll learn about I Memory Cache for in-process caching, [pause short] the newer output caching middleware, [pause short] why the Response Cache attribute is a more limited tool than it sounds, [pause short] and how to handle cache invalidation without serving stale data to your users. [pause short]
+
+[pause long] What is it? [pause short]
+
+At its simplest, caching means storing the result of expensive work somewhere fast, [pause short] and checking that store before doing the work again. [pause short] If the answer is sitting there and still trustworthy, [pause short] you skip the expensive step completely and hand back the stored copy. [pause short]
+
+This lesson focuses on caching inside a single running instance of your A S P dot net Core application. [pause short] That means the data lives inside your app's process memory, [pause short] on whatever machine that process is running on right now. [pause short]
+
+Looking at the technical details, [pause short] A S P dot net Core gives you two main in-process caching tools aimed at different layers of your application. [pause short]
+
+The first is I Memory Cache. [pause short] It caches arbitrary values, like objects, [pause short] database query results, [pause short] or computed data. [pause short] You control exactly what gets cached and for how long. [pause short] It lives in your app's process memory, [pause short] and you can bring it into any service using dependency injection. [pause short]
+
+The second is Output Caching, introduced in dot net seven. [pause short] It caches the entire H T T P response for an endpoint. [pause short] You set it up as middleware with policies for specific routes. [pause short] When identical requests arrive later, [pause short] they skip your endpoint code entirely. [pause short] The cached response is stored on the server and served straight back by your app. [pause short]
+
+Both of these tools live and die inside the memory of a single running instance. [pause short] Neither one is shared with any other copy of your app running on another machine. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why we use caching, [pause short] let's look at the problem of doing expensive work when nobody needs fresh data. [pause short]
+
+Some data takes a lot of effort to produce. [pause short] It might be a complex database query, [pause short] a call to a slow external service, [pause short] or a heavy calculation. [pause short] At the same time, [pause short] that data is often read much more frequently than it actually changes. [pause short] Think of a product catalog, [pause short] a list of countries for a dropdown menu, [pause short] an exchange rate updated once an hour, [pause short] or a top products list recomputed once a night. [pause short]
+
+Recomputing or fetching that answer on every single request wastes processor power, [pause short] database performance, [pause short] and user time. [pause short] The reality is that most of those requests end up getting the exact same answer as the request right before them. [pause short]
+
+The solution is to remember the answer for a while. [pause short] Caching trades a small amount of memory for a huge reduction in work. [pause short] You compute the answer once, [pause short] store it, [pause short] and serve that copy to every request while it's still fresh. [pause short] When it's no longer fresh, [pause short] either because time ran out or the underlying data changed, [pause short] you let the next request do the real work again, [pause short] store the new answer, [pause short] and start serving that instead. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare life with and without caching. [pause short]
+
+Without caching, [pause short] request one runs an expensive four hundred millisecond query and gets a result. [pause short] Request two comes in right behind it, [pause short] runs the exact same query for another four hundred milliseconds, [pause short] and gets the exact same result. [pause short] Request three does it again. [pause short] Your database is bombarded with identical, unnecessary work. [pause short]
+
+With caching, [pause short] request one arrives and sees an empty cache. [pause short] It runs the four hundred millisecond query, [pause short] stores the result in memory, [pause short] and returns it. [pause short] Request two arrives and hits the cache. [pause short] It gets the stored result back in less than one millisecond. [pause short] Request three hits the cache too, [pause short] getting the result just as fast. [pause short] Later, when the cached item expires or gets removed, [pause short] the next request experiences a cache miss, [pause short] runs the query again, [pause short] stores the fresh result, [pause short] and resets the cycle. [pause short]
+
+The performance gain is dramatic. [pause short] But notice the trade-off you've made. [pause short] For a period of time, [pause short] some requests receive an answer that isn't a live, real-time query from the database, [pause short] but a saved snapshot. [pause short] Managing the gap between a cached snapshot and the true live data is the central challenge of caching. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how I Memory Cache works using the common cache-aside pattern. [pause short]
+
+First, you register the cache once at startup. [pause short] In your configuration, [pause short] you call builder dot Services dot AddMemoryCache. [pause short] This adds a single, shared I Memory Cache instance to dependency injection for your whole app. [pause short]
+
+Second, you try to read from the cache first. [pause short] Inside your service, [pause short] you call cache dot TryGetValue, [pause short] passing a unique cache key like product colon followed by the product I D. [pause short] If it returns false, [pause short] you had a cache miss, [pause short] so you move on to fetching the data. [pause short]
+
+Third, on a cache miss, [pause short] you do the real work and store the result. [pause short] You fetch the product from the database using FindAsync, [pause short] then call cache dot Set with your cache key, [pause short] the product object, [pause short] and an expiration time, [pause short] such as TimeSpan dot FromMinutes five. [pause short] Every entry gets an expiration time so it won't sit in memory forever. [pause short]
+
+Fourth, future requests hit the cache until it expires. [pause short] Any request coming in during those five minutes will get a true result from TryGetValue. [pause short] It skips the database entirely and gets a fast lookup from memory. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at how this pattern is written in code using a helper called GetOrCreateAsync, [pause short] which combines checking and populating the cache into one step. [pause short]
+
+You have a ProductService class that receives an AppDbContext and an IMemoryCache through its constructor. [pause short] Inside the GetProductAsync method, [pause short] it creates a cache key string, [pause short] combining the word product with the product I D. [pause short]
+
+Then it returns the result of calling cache dot GetOrCreateAsync. [pause short] It passes the cache key and an asynchronous lambda function. [pause short] Inside the lambda, [pause short] it sets entry dot AbsoluteExpirationRelativeToNow to five minutes, [pause short] and then awaits db dot Products dot FindAsync with the product I D. [pause short]
+
+Here's how that runs line by line. [pause short] GetOrCreateAsync checks whether the cache key already has a stored value. [pause short] If it does, [pause short] it returns that value immediately, [pause short] and the lambda function never runs at all. [pause short] If the key isn't in the cache, [pause short] the lambda executes, [pause short] sets the five-minute expiration, [pause short] fetches the product from the database, [pause short] stores it in the cache, [pause short] and returns it. [pause short] Every call for the same product I D over the next five minutes bypasses the database completely. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's look at Output Caching, [pause short] which operates at a higher level. [pause short] Instead of caching a single piece of data inside a method, [pause short] it caches the entire rendered H T T P response for a route. [pause short]
+
+In Program dot C S, [pause short] you call builder dot Services dot AddOutputCache. [pause short] Inside its configuration, [pause short] you add a policy named ProductCatalog, [pause short] setting its expiration to two minutes and tagging it with the word catalog. [pause short] Next, [pause short] you add app dot UseOutputCache to the pipeline. [pause short] Make sure this comes after routing, [pause short] but before your endpoints run. [pause short]
+
+Then you define a route, [pause short] like app dot MapGet for slash A P I slash products, [pause short] which queries the database for all products sorted by name. [pause short] You chain dot CacheOutput with the policy name ProductCatalog onto that endpoint. [pause short]
+
+The first request to slash A P I slash products runs your code, [pause short] queries the database, [pause short] and caches the full serialized response for two minutes under the tag catalog. [pause short] Every request in that two-minute window receives the cached response straight from the output caching middleware. [pause short] Your endpoint code doesn't execute, [pause short] and zero database queries are made. [pause short]
+
+The tag catalog is important because it gives you a way to clear that cached response manually. [pause short] If a administrator updates a product, [pause short] you can call IOutputCacheStore dot EvictByTagAsync, [pause short] passing catalog, [pause short] to clear the cache instantly rather than waiting for the two minutes to expire. [pause short]
+
+It's helpful to understand how Output Caching differs from the older ResponseCache attribute. [pause short] ResponseCache mainly sets H T T P headers like Cache Control and Expires on the response. [pause short] Those headers tell the user's browser or an outside proxy how long they can save the response. [pause short] Your server still runs its endpoint code whenever a request actually reaches it. [pause short] Output Caching middleware is completely different. [pause short] Your own server saves the rendered response in memory and serves it directly, [pause short] without relying on browser or proxy settings. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a receptionist who gets asked for today's currency exchange rate fifty times an hour. [pause short] Instead of calling the accounting department every single time, [pause short] she calls once at nine in the morning, [pause short] writes the rate on a sticky note, [pause short] and reads from the note whenever anyone asks. [pause short] Everyone gets a fast, [pause short] helpful answer without making fifty phone calls. [pause short]
+
+However, [pause short] that sticky note has a weakness. [pause short] If the rate changes at nine thirty and nobody tells her, [pause short] she'll keep giving out the old number with total confidence until her note expires at ten o'clock, [pause short] or until someone walks over and replaces the note. [pause short] The note is fast precisely because it isn't a live call to accounting. [pause short] That's the core trade-off of caching. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why I Memory Cache is described as per-instance. [pause short]
+
+First, it's a standard dot net object living in your app's process memory. [pause short] Under the hood, [pause short] I Memory Cache is essentially a thread-safe memory dictionary owned by your running process. [pause short] It has no network layer and no external database. [pause short] It lives right on the process heap alongside your app's other objects. [pause short]
+
+Second, that memory disappears when the process stops. [pause short] If your app restarts, [pause short] redeploys, [pause short] or crashes, [pause short] the cache is emptied instantly. [pause short] There's no disk storage underneath it. [pause short] That's completely fine, [pause short] because it's a temporary cache, [pause short] not your primary database. [pause short]
+
+Third, it has no knowledge of any other running copies of your application. [pause short] If your application is scaled out across three servers behind a load balancer, [pause short] each server maintains its own isolated I Memory Cache. [pause short] They can't see or share each other's data. [pause short] That isolation is what leads to distributed caching, [pause short] which we'll cover in the next lesson. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+There's a famous phrase in software engineering: [pause short] there are only two hard problems in computer science, [pause short] cache invalidation and naming things. [pause short] It's funny because it's true. [pause short] Cache invalidation is a real engineering challenge. [pause short] Storing a value is easy. [pause short] The hard part is knowing the exact moment a cached value is no longer true, [pause short] and removing it promptly. [pause short] If invalidation fails, [pause short] your application won't crash, [pause short] but it will quietly deliver incorrect answers to your users. [pause short]
+
+Another area of confusion is assuming the ResponseCache attribute caches data on your server. [pause short] As we saw, [pause short] ResponseCache primarily generates H T T P response headers for clients and proxies. [pause short] While setting Location to ResponseCacheLocation dot Any can enable server caching in specific setups with extra middleware, [pause short] that's rarely how people use it. [pause short] If you want actual server-side response caching in modern A S P dot net Core, [pause short] output caching middleware is the tool designed for that job. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is caching data with no expiration time set. [pause short] Calling cache dot Set without an expiration means the item stays in memory until it's manually removed or forced out when memory runs low. [pause short] This makes it easy to accidentally serve data that's days out of date. [pause short] Always provide an explicit expiration time that matches how fast your data changes. [pause short]
+
+The second mistake is caching user-specific data under a generic cache key. [pause short] For example, [pause short] if you cache a shopping cart total under the key cart-total without including the user's I D, [pause short] every user will see the total of whichever customer loaded their cart first. [pause short] That's a serious bug. [pause short] Make sure your cache keys include every variable that makes the data unique, [pause short] like cart-total colon followed by the user I D. [pause short]
+
+The third mistake is caching data that changes on nearly every write. [pause short] If data is updated almost as often as it's read, [pause short] you pay all the setup complexity of caching without gaining performance, [pause short] because the cache gets cleared as fast as it gets filled. [pause short] Save caching for data that gets read much more often than it gets written. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Caching is a great fit when your data takes significant CPU time or network calls to fetch, [pause short] when data is read far more often than it changes, [pause short] and when your application can tolerate data being slightly snapshot-based for a short time window. [pause short]
+
+On the flip side, [pause short] caching is the wrong choice when data changes constantly, [pause short] when out-of-date data causes real harm, [pause short] like bank account balances or remaining stock during checkout, [pause short] or when the data is already cheap and fast to fetch. [pause short]
+
+Keep in mind that everything we covered here lives inside a single app instance. [pause short] The moment you scale out to multiple servers behind a load balancer, [pause short] each server's memory cache acts as an isolated island, [pause short] which is why distributed caching exists. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+I Memory Cache is a fast sticky note for values your code calculates. [pause short] Output Caching is a sticky note for an entire H T T P response. [pause short] ResponseCache is mostly a note asking the browser to keep its own sticky note. [pause short] Expiration means trust this note for a set amount of time. [pause short] Invalidation means throw the note away right now because the real answer changed. [pause short] And remember, [pause short] a cached item without an expiration or an invalidation plan isn't a cache, [pause short] it's just a slowly rotting copy of the truth. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+I Memory Cache stores values in your app's local process memory. [pause short] It's fast, simple, and scoped to one server instance. [pause short]
+
+Output Caching in dot net seven and later caches complete H T T P responses on the server. [pause short] The ResponseCache attribute mostly sets H T T P headers for client-side and proxy caching. [pause short]
+
+Cache invalidation is the hardest part of caching. [pause short] Use short expiration windows, [pause short] explicit tag eviction when underlying data changes, [pause short] and dynamic cache keys. [pause short]
+
+Only cache data that is expensive to generate and read far more often than it is written. [pause short] Avoid caching sensitive data where staleness is dangerous. [pause short]
+
+Finally, [pause short] in-process caches are per-instance, [pause short] meaning multiple running app instances don't share their local cache memory. [pause short]
+
+That's the end of this lesson on caching. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

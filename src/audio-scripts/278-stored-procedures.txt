@@ -1,0 +1,143 @@
+Stored procedures in E F Core. [pause short] By the end of this lesson, you'll know how to call stored procedures safely from E F Core, [pause short] which methods protect you from sequel injection, [pause short] and when reaching for a stored procedure makes sense. [pause short]
+
+Two method pairs in E F Core let you call a stored procedure. [pause short] One pair auto-parameterizes for you. [pause short] The other pair doesn't, [pause short] and confusing them can bring back sequel injection vulnerabilities inside an O R M you trusted. [pause short]
+
+In earlier lessons on query parameters, [pause short] you learned never to build a sequel string by gluing untrusted text into it, [pause short] because the database can't tell a value apart from new instructions. [pause short] You learned to fix that with Sql Parameter objects and parameterized A D O dot net commands, [pause short] trusting that E F Core parameterizes link queries automatically. [pause short]
+
+E F Core does that for link. [pause short] But it also gives you an escape hatch into raw sequel and stored procedures for cases where link isn't the right tool. [pause short] That hatch comes in two flavors that look almost identical, [pause short] behave completely differently underneath, [pause short] and if you reach for the wrong one, [pause short] can reopen security holes. [pause short] One auto-parameterizes safely. [pause short] The other trusts you to parameterize it yourself. [pause short]
+
+In this lesson, you'll learn what a stored procedure is, [pause short] how to call one using From Sql Raw or From Sql Interpolated, [pause short] and Execute Sql Raw or Execute Sql Interpolated, [pause short] which ones protect you, [pause short] and when to use them versus ordinary link. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a simple explanation. [pause short] A stored procedure is a named, precompiled block of sequel logic that lives right inside your database server, [pause short] not in your application. [pause short] Instead of sending an entire sequel statement every time, [pause short] your application sends a short instruction, [pause short] like, run the procedure named Get Top Customers with this parameter, [pause short] and the database executes logic it already has saved and ready. [pause short]
+
+Now for a little more technical detail. [pause short] A stored procedure is a saved unit of sequel that can span multiple statements, [pause short] control flow logic, temporary tables, and conditional branches, [pause short] compiled and stored inside the database engine. [pause short] It's invoked by name, such as execute dbo dot Get Top Customers at min orders. [pause short] It can take input parameters, return one or more result sets, use output parameters, and run inside its own transaction. [pause short]
+
+From E F Core, you reach stored procedures through two method families. [pause short] From Sql Raw and From Sql Interpolated return tracked or untracked entities. [pause short] Execute Sql Raw and Execute Sql Interpolated run a command and return the number of rows affected for calls that don't return entities. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why these methods exist, we need to look at a problem with link. [pause short] Some logic belongs closer to the data than link can reach. [pause short] Link to E F Core is great at expressing queries that get entities and shape them. [pause short] But some things are much harder to express cleanly in link. [pause short] For example, a complex report that pivots data across many tables using database specific windowing functions, [pause short] or a batch operation that needs to run entirely inside the database engine for speed or correctness. [pause short] Or logic that a database administrator wants to own, version, and control access to independently of your application code. [pause short] Forcing all of that through link leads to messy code or drags huge amounts of data across the network into application memory. [pause short]
+
+The solution is a deliberate, explicit escape hatch into raw sequel. [pause short] E F Core doesn't pretend link is the only tool you'll ever need. [pause short] The From Sql and Execute Sql methods exist specifically so you can drop down to raw sequel and call an existing stored procedure when you genuinely need to, [pause short] while keeping the rest of your app on safe, type-safe link queries. [pause short] It's a deliberate escape hatch for special cases, [pause short] not a total replacement for link everywhere. [pause short]
+
+[pause long] The big picture. [pause short]
+
+When deciding how to call a stored procedure, you answer two simple questions. [pause short]
+
+Question one: Does the call return entities, or just a row count? [pause short] If it returns entities, like a select statement or a procedure returning rows, you use From Sql Raw or From Sql Interpolated. [pause short] If it doesn't return entities and just runs a command like insert, update, or delete, you use Execute Sql Raw or Execute Sql Interpolated. [pause short]
+
+Question two: Should you use Interpolated or Raw? [pause short] This is the security question. [pause short] The interpolated methods use C sharp dollar sign quote syntax, passed directly. [pause short] E F Core parses the string itself and automatically parameterizes every value safely. [pause short] The raw methods take a plain sequel string with numbered placeholders like zero in curly brackets, plus a separate array of values, [pause short] which E F Core also parameterizes safely as long as you pass the values separately and never build the string yourself first. [pause short]
+
+So you have two choices leading to four methods, and safety depends entirely on how you write the call. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at entity-returning calls first, using From Sql Raw and From Sql Interpolated. [pause short] Both return an I Queryable of T containing entities. [pause short] You can append As No Tracking to them just like any other query when you don't need change tracking. [pause short]
+
+With From Sql Interpolated, you pass an interpolated string. [pause short] For example, context dot Products dot From Sql Interpolated, passing EXEC dbo dot Get Products Above Price with min price right inside the dollar sign string, followed by To List Async. [pause short]
+
+With From Sql Raw, you pass a plain string with a placeholder and a separate parameter. [pause short] For example, context dot Products dot From Sql Raw, passing EXEC dbo dot Get Products Above Price placeholder zero, followed by min price as a separate argument, then To List Async. [pause short]
+
+Both of these calls produce identical, equally safe sequel, parameterizing min price correctly. [pause short] The only difference is syntax: one uses string interpolation, while the other uses a positional placeholder and an argument array. [pause short]
+
+Now let's look at non-query calls, using Execute Sql Raw and Execute Sql Interpolated. [pause short] These live on context dot Database and return an integer representing the number of rows affected. [pause short]
+
+With Execute Sql Interpolated Async, you pass an interpolated string. [pause short] For example, context dot Database dot Execute Sql Interpolated Async, passing EXEC dbo dot Archive Old Orders with cutoff date inside the interpolated string. [pause short]
+
+With Execute Sql Raw Async, you pass a plain string and a separate argument. [pause short] For example, context dot Database dot Execute Sql Raw Async, passing EXEC dbo dot Archive Old Orders placeholder zero, with cutoff date passed as a second argument. [pause short]
+
+Again, the interpolated version auto-parameterizes by construction, while the raw version requires the placeholder and array pattern to stay safe. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Suppose your database administrator has created a stored procedure called Get Products By Category that takes a category ID parameter and returns all active, non-discontinued products in that category. [pause short]
+
+Here's how you call it safely in E F Core. [pause short] Inside an async method taking a category ID, you return await context dot Products dot From Sql Interpolated, passing EXEC dbo dot Get Products By Category with category ID placed right inside the interpolated string, and chain To List Async. [pause short]
+
+Even though category ID is written inside the dollar sign string, the compiler doesn't build a plain string because From Sql Interpolated expects a Formattable String type. [pause short] The compiler keeps the sequel text and the parameter as separate pieces, allowing E F Core to convert the parameter into a safe database parameter before sending anything to SQL Server. [pause short] This makes From Sql Interpolated safe by construction. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at a product search feature to see how security issues can happen if you aren't careful. [pause short]
+
+First, the vulnerable pattern. [pause short] Imagine calling context dot Products dot From Sql Raw, passing a dollar sign interpolated string with EXEC dbo dot Search Products and search term inside single quotes. [pause short] Never do this! [pause short] Because From Sql Raw expects a plain string, C sharp evaluates the interpolation before From Sql Raw ever sees it. [pause short] Search term gets glued directly into the sequel string. [pause short] From Sql Raw receives a finished string with no placeholders, so it can't parameterize anything. [pause short] If a user enters malicious text, that text runs as sequel instructions, creating a real sequel injection vulnerability. [pause short]
+
+Now, the safe way using From Sql Raw. [pause short] You pass a fixed string literal, EXEC dbo dot Search Products placeholder zero, and pass search term as a separate second argument. [pause short] E F Core sees placeholder zero and converts search term into a real database parameter safely. [pause short]
+
+Another safe way is using From Sql Interpolated. [pause short] You write context dot Products dot From Sql Interpolated, passing EXEC dbo dot Search Products with search term inside the dollar sign string. [pause short] This is clean, readable, and safe by construction. [pause short]
+
+There's a third safe pattern for when you need full control over data types or output parameters. [pause short] You can pass an explicit Sql Parameter object to From Sql Raw. [pause short] You create a new Sql Parameter named at Term, setting its type to N Var Char and value to search term. [pause short] Then you call From Sql Raw with EXEC dbo dot Search Products at Term, passing the parameter object. [pause short]
+
+The rule that matters is simple: it's not that interpolated is safe and raw is unsafe. [pause short] Both can be safe. [pause short] The real rule is never let a value reach the sequel text as plain concatenated or interpolated text before E F Core sees it. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference as a sealed envelope versus writing directly on an official form. [pause short]
+
+Using From Sql Interpolated is like handing the post office an official form with a blank space, along with a sealed envelope containing the customer's answer. [pause short] The post office reads the form's printed instructions, and only opens the envelope to read the specific value inside. [pause short] The answer inside the envelope can never change the form's printed rules. [pause short]
+
+Using From Sql Raw correctly, with placeholders and separate parameters, is like doing the exact same envelope handoff, except you manually write a note saying please put envelope zero into blank zero. [pause short]
+
+Using From Sql Raw incorrectly is like letting the customer write their answer directly onto the printed form in pen before handing it over. [pause short] Once it's written directly on the form in the same handwriting, the post office can't tell where the form's instructions end and the customer's answer begins. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why dollar sign strings behave differently depending on which method you pass them to. [pause short]
+
+Step one: C sharp interpolated strings have two compiled forms. [pause short] When an interpolated string is passed to a parameter typed as a plain string, C sharp immediately evaluates it into one finished string, gluing values into the text. [pause short] But when passed to a parameter typed as Formattable String, C sharp produces an object holding the format text and argument values separately, without substituting them yet. [pause short]
+
+Step two: From Sql Interpolated accepts a Formattable String. [pause short] That's the entire mechanism. [pause short] Because of that type, C sharp hands E F Core the unsubstituted structure. [pause short] E F Core turns every interpolated value into a real database parameter before building the final query. [pause short]
+
+Step three: From Sql Raw accepts a plain string parameter. [pause short] It never sees your interpolation holes. [pause short] If you build that string beforehand using interpolation or concatenation, values are already baked into the text by the time From Sql Raw receives it. [pause short] From Sql Raw has its own placeholder syntax like zero in curly brackets, which it matches against a separate parameter array, but that has nothing to do with C sharp's interpolation syntax. [pause short]
+
+Step four: Both safe paths end up in the exact same place. [pause short] Whether you use From Sql Interpolated, From Sql Raw with placeholders, or explicit Sql Parameter objects, E F Core sends separate sequel text and parameter values to the database, ensuring complete safety. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common misunderstandings. [pause short]
+
+First, thinking From Sql Raw is dangerous and From Sql Interpolated is safe. [pause short] That's close, but imprecise. [pause short] From Sql Interpolated is structurally safe for values because of Formattable String. [pause short] But From Sql Raw can be completely safe when used with placeholders or explicit parameter objects. [pause short] It's only unsafe if you pass it a string you already concatenated or interpolated yourself. [pause short]
+
+Second, assuming you can chain link operators onto any stored procedure call. [pause short] You can chain link operators like Where or Order By onto From Sql calls that run normal SELECT queries. [pause short] But when invoking a stored procedure, E F Core cannot compose further server-side sequel on top of it. [pause short] You get back the procedure's exact result set. [pause short] If you need filtering or sorting on procedure output, either put that logic inside the procedure itself, or apply it client-side in C sharp after calling To List Async. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake one: interpolating a string before passing it to From Sql Raw. [pause short] Writing From Sql Raw with a dollar sign string glues values into text before E F Core sees them, recreating a sequel injection bug. [pause short] Use From Sql Interpolated, or use placeholders with From Sql Raw. [pause short]
+
+Mistake two: using stored procedures for simple CRUD operations out of habit. [pause short] Wrapping single table inserts or simple filtered selects in stored procedures when normal link queries are just as fast and far easier to maintain adds unnecessary friction. [pause short] Reserve procedures for complex needs. [pause short]
+
+Mistake three: forgetting As No Tracking on read-only procedure calls. [pause short] If you fetch large read-only result sets from a stored procedure, leaving change tracking enabled adds overhead for entities you won't modify. [pause short] Append As No Tracking whenever you're just reading data. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Stored procedures genuinely earn their place in several scenarios: complex multi-table reporting logic that's hard to express in link, logic a database administrator needs to own, tune, and secure independently, integrating with legacy databases where procedures are required, or bulk server-side operations that need to run right next to the data. [pause short]
+
+On the other hand, stored procedures add friction when used for basic single-table queries that link handles cleanly, when you want compiler type checking on your query shape, when logic changes frequently alongside application code, or when you want to unit test code without running a real database. [pause short]
+
+As a rule of thumb: reach for a stored procedure when logic genuinely belongs on the database server, not as your default way of writing queries. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+From Sql means entities come back. [pause short] Execute Sql means just a row count comes back. [pause short]
+
+Interpolated means E F Core reads your dollar sign structure itself and parameterizes values automatically, making it safe by construction. [pause short]
+
+Raw means you control the exact sequel text. [pause short] It's safe if you use placeholders or parameter objects, but dangerous if you build the string yourself first. [pause short]
+
+Remember: the danger was never the word Raw. [pause short] The danger is letting a value touch sequel text as plain concatenated text before E F Core sees it. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A stored procedure is precompiled sequel logic stored and executed on the database server, called by name. [pause short]
+
+From Sql Raw and From Sql Interpolated call procedures returning entities, while Execute Sql Raw and Execute Sql Interpolated run commands that return a row count. [pause short]
+
+From Sql Interpolated and Execute Sql Interpolated take a Formattable String, allowing E F Core to safely auto-parameterize interpolated values. [pause short]
+
+From Sql Raw and Execute Sql Raw take a plain string and do not auto-parameterize it. [pause short] If you pass a pre-interpolated string, it creates a sequel injection risk. [pause short] Used with placeholders or explicit Sql Parameter objects, raw methods are completely safe. [pause short]
+
+Use stored procedures for complex reporting, DBA-managed logic, or legacy systems, not as a default replacement for ordinary link queries. [pause short]
+
+That's the end of this lesson on stored procedures. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,121 @@
+Distributed caching. [pause short] By the end of this lesson, you'll understand why caching inside a single app breaks when you scale up, [pause short] and how to use a shared cache to keep everything consistent. [pause short]
+
+Imagine you've got three servers, three separate memories, [pause short] and three different answers to the same question. [pause short] In your first tests, caching worked great because you only had one laptop running one instance of your app. [pause short] But now, you've deployed to production behind a load balancer, [pause short] running three instances for better reliability. [pause short]
+
+A user updates their profile picture. [pause short] That request happens to land on instance A. [pause short] Instance A updates the database and saves the new picture link in its own local memory cache. [pause short] Then the user refreshes the page. [pause short] This time, the request lands on instance B. [pause short] Instance B's never heard of that update. [pause short] Its own private cache still has the old picture, [pause short] or maybe nothing at all. [pause short] The user sees their old photo, [pause short] and it feels like the app is glitching. [pause short]
+
+This isn't a bug in your code. [pause short] It's just how the local memory cache works. [pause short] It lives inside one single process. [pause short] The moment you've got more than one process, [pause short] you've got more than one cache, [pause short] and they don't talk to each other. [pause short]
+
+In this lesson, we'll look at why in-process caching fails at scale, [pause short] what the distributed cache interface is, [pause short] why Redis is the go-to tool for this, [pause short] and the cache-aside pattern that ties it all together. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Distributed caching means moving the cache out of your app's process and into a separate, shared service that every instance of your app connects to over the network. [pause short] Instead of each instance keeping its own private notebook, [pause short] every instance now reads from and writes to the same shared notebook. [pause short]
+
+Now for the technical definition. [pause short] I Distributed Cache is an abstraction in A S P dot net Core for a shared, out-of-process cache. [pause short] It's an interface, [pause short] which means it has the same basic shape as the local memory cache, [pause short] with methods like Get Async, [pause short] Set Async, [pause short] and Remove Async. [pause short] But instead of using local memory, [pause short] it's backed by an external store you reach over the network. [pause short] Because it's an abstraction, [pause short] your app doesn't need to know which specific technology is running things. [pause short] You write your code against the interface, [pause short] and the actual store is just a matter of configuration. [pause short]
+
+Let's compare the two. [pause short] The local memory cache lives inside one app instance's memory. [pause short] Every instance has its own separate cache. [pause short] It's extremely fast because there's no network trip, [pause short] but each instance has to warm up its own cache independently. [pause short]
+
+The distributed cache, on the other hand, lives in a separate shared service, [pause short] like Redis. [pause short] Every instance reads and writes to the same shared cache. [pause short] It's slightly slower because of the network round-trip, [pause short] but it's still very fast. [pause short] Plus, the cache only needs to be warmed up once, [pause short] and every instance benefits immediately. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+You might wonder if you can just configure the local memory cache differently. [pause short] You can't. [pause short] This is a hard architectural limit. [pause short] Each instance of your app is a separate operating system process with its own block of memory. [pause short] Under the hood, the local memory cache is basically a dictionary sitting in that memory. [pause short] There's no way for instance A's dictionary to tell instance B's dictionary that something changed, [pause short] because they don't share any memory at all. [pause short] They're often on entirely different machines, [pause short] and a load balancer might send the same user to a different instance every time they click a link. [pause short]
+
+This creates two real problems. [pause short] First, you get inconsistent reads. [pause short] The same request can get different answers depending on which instance answers it. [pause short] Second, you get redundant warm-up. [pause short] If you have ten instances, [pause short] the first request for a piece of data will be a cache miss on every single one. [pause short] That means you might perform the same expensive database work ten separate times, [pause short] instead of just once. [pause short]
+
+The solution is structural. [pause short] Stop keeping the cache inside the app's memory. [pause short] Put it in a separate service over the network that all instances talk to. [pause short] Now, when instance A writes a value, [pause short] instances B and C can see it immediately. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's visualize this. [pause short] Without distributed caching, you've got three islands. [pause short] Instance A, B, and C each have their own local memory cache. [pause short] If instance B writes a value, [pause short] instances A and C are still empty. [pause short] Depending on which instance answers a request, the user gets different answers. [pause short]
+
+With distributed caching, you've got one shared cache, [pause short] like Redis, sitting in the middle. [pause short] All three instances point to this one shared store. [pause short] Every instance reads and writes the same data. [pause short] It's consistent, [pause short] and there's no redundant warm-up. [pause short]
+
+[pause long] How it works. [pause short]
+
+This is usually done using the cache-aside pattern. [pause short]
+
+Step one. [pause short] Check the shared cache first. [pause short] In code, you'd call Get Async using your cache key. [pause short] One important detail here is that the distributed cache stores raw bytes. [pause short] This means you're responsible for serializing your objects, [pause short] usually into jason, [pause short] and then deserializing them back into objects when you read them. [pause short]
+
+Step two. [pause short] If there's a cache miss, [pause short] go to the real source of truth. [pause short] If the result is null, [pause short] you query your database or call your slow A P I, [pause short] just as if the cache didn't exist. [pause short]
+
+Step three. [pause short] Populate the cache before returning. [pause short] You take that fresh result, [pause short] serialize it, [pause short] and use Set Async to save it in the shared cache. [pause short] Then you return the result to the user. [pause short] Now, the very next request, [pause short] no matter which instance handles it, [pause short] will get a cache hit. [pause short]
+
+Step four. [pause short] That's the cache-aside pattern. [pause short] The cache sits aside the real data source. [pause short] It doesn't happen automatically, [pause short] your code explicitly checks the cache and explicitly fills it on a miss. [pause short] This is the most common pattern in distributed systems. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Setting up Redis as your store is mostly just configuration. [pause short] In Program dot C S, [pause short] you call Add Stack Exchange Redis Cache. [pause short] You provide a connection string from your configuration [pause short] and give the instance a name, [pause short] like My App followed by a colon. [pause short]
+
+Now let's look at how the code actually uses it in a product service. [pause short] In a method called Get Product Async, [pause short] we first create a cache key, [pause short] which is the word product followed by the product I D. [pause short]
+
+First, we check the shared cache with Get Async. [pause short] If we find some bytes, [pause short] we use the jason serializer to turn those bytes back into a product object and return it immediately. [pause short]
+
+If we don't find anything, [pause short] we go to the real source and find the product in the database. [pause short] If the product doesn't exist in the database, [pause short] we just return null. [pause short]
+
+If we do find it, [pause short] we set up some options, [pause short] like telling the cache to expire the entry in five minutes. [pause short] Then we serialize the product into bytes and save it in the shared cache using Set Async. [pause short] Finally, we return the product. [pause short]
+
+This looks almost exactly like the local memory cache code. [pause short] The big difference is what's happening underneath. [pause short] This cache entry is now visible to every instance of the app that shares that Redis connection. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+Think about a shopping cart summary on an e-commerce site. [pause short] It shows the item count and total, [pause short] and it's shown on every page. [pause short] With four instances behind a load balancer, [pause short] a user's requests will bounce around. [pause short] Without a shared cache, [pause short] only the instance that last computed the total has it. [pause short] The other three would have to recompute it every time the user lands on them. [pause short]
+
+With a distributed cache backed by Redis, [pause short] one instance computes the summary once [pause short] and caches it under a key like cart dash summary followed by the user I D. [pause short] The moment the user adds an item, [pause short] regardless of which instance handles the request, [pause short] the code explicitly removes that cache key. [pause short] Every instance's next read will be a clean cache miss, [pause short] they'll recompute the correct total, [pause short] and then they'll all see the same consistent result again. [pause short]
+
+You might wonder why we use Redis specifically. [pause short] Redis is the most common choice because it's an extremely fast, [pause short] in-memory, [pause short] network-accessible key-value store. [pause short] It's built for high-speed reads and writes of small values, [pause short] it handles expiration automatically, [pause short] and it can handle many clients at once. [pause short] Just remember, [pause short] Redis is just the shared, fast piece of infrastructure that all your app instances point at. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of it as personal notebooks versus a shared whiteboard. [pause short] Local memory cache is like every employee having their own private notebook. [pause short] It's fast to check, [pause short] but if one person learns something new, [pause short] the others don't know about it. [pause short] They're all working from their own, [pause short] possibly outdated, [pause short] copies. [pause short]
+
+Distributed caching is like the whole team sharing one whiteboard in the break room. [pause short] Anyone who learns something writes it on the board. [pause short] Anyone who needs an answer checks the board first. [pause short] It takes a few extra seconds to walk over to the board, [pause short] which is like the network round-trip, [pause short] but everyone is reading the exact same, current information. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's trace a single request. [pause short] First, your app speaks to the I Distributed Cache interface, [pause short] not directly to Redis. [pause short] A NuGet package, [pause short] called Microsoft dot Extensions dot Caching dot Stack Exchange Redis, [pause short] provides the actual logic that's wired up at startup. [pause short]
+
+Second, every cache operation is a network call. [pause short] Unlike a local dictionary lookup, [pause short] Get Async and Set Async go over the network to the Redis server and back. [pause short] It's still very fast, [pause short] often just a few milliseconds, [pause short] but it's not free. [pause short]
+
+Third, Redis handles expiration itself. [pause short] When you set your expiration options, [pause short] those are translated into Redis's own native mechanism. [pause short] The cache server, [pause short] not your app, [pause short] is the one that actually deletes the entry when the time is up. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Some people think you can just switch from local memory cache to distributed cache and everything works the same. [pause short] It's mostly true, [pause short] but it's not free. [pause short] You now have to handle serialization, [pause short] and you have to pay the cost of a network trip. [pause short] If you're reading a value millions of times a second, [pause short] that latency adds up. [pause short] That's why some systems use both. [pause short] They use a fast local memory cache as a first level, [pause short] and a shared distributed cache as a second level. [pause short]
+
+Another common mix-up is thinking that distributed caching solves the invalidation problem. [pause short] It doesn't. [pause short] You still have to figure out when a cached value is stale. [pause short] In fact, it adds a new challenge, [pause short] because now every instance has to agree on when to clear that shared entry. [pause short] The cache-aside pattern's explicit removal step is how you handle this, [pause short] but you still have to write that logic correctly. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is assuming local memory cache is good enough once you scale out. [pause short] If you hope the inconsistency won't matter, [pause short] you're in for a surprise. [pause short] These issues always surface when traffic is highest and the load balancer is spreading requests the most. [pause short] Once you have more than one instance, [pause short] use a distributed cache for anything that must be consistent. [pause short]
+
+The second mistake is forgetting the invalidation step. [pause short] If you populate the cache on read, [pause short] but never remove it when the data changes on write, [pause short] your shared cache becomes a single, consistently wrong answer for everyone. [pause short] That's actually worse than having different wrong answers on different servers. [pause short] Every single path that writes to your database should also clear the corresponding cache entry. [pause short]
+
+The third mistake is treating the distributed cache as permanent storage. [pause short] Don't rely on Redis as the only place your data lives. [pause short] Caches are built for speed, [pause short] not durability. [pause short] They can lose data if the server restarts or if memory gets too full. [pause short] Your database is the only real source of truth. [pause short] The whole point of the cache-aside pattern is that the cache can be emptied at any time and rebuilt from the database. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use a distributed cache the moment your app runs as more than one instance and your cached data needs to be consistent. [pause short] It's great for data shared across users, [pause short] like product catalogs, [pause short] configuration, [pause short] or computed totals. [pause short]
+
+Stick with the local memory cache if you're only ever running one instance, [pause short] or for extremely frequent lookups where a network trip would be too slow. [pause short] Either way, remember the golden rule: [pause short] only cache things that are read much more often than they're written, [pause short] and always have a plan for how to clear the cache. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Local memory cache is a private notebook, [pause short] one per instance. [pause short] Distributed cache is a shared whiteboard, [pause short] one for everyone. [pause short] Redis is the room where that whiteboard lives. [pause short] And cache-aside is the process: [pause short] check the board, [pause short] if it's empty, [pause short] get the real answer, [pause short] write it on the board, [pause short] and then give the answer. [pause short]
+
+Just remember: [pause short] more than one instance means more than one memory. [pause short] If the data needs to agree, [pause short] it can't live inside just one instance's memory. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Local memory cache is per-instance. [pause short] In a multi-instance setup, [pause short] this leads to inconsistent reads and redundant work. [pause short]
+
+I Distributed Cache is the A S P dot net Core way to use a shared cache that every instance can access. [pause short]
+
+Redis is the most common tool for this. [pause short] It's a fast, [pause short] network-based, [pause short] in-memory store. [pause short]
+
+The cache-aside pattern is the standard approach: [pause short] check the cache, [pause short] query the source on a miss, [pause short] fill the cache, [pause short] and return the result. [pause short]
+
+And finally, remember that distributed caching doesn't fix the invalidation problem, [pause short] it just makes it a shared concern for all your instances. [pause short]
+
+That's the end of this lesson on distributed caching. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,123 @@
+Rate limiting. [pause short] In this lesson, you'll learn how to put guardrails on your application to keep it running smoothly, even when traffic gets heavy or a client has a bug in their code. [pause short]
+
+Imagine your A P I has a search feature that calls a paid mapping service. [pause short] Every time someone searches, you pay a small fee to that service. [pause short] One day, one of your regular clients has a bug in their retry logic. [pause short] Without meaning any harm at all, their app starts firing thousands of requests every second at your search endpoint. [pause short] Your A P I happily accepts every single one and forwards them to the mapping service. [pause short] Very quickly, that service cuts you off because you've hit their limit. [pause short] Now, search is broken for every other customer you have, and you're facing a surprise bill for all those extra calls. [pause short]
+
+This didn't require an attacker or a hacker. [pause short] A perfectly well-behaved client with a simple coding error was enough to take you down. [pause short] Now widen the picture. [pause short] Think about a real attacker trying to guess passwords on your login page, or a script trying to scrape your entire product catalog in seconds. [pause short] Or maybe you just have more traffic than your database can handle fairly. [pause short] All these problems are really just different versions of the same thing: too many requests, coming from one source, in too little time. [pause short] Rate limiting is the tool that puts a boundary on that traffic. [pause short]
+
+In this lesson, we'll cover why your A P I s need these limits. [pause short] We'll look at the built-in middleware that's been part of A S P dot net Core since dot net seven. [pause short] We'll explore four different ways to control traffic, which we call algorithms. [pause short] These are Fixed Window, Sliding Window, Token Bucket, and the Concurrency Limiter. [pause short] We'll talk about the genuine trade-offs for each one and how to apply them to your real endpoints. [pause short]
+
+[pause long] What is it? [pause short]
+
+At its simplest, rate limiting is just a cap. [pause short] It's a limit on how many requests a client can make in a certain period, or how many requests they can have active at the same time. [pause short] When a client goes over that cap, you reject their request. [pause short] Usually, you send back an H T T P status code four twenty-nine, which means too many requests. [pause short]
+
+Technically speaking, dot net provides a built-in piece of middleware for this. [pause short] It's found in the Microsoft dot Asp Net Core dot Rate Limiting library. [pause short] You configure it by creating named policies. [pause short] Each policy uses one of those four algorithms we mentioned. [pause short] You register your policies once using a method called Add Rate Limiter, and then you tell your specific endpoints which policy to use. [pause short] If a request breaks a rule, the middleware stops it before it ever reaches your actual business logic. [pause short] This saves your database and your code from doing unnecessary work. [pause short] You can even customize exactly how the rejection looks. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The big problem is that an A P I without rate limiting treats every client as if they have an infinite right to your resources. [pause short] In the real world, that assumption doesn't work for three big reasons. [pause short]
+
+First, there's abuse. [pause short] This is when an attacker is deliberately trying to hurt you. [pause short] They might be trying to brute-force a login form, or scraping your data at high speed, or even trying a denial-of-service attack to knock your site offline. [pause short]
+
+Second, there's unfairness. [pause short] Even if no one is being mean, one client might consume so much of your capacity that everyone else suffers. [pause short] Their heavy usage makes the experience slow for everyone else sharing the system. [pause short]
+
+Third, there's downstream overload. [pause short] This is about protecting the things that sit behind your A P I. [pause short] Your database can only handle so many queries at once. [pause short] Or, like in our earlier example, you might be calling a third-party A P I that has its own limits and costs. [pause short]
+
+What you really need is a way to cap how much traffic any single client can generate. [pause short] You want to be able to set different limits for different jobs. [pause short] A login page needs a very strict limit, while a page showing static content can be much more relaxed. [pause short] You need this enforcement to be consistent and cheap, catching the traffic before it hits the expensive parts of your system. [pause short]
+
+The solution is dot net's built-in middleware. [pause short] It offers four algorithms because capping traffic isn't a one-size-fits-all job. [pause short] A background sync process has different needs than a human user browsing your site. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at where rate limiting sits in the life of a request. [pause short] When an H T T P request comes in, it hits the rate limiting middleware first. [pause short] The middleware checks that request against the policy assigned to that endpoint. [pause short] If the request is within the limit, it proceeds normally toward authentication, authorization, and finally your code. [pause short] But if it's over the limit, it gets a four twenty-nine too many requests response and is rejected immediately. [pause short] Your endpoint never runs, and your database is never touched. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the four built-in algorithms and what they actually do. [pause short]
+
+Step one is the Fixed Window. [pause short] This is the simplest one. [pause short] It divides time into fixed blocks, like every sixty seconds. [pause short] You allow a certain number of requests, let's say ten, in that sixty-second block. [pause short] When the next block starts, the counter resets to zero. [pause short] The trade-off here is the boundary burst. [pause short] A client could send all ten requests in the very last second of one block, and then send another ten in the very first second of the next block. [pause short] For a brief moment, they've sent twenty requests almost at once, even though your limit was ten. [pause short]
+
+Step two is the Sliding Window. [pause short] This is a more advanced version that smooths out those boundary bursts. [pause short] It splits each window into smaller segments and tracks the counts for each segment. [pause short] It effectively slides the window forward continuously. [pause short] A request is counted against a blend of the current and recent segments. [pause short] It fixes the burst problem, but it costs a little more in terms of bookkeeping for the system to track all those segments. [pause short]
+
+Step three is the Token Bucket. [pause short] Imagine a bucket that holds a maximum number of tokens. [pause short] Every time a request comes in, it has to take one token out of the bucket. [pause short] Tokens are added back into the bucket at a steady, slow rate. [pause short] If a client hasn't sent a request in a while, their bucket fills up, which lets them send a quick burst of requests all at once. [pause short] But once the bucket is empty, they are limited to the steady refill rate until they stop for a while. [pause short] This is the most flexible choice and is often the default for general A P I s because it handles normal human behavior very well. [pause short]
+
+Step four is the Concurrency Limiter. [pause short] This is a completely different kind of limit. [pause short] It doesn't care about time at all. [pause short] Instead, it caps how many requests can be actively processed at the exact same moment. [pause short] A request takes a slot when it starts and releases it when it finishes. [pause short] If all the slots are full, new requests are rejected or put in a queue. [pause short] A client could send a million requests a day and never be throttled if they only ever send one at a time. [pause short] This is specifically for protecting resources that are sensitive to simultaneous load, like a limited pool of database connections. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at how to register a fixed window policy and apply it to an endpoint. [pause short]
+
+In your program setup, you'll see a block of code starting with builder dot Services dot Add Rate Limiter. [pause short] Inside the options for that, we call options dot Add Fixed Window Limiter and give it the name fixed. [pause short] We set the permit limit to ten and the window to a time span of thirty seconds. [pause short] We set the queue limit to zero, which means requests over the limit are rejected immediately rather than waiting. [pause short] We also set the rejection status code to four twenty-nine. [pause short]
+
+After the app is built, we add the middleware to the pipeline by calling app dot Use Rate Limiter. [pause short] Then, we find an endpoint, like a weather A P I, and call dot Require Rate Limiting with the name fixed. [pause short] This means the policy is defined once by name and can be reused on as many endpoints as you like. [pause short] It works just like the authorization policies you've seen before. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real application, different endpoints have different needs. [pause short] Let's look at a more complex setup. [pause short]
+
+First, we have a login policy. [pause short] Since we want to stop brute-force attacks, we use a fixed window limiter. [pause short] We set the limit to five requests per minute. [pause short] This is a strict, simple cap that works well for security. [pause short]
+
+Next, we have a general A P I policy. [pause short] We want to allow normal bursts of activity, like a user clicking through pages quickly, but still keep things fair. [pause short] We use a token bucket limiter here. [pause short] We set the token limit to twenty, which is the bucket capacity. [pause short] Then we set it to refill five tokens every ten seconds. [pause short] This lets a user be bursty for a moment but keeps their long-term average in check. [pause short]
+
+Finally, we have a policy for reports. [pause short] Generating reports is expensive and heavy work. [pause short] We don't care about the total volume over an hour, we care about how many are running at once. [pause short] We use a concurrency limiter set to a limit of three. [pause short] This means only three reports can ever run at the same time. [pause short] We also set a queue limit of ten, so if a fourth person asks for a report, they wait in line rather than being rejected. [pause short] We set the queue order to oldest first. [pause short]
+
+We also add an On Rejected handler. [pause short] This is a bit of code that runs whenever someone hits a limit. [pause short] It sets the status code to four twenty-nine and writes a friendly message back to the user saying, too many requests, please slow down. [pause short]
+
+At the end of the code, we see the middleware being used and the three policies being applied to three different endpoints: login, products, and report generation. [pause short] Each one is matched to the specific risk of that endpoint. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a theme park ride. [pause short] A fixed window is like a ride that only counts how many riders get on during a specific clock hour. [pause short] If fifty people rush in at the very end of two o'clock, and another fifty rush in the instant it turns three o'clock, the ride was briefly swamped with a hundred people in just a few minutes. [pause short]
+
+A sliding window is like a ride that tracks riders on a continuously moving hour. [pause short] It doesn't care about the clock, it just looks at the last sixty minutes from this exact moment. [pause short] This prevents that double-counting at the hour mark. [pause short]
+
+A token bucket is like a ride that hands out tickets slowly throughout the day. [pause short] If you haven't ridden in a while, you might have three or four tickets saved up in your pocket. [pause short] You can use them all at once to go on the ride several times in a row. [pause short] But once your pocket is empty, you have to wait for the next ticket to be handed out. [pause short]
+
+A concurrency limiter isn't about tickets or time at all. [pause short] It's the fact that the ride only has three cars. [pause short] No matter how many people show up during the day, there are never more than three groups on the ride at any single moment. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's talk about how requests are actually tracked. [pause short] The examples we've looked at so far use one limit for every single person calling the A P I. [pause short] This is often too broad. [pause short] You usually want the limit to apply to each individual client. [pause short]
+
+This is called partitioning. [pause short] When you set up a policy, you can define a partition key. [pause short] This key is often the client's I P address or an authenticated user's I D. [pause short] You can read that I D from the Claims Principal, which is where dot net stores information about the logged-in user. [pause short] When you use partitioning, each distinct client gets their own independent counter. [pause short] This means one aggressive user won't use up the budget for everyone else. [pause short]
+
+Inside the system, the middleware tracks all this state in memory. [pause short] It keeps track of window counts, bucket levels, and in-flight requests using very precise, thread-safe counters. [pause short] Because it's all in memory and very optimized, the limiter itself adds only a tiny, predictable amount of overhead to each request. [pause short] It's much cheaper than letting a request go through to an expensive database. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One common mix-up is thinking that rate limiting is only for stopping attackers. [pause short] As we've seen, fairness and protecting your internal systems matter just as much. [pause short] Even a well-meaning client can accidentally cause a problem. [pause short] Rate limiting is about the overall health of your system, regardless of anyone's intent. [pause short]
+
+Another confusion is thinking that time-based limits and concurrency limits are the same thing. [pause short] They measure completely different axes. [pause short] A time-based limit asks, how many requests happened in this period? [pause short] A concurrency limit asks, how many are happening right now? [pause short] A client who sends requests one at a time, waiting for each to finish, will never trip a concurrency limiter. [pause short] But they could easily trip a fixed window limit if they send those requests fast enough. [pause short] You have to pick the right tool for the specific problem you're trying to solve. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first big mistake is applying one global limit to every client. [pause short] If you don't use a partition key, one aggressive client can exhaust the entire limit and lock out every other legitimate user. [pause short] Always partition your limiter by I P address or user I D so everyone gets their own budget. [pause short]
+
+The second mistake is using a Fixed Window when you're protecting a very fragile resource. [pause short] If you have a strict external limit you must not break, the boundary burst of a fixed window might let through double the traffic you intended. [pause short] In those cases, use a Sliding Window or a very conservative Token Bucket. [pause short]
+
+The third mistake is using a time-based limiter when you're actually worried about simultaneous load. [pause short] If you're trying to stop a reporting engine from being overwhelmed, a token bucket won't help if all the requests arrive at the exact same second. [pause short] Use the Concurrency Limiter specifically when the risk is about how much work is happening at once. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's a quick guide. [pause short] Use Fixed Window for simple, strict caps where a little burstiness at the boundary doesn't hurt. [pause short] It's a great default for things like login pages. [pause short]
+
+Use Sliding Window when that boundary burst genuinely matters, such as when you're protecting a resource with a hard, external limit. [pause short]
+
+Use Token Bucket as your general-purpose choice for everyday A P I traffic. [pause short] It's great for letting users be bursty while keeping the long-term average fair. [pause short]
+
+Use the Concurrency Limiter when you need to cap the simultaneous load on a specific resource, like a database or a calculation engine. [pause short]
+
+And remember, don't just apply one blanket limit to everything. [pause short] A public, cheap read endpoint and an expensive write or login endpoint have very different needs. [pause short] Always ask yourself if the risk is about how much traffic arrives over time, or about how much is happening all at once. [pause short]
+
+[pause long] Mental model. [pause short]
+
+To keep this all straight, think of it this way. [pause short] Fixed Window is like simple, clock-aligned buckets. [pause short] Sliding Window is a moving window that fixes the boundary burst. [pause short] Token Bucket allows for bursts but enforces a steady average. [pause short] And Concurrency Limiter caps how many requests are in flight at once. [pause short] Rate limiting protects you from abuse, ensures fairness, and guards your downstream resources. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A S P dot net Core has built-in rate limiting middleware that uses named policies. [pause short] You apply these to your endpoints to cap traffic. [pause short] Rate limiting exists to stop abuse, keep things fair for all users, and protect your database and third-party A P I s from being overwhelmed. [pause short]
+
+You have four main algorithms to choose from. [pause short] Fixed Window is simple but has a boundary burst. [pause short] Sliding Window smooths that out. [pause short] Token Bucket is flexible and handles bursts well. [pause short] And the Concurrency Limiter caps simultaneous requests. [pause short]
+
+By using partitioning, you can make sure each client gets their own independent limit based on their I P address or user I D. [pause short] This keeps your entire system healthy and responsive for everyone. [pause short]
+
+That's the end of this lesson on rate limiting. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

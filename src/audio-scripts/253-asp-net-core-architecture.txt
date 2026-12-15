@@ -1,0 +1,137 @@
+A S P dot net Core architecture. [pause short] In this lesson, you'll learn how A S P dot net Core actually accepts web requests, [pause short] how the request pipeline works behind the scenes, [pause short] and how it builds right on top of the generic host you already know. [pause short]
+
+Back in earlier lessons on building an A P I, you wrote app dot Map Get, ran the project, and a browser or a test script got real jason back. [pause short] It worked, but you were never told how. [pause short] What actually happens between a client sending an H T T P request and your little function running? [pause short] What is that app variable, really? [pause short] Why does calling app dot Run make anything start listening at all? [pause short]
+
+This lesson answers those questions. [pause short] Not with hand waving, [pause short] but with the real, documented architecture of A S P dot net Core: [pause short] the web server that accepts the connection, [pause short] the pipeline that processes the request, [pause short] and the router that decides which piece of your code actually gets to handle it. [pause short] Once you see this shape, every other upcoming lesson, [pause short] like middleware, filters, minimal A P Is, controllers, and model binding, [pause short] is just filling in one piece of a picture you already have in your head. [pause short]
+
+You'll learn the real A S P dot net Core request pipeline: [pause short] Kestrel, middleware, and endpoint routing. [pause short] And you'll see how Web Application dot Create Builder is the exact same generic host you met when learning background services and console apps, [pause short] just with web-specific pieces bolted on. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A S P dot net Core is the part of dot net responsible for turning your C sharp code into something that can listen on a network port, [pause short] understand H T T P, [pause short] and respond to requests. [pause short] It isn't one single thing. [pause short] It's three cooperating layers. [pause short] First, a web server called Kestrel that speaks raw H T T P over network sockets. [pause short] Second, a pipeline of small components called middleware, where each component gets a look at every single request. [pause short] And third, a router called endpoint routing, which figures out which specific piece of your code should actually handle this particular request. [pause short]
+
+Now for the technical definition. [pause short] A S P dot net Core is a cross-platform, open-source web framework built on top of the dot net generic host. [pause short] That's the same Host infrastructure used in non-web apps. [pause short] It layers three things onto that host. [pause short] First is Kestrel, a built-in, cross-platform H T T P server written directly in managed dot net code. [pause short] Second is a middleware pipeline, which is an ordered chain of request-handling delegates that each request flows through. [pause short] And third is endpoint routing, a system that matches an incoming request's U R L and H T T P method against a table of registered endpoints, [pause short] whether those endpoints are Minimal A P I delegates or Controller actions. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem. [pause short] At the bottom of every web request is nothing more than bytes flowing over a T C P connection. [pause short] Somebody has to do a lot of heavy lifting: [pause short] accept the connection, [pause short] parse the raw bytes into a structured request with a method, path, headers, and body, [pause short] figure out which piece of application code should handle it, [pause short] run that code, [pause short] and serialize whatever it returns back into raw bytes flowing the other direction. [pause short] Doing all of that by hand, for every request, across every application, is exactly the kind of repetitive plumbing that no developer wants to write from scratch. [pause short]
+
+The older dot net Framework answer to this was classic A S P dot net, running under System dot Web. [pause short] It solved the problem, but it tied the whole pipeline tightly to Windows and I I S, the Windows web server. [pause short] You couldn't run it on Linux, [pause short] you couldn't easily swap out pieces of the pipeline, [pause short] and its request-handling model, using things called H T T P Modules and H T T P Handlers, was heavier and much harder to piece together than modern applications demand. [pause short]
+
+Here's the solution. [pause short] A S P dot net Core was built from the ground up to fix all of this. [pause short] It gives you a web server that runs identically on Windows, Linux, and Mac. [pause short] It provides a pipeline made of small, composable components that are easy to reason about, instead of a rigid sequence controlled by the framework. [pause short] And best of all, it reuses the exact same hosting, configuration, dependency injection, and logging infrastructure you use for console apps and worker services. [pause short] Web apps in modern dot net aren't a separate universe with their own rules. [pause short] They're just the generic host, plus a server, plus routing. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Every single H T T P request that reaches your A S P dot net Core app travels through the same stages, [pause short] and the response travels back out through those same stages in reverse. [pause short]
+
+First, a client sends a request. [pause short] A web browser, a mobile app, or another service sends raw bytes over H T T P or secure H T T P S to your server's address and port. [pause short]
+
+Second, Kestrel accepts the connection. [pause short] Kestrel, the built-in H T T P server, accepts that T C P connection and parses the raw bytes into a structured object called HttpContext. [pause short] That HttpContext represents this one request and response pair. [pause short]
+
+Third, the middleware pipeline runs. [pause short] The HttpContext flows through a chain of middleware components, [pause short] handling things like logging, error handling, redirecting H T T P to H T T P S, checking logins, and more. [pause short] Each component gets a chance to inspect or change the request. [pause short]
+
+Fourth, endpoint routing matches a handler. [pause short] Routing middleware inspects the request's method and path, and matches it against your registered endpoints, [pause short] like a Minimal A P I delegate or a Controller action. [pause short]
+
+Fifth, your handler runs. [pause short] A system called model binding populates your method's parameters from the incoming request. [pause short] Then your code executes and produces a result, [pause short] like an object to serialize into jason or a status code. [pause short]
+
+And sixth, the response flows back out. [pause short] The result is written into the HttpContext response, [pause short] flows back up through the same middleware chain in reverse, [pause short] and Kestrel writes the final bytes back across the socket to the client. [pause short]
+
+To put this whole section of the course into one sentence: [pause short] upcoming lessons zoom into stage three, which is middleware, [pause short] explore controller filters, [pause short] look at the two ways to write stage five handlers using Minimal A P Is or Controllers, [pause short] and show how model binding fills your parameters. [pause short] This lesson gives you the map, [pause short] and the upcoming lessons walk the terrain. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace the exact sequence that happens in your code, from cold start to a listening server. [pause short] It should look immediately familiar from when you learned about the generic host. [pause short]
+
+Step one is creating the web application builder. [pause short] You write: var builder equals Web Application dot Create Builder, passing in args. [pause short] This is the web-flavored sibling of Host dot Create Application Builder. [pause short] It sets up the exact same dependency injection container, the exact same layered configuration system, and the exact same logging infrastructure. [pause short] On top of that, it automatically registers Kestrel as the server and wires up the plumbing that routing needs. [pause short]
+
+Step two is registering your services. [pause short] For example, you call builder dot Services dot Add Singleton, registering an interface like I Product Repository with its implementation Product Repository. [pause short] The Services property on the builder is the exact same service collection you already know. [pause short] Nothing about registering dependencies changes just because H T T P is involved. [pause short]
+
+Step three is building the application. [pause short] You write: var app equals builder dot Build. [pause short] This compiles all your service registrations into a working service provider, [pause short] just like calling Build did on the plain generic host. [pause short] But it also produces a Web Application object that knows how to configure a middleware pipeline and register endpoints. [pause short]
+
+Step four is configuring the middleware pipeline. [pause short] For example, you call app dot Use Https Redirection. [pause short] Every call to app dot Use adds one more component to the chain that requests pass through. [pause short]
+
+Step five is registering endpoints. [pause short] You write app dot Map Get, matching a path like slash products slash id, [pause short] and passing a lambda that takes an integer id and the product repository, then calls repo dot Get By Id. [pause short] This adds an entry into the endpoint routing table: [pause short] a G E T request to slash products slash id should run this delegate. [pause short]
+
+Step six is running the application. [pause short] You call app dot Run. [pause short] This is the web equivalent of host dot Run Async. [pause short] It starts Kestrel listening on its configured ports and keeps running, processing incoming requests, until the program is told to stop. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the smallest possible A S P dot net Core app. [pause short] Every stage from our pipeline diagram is here, just kept as tiny as possible. [pause short]
+
+First, you call Web Application dot Create Builder with args, which sets up the host, dependency injection, configuration, and Kestrel. [pause short] Then you call builder dot Build to create the app. [pause short]
+
+Next, you register a tiny piece of middleware by calling app dot Use. [pause short] It takes an asynchronous function with context and next. [pause short] Inside, it writes a line to the console showing the incoming request method and path, [pause short] and then awaits next, passing the context along to the rest of the pipeline. [pause short]
+
+Then you define an endpoint using app dot Map Get, mapping the path slash hello to return the text: Hello from A S P dot net Core! [pause short]
+
+Finally, you call app dot Run to start Kestrel listening. [pause short]
+
+Here's what happens when a browser makes a G E T request to slash hello. [pause short] Kestrel accepts the T C P connection and builds an HttpContext. [pause short] That context flows into the middleware you registered, [pause short] which prints the incoming log line to the console and calls next to keep going. [pause short] Routing then checks slash hello against the endpoint table and finds your Map Get delegate. [pause short] That delegate runs and returns the greeting string, which gets written into the response body. [pause short] The response flows back out through the middleware, and Kestrel sends the raw bytes back to the browser. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+This is the exact structure underneath the task-tracking A P I you built earlier in the course. [pause short] When a client requested G E T slash tasks slash forty-two, here's what your code looked like. [pause short]
+
+You mapped G E T for slash tasks slash id as an integer. [pause short] The handler function took two parameters: an int called id, and an I Task Repository called repo. [pause short] Inside the body, it fetched the task by id from the repository. [pause short] If the task existed, it returned Results dot Ok with the task, otherwise, it returned Results dot Not Found. [pause short]
+
+Under the hood, Kestrel accepted the network connection. [pause short] The request passed through the standard framework middleware straight into routing. [pause short] Routing matched the path and extracted the number forty-two for the id parameter. [pause short] Then the dependency injection container supplied a real task repository instance to the handler's second parameter. [pause short] That's the exact same container mechanics from non-web apps, just injected directly into an endpoint handler instead of a constructor. [pause short] Your code ran, returned Ok or Not Found, and A S P dot net Core translated that into an actual H T T P status code and a jason body, which Kestrel sent back across the wire. [pause short] Now you can name every single piece of that journey. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an airport. [pause short]
+
+A plane lands on the runway. That's a connection arriving. [pause short] Kestrel is the runway and the ground crew. [pause short] It physically receives the aircraft, which is the raw incoming bytes, [pause short] and turns it into something the airport can process, which is the structured HttpContext. [pause short]
+
+Next, the passengers walk through a sequence of checkpoints: [pause short] passport control, security, and customs. [pause short] Each checkpoint can inspect them, stamp their paperwork, or even turn them away before they ever get near a gate. [pause short] That's the middleware pipeline: [pause short] a fixed sequence that every single arrival walks through, regardless of what flight they came from or where they're going. [pause short]
+
+Finally, the departures board tells each passenger which specific gate to go to, based on their flight details. [pause short] That's endpoint routing matching the request U R L and H T T P method. [pause short] The gate agent who checks the ticket and lets them board is your handler. [pause short] That's the only part of the entire airport journey that is specific to that one passenger's trip. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see what Web Application dot Create Builder is actually doing behind the scenes. [pause short]
+
+First, it is the generic host, extended. [pause short] Internally, the web application builder wraps the same host-building tools as Host dot Create Application Builder. [pause short] Configuration sources like appsettings dot jason, environment variables, and command-line arguments, [pause short] along with the dependency injection container and the logging pipeline, are all set up identically. [pause short]
+
+Second, it adds a server. [pause short] A S P dot net Core defines an interface called I Server for anything that can accept H T T P connections and turn them into HttpContext objects. [pause short] Kestrel is the default, cross-platform implementation registered for you automatically. [pause short] Other implementations exist, such as an in-process server for I I S on Windows, [pause short] but Kestrel is what runs whenever you don't configure something special. [pause short]
+
+Third, the Web Application object does several jobs at once. [pause short] The object you get back from builder dot Build acts as the host so it can start and stop, [pause short] as the place where you configure middleware, [pause short] and as the place where you register endpoints. [pause short] That's why you can call both app dot Use and app dot Map directly on the same app variable. [pause short]
+
+Fourth, Kestrel works great with reverse proxies. [pause short] Kestrel is a fully production-ready H T T P server and can be exposed directly to the public internet. [pause short] In many production environments, teams still put a reverse proxy in front of it, [pause short] such as a cloud load balancer, nginx, or Y A R P. [pause short] They do this for things like handling T L S certificates at scale, sharing one public I P address across multiple apps, or adding a web application firewall, [pause short] not because Kestrel can't handle traffic on its own. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common misunderstandings. [pause short]
+
+First, is this a completely different dependency injection container from the one in console apps? [pause short] No, it isn't. [pause short] It's the exact same Microsoft Extensions Dependency Injection container, [pause short] used through the same I Service Collection and I Service Provider interfaces. [pause short] Web Application dot Create Builder doesn't reinvent dependency injection for the web. [pause short] It just adds web-specific registrations, like Kestrel and routing, on top of that same foundation. [pause short]
+
+Second, Kestrel and A S P dot net Core aren't the same thing. [pause short] Kestrel is one specific piece: the server that accepts connections and handles the raw sockets. [pause short] A S P dot net Core is the entire framework: Kestrel, plus middleware, plus routing, plus everything built on top of routing, like Minimal A P Is, Controllers, and model binding. [pause short] Keeping those two concepts separate in your mind makes the rest of web development much clearer. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is assuming you must use Controllers to really be doing A S P dot net Core. [pause short] Some people believe Minimal A P Is are just a lightweight toy and Controllers are the real framework. [pause short] In reality, both are two different ways of writing the handler stage at the end of the pipeline. [pause short] The underlying pipeline, from Kestrel through middleware to routing, is identical either way. [pause short] Choosing one syntax over the other doesn't change the architecture at all. [pause short]
+
+The second mistake is registering middleware or endpoints in the wrong order. [pause short] For example, calling app dot Map Get before calling app dot Use Authentication, and expecting authentication to protect that endpoint. [pause short] The order in Program dot C S is the exact order of execution. [pause short] Always treat the sequence of app dot Use and app dot Map calls as literally defining the steps a request passes through. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+This architecture isn't really an optional tool you decide whether to pick up. [pause short] It's the foundational shape of every A S P dot net Core web app or A P I, whether you realize it or not. [pause short] Every project template produces a Program dot C S file shaped exactly like what we walked through today. [pause short]
+
+What is a choice is how deeply you need to customize it. [pause short] For small A P Is and microservices, you may never write custom middleware or tweak routing beyond calling app dot Map methods. [pause short] The built-in defaults handle everything. [pause short] But for larger applications, understanding this pipeline precisely is what lets you reason about where cross-cutting concerns belong, [pause short] like logging, security, and error handling. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Kestrel accepts the connection and turns raw bytes into an HttpContext. [pause short] Middleware is the chain every request passes through, in order. [pause short] Endpoint routing decides which specific handler the request belongs to. [pause short] And the handler is your code, written as a Minimal A P I delegate or a Controller action. [pause short]
+
+Remember: Web Application dot Create Builder is just Host dot Create Application Builder with Kestrel and routing added. [pause short] It uses the same dependency injection, the same configuration, and the same logging you already know. [pause short] The request travels down through this pipeline, and the response travels back up through it. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A S P dot net Core's real request pipeline follows a clear sequence. [pause short] Kestrel accepts the connection, the middleware pipeline runs, endpoint routing matches a handler, your handler runs, and the response flows back out through the middleware. [pause short]
+
+Web Application dot Create Builder isn't a separate framework. [pause short] It's the exact same generic host used in console apps, with a web server and routing added on top. [pause short] You get the same dependency injection container, the same configuration system, and the same logging tools. [pause short]
+
+Kestrel is the built-in, cross-platform, production-ready H T T P server behind every modern dot net web app. [pause short]
+
+And finally, middleware, filters, Minimal A P Is, Controllers, and model binding are all just individual pieces of this one pipeline shape, which we'll explore step by step. [pause short]
+
+That's the end of this lesson on A S P dot net Core architecture. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

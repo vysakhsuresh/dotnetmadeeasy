@@ -1,0 +1,159 @@
+Explicit transactions and isolation levels in E F Core. [pause short] By the end of this lesson, you'll understand how isolation levels shield running transactions from concurrent changes, [pause short] how to coordinate multi-resource work with Transaction Scope, [pause short] and how savepoints give you partial rollbacks. [pause short]
+
+You already know the basic shape of a transaction cold. [pause short] You begin it, run your database statements, [pause short] and then either commit or roll back. [pause short] You've also seen how E F Core creates an implicit transaction for every single call to Save Changes, [pause short] and how you can wrap several saves inside one explicit transaction. [pause short]
+
+Here's the question those earlier lessons didn't answer. [pause short] While your transaction is actively running, [pause short] exactly what can a different, concurrent transaction see of your in-progress, uncommitted work? [pause short]
+
+Isolation has always been the fourth letter in the A C I D rules of database safety. [pause short] But saying each transaction behaves as if it's running alone doesn't tell the whole story. [pause short] That promise comes in several distinct strengths, [pause short] each with its own real trade-off. [pause short] Picking the right one is a decision every production system with real concurrent traffic eventually has to make deliberately. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] An isolation level is a dial that controls how much a running transaction is shielded from other transactions running at the exact same time. [pause short] Higher isolation means fewer surprising data changes, [pause short] but it causes more locking and lowers performance. [pause short] Lower isolation means higher performance, [pause short] but opens the door to specific, well-defined data anomalies. [pause short] It's a genuine trade-off, [pause short] and no setting gives you maximum safety and maximum performance for free. [pause short]
+
+Now for the technical definition. [pause short] Relational databases define isolation in terms of three specific anomalies that lower isolation levels allow and higher levels prevent. [pause short]
+
+The first anomaly is a dirty read. [pause short] This happens when a transaction reads another transaction's uncommitted changes. [pause short] That data might still be rolled back and never actually exist. [pause short]
+
+The second anomaly is a non-repeatable read. [pause short] This happens when you read the same row twice inside one transaction and get different values, [pause short] because another transaction committed a change to that row in between your two reads. [pause short]
+
+The third anomaly is a phantom read. [pause short] This happens when you re-run the exact same query twice inside one transaction and get a different set of rows. [pause short] New rows now match your filter, or previously matching rows are gone, [pause short] because another transaction inserted or deleted rows in between. [pause short]
+
+Each classic isolation level is defined precisely by which of these three anomalies it prevents and which it allows. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why we have options, we need to look at the problem with perfect isolation. [pause short]
+
+The safest theoretical isolation runs every transaction as if it were the only one happening, [pause short] executing them strictly one at a time. [pause short] But on a real production database handling hundreds or thousands of transactions at once, [pause short] forcing strict one-by-one execution causes massive blocking. [pause short] Transactions queue up behind locks, and performance collapses under load. [pause short]
+
+Database engines solve this by offering a menu of isolation levels. [pause short] Each level trades away protection against specific anomalies in exchange for real, measurable concurrency gains. [pause short] As an application developer, your job isn't to reflexively reach for the strictest setting to be safe. [pause short] Your job is to pick the level that matches what your specific operation actually needs. [pause short]
+
+Read Committed, Repeatable Read, and Serializable each draw the line at a different point along those three anomalies. [pause short] None of them is universally the right one. [pause short] Read Committed is the sensible default for the overwhelming majority of ordinary operations. [pause short] Repeatable Read and Serializable exist for narrower situations where a specific, stronger guarantee matters more than the concurrency it costs. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how the three main isolation levels stack up. [pause short]
+
+First, Read Committed, which is the default in SQL Server. [pause short] It prevents dirty reads, [pause short] but non-repeatable reads and phantom reads are still possible. [pause short] It has a low concurrency cost and is the sensible default. [pause short]
+
+Second, Repeatable Read. [pause short] It prevents dirty reads and non-repeatable reads, [pause short] but phantom reads are still possible. [pause short] It carries a moderate concurrency cost because read locks are held longer. [pause short]
+
+Third, Serializable. [pause short] It prevents dirty reads, non-repeatable reads, and phantom reads. [pause short] It has a high concurrency cost with real blocking under load. [pause short]
+
+Notice the clear progression. [pause short] Each level up prevents everything the level below it prevents, plus one more specific anomaly, [pause short] while trading away more concurrency to get there. [pause short]
+
+[pause long] How explicit transactions work across multiple Save Changes calls. [pause short]
+
+In earlier lessons, you saw the basic shape of an explicit transaction: [pause short] call Database dot Begin Transaction Async, run several Save Changes Async calls, and then call Commit Async or Rollback Async. [pause short]
+
+Let's make the value of this concrete with a multi-step subscription upgrade workflow. [pause short] Imagine you need to do three dependent steps. [pause short] First, close out an old subscription's billing period by setting Ended At U T C. [pause short] Second, create a new subscription record. [pause short] And third, log a billing event referencing the new subscription's generated I D. [pause short]
+
+Each of these steps has a valid reason to be its own Save Changes Async call, [pause short] because the third step needs the generated I D from the second step. [pause short]
+
+To wrap all three in one explicit transaction, [pause short] you open an I D b Context Transaction using await context dot Database dot Begin Transaction Async. [pause short] Inside a try block, you update the old subscription and call Save Changes Async. [pause short] Next, you create and add the new subscription, [pause short] and call Save Changes Async again, [pause short] which populates the new subscription's I D property. [pause short] Then, you create a new billing event using that new subscription I D, [pause short] add it to the context, and call Save Changes Async a third time. [pause short] Finally, you call await transaction dot Commit Async to save all three steps together. [pause short] In the catch block, you call await transaction dot Rollback Async to undo everything if any step fails. [pause short]
+
+Without an explicit transaction spanning all three saves, [pause short] a crash after the second save leaves your system in a broken state: [pause short] a customer with a closed old subscription, a new active subscription, but no billing event recorded. [pause short] With an explicit transaction, all three saves share the exact same all-or-nothing guarantee. [pause short]
+
+[pause long] How to choose an isolation level. [pause short]
+
+E F Core lets you specify an isolation level when beginning an explicit transaction by passing an argument to Begin Transaction Async. [pause short]
+
+For example, you can pass Isolation Level dot Repeatable Read. [pause short] Inside the transaction, you read an account row, calculate a projected balance, do some decision logic, [pause short] and then read the account row a second time. [pause short] Under Repeatable Read, the second read is guaranteed to return the exact same balance as the first read, [pause short] because no other transaction could commit a change to that row in between. [pause short]
+
+Let's review when to reach for each level. [pause short]
+
+Read Committed guarantees you never see another transaction's uncommitted, in-progress data. [pause short] It still allows re-reading a row to return a different committed value, or re-running a query to return different rows. [pause short] Use it for the vast majority of ordinary reads and writes. [pause short] It's the correct default. [pause short]
+
+Repeatable Read guarantees everything Read Committed does, [pause short] plus any row you've read within the transaction cannot be changed by another transaction until yours finishes. [pause short] New rows can still appear or disappear in a re-run query. [pause short] Use it for multi-step logic that reads the same specific row more than once and needs it to stay consistent across those reads. [pause short]
+
+Serializable guarantees everything Repeatable Read does, [pause short] plus re-running a query returns the exact same set of rows with no phantoms. [pause short] Use it for rare, high-stakes multi-step logic where even a changing set of rows between reads would cause a critical failure. [pause short]
+
+[pause long] A simple example of isolation levels. [pause short]
+
+Imagine two concurrent transactions acting on the same Account row. [pause short] Transaction A reads the balance twice, [pause short] while Transaction B updates the balance from one thousand to eight hundred and commits in between Transaction A's two reads. [pause short]
+
+Under Read Committed, Transaction A reads one thousand. [pause short] Transaction B updates the balance to eight hundred and commits. [pause short] Transaction A reads the balance again and sees eight hundred. [pause short] A non-repeatable read occurred because Transaction A saw two different values for the same row in one transaction. [pause short]
+
+Under Repeatable Read, Transaction A reads one thousand. [pause short] Transaction B tries to update that same row, but its update is blocked by the database until Transaction A finishes. [pause short] Transaction A reads the balance again and still sees one thousand. [pause short] No non-repeatable read occurred because the guarantee held. [pause short]
+
+Neither result is a bug. [pause short] Both are the isolation levels doing exactly what they promised. [pause short] The real question is which behavior your application logic requires. [pause short]
+
+[pause long] A real-world example with Transaction Scope and savepoints. [pause short]
+
+Every transaction we've looked at so far coordinates changes within a single database. [pause short] But real-world systems sometimes need a database change and a change to a completely separate resource, [pause short] like a message queue or another database, [pause short] to succeed or fail together. [pause short]
+
+Dot net provides System dot Transactions dot Transaction Scope for this. [pause short] You wrap your database context work and your message queue publish call inside a using block for a new Transaction Scope. [pause short] After both operations complete, you call scope dot Complete. [pause short] Only when Complete is called are both the database write and the queue message considered committed. [pause short]
+
+However, you must understand the real cost. [pause short] Coordinating commits across separate physical resources requires a distributed transaction, [pause short] which is complex, slower, and requires support from all resource managers. [pause short] Many modern message queues don't support two-phase commits at all. [pause short] Because of this complexity, modern architectures usually prefer the Outbox pattern, [pause short] which we'll cover in an advanced lesson on distributed systems. [pause short]
+
+Within a single database, E F Core also supports savepoints. [pause short] A savepoint is a marker inside an open transaction that lets you roll back part of your work without abandoning the entire transaction. [pause short]
+
+For example, inside a transaction, you add an order and call Save Changes Async. [pause short] Then you call await transaction dot Create Savepoint Async, passing a name like After Order Insert. [pause short] Next, you add line items and call Save Changes Async. [pause short] If adding line items fails, you can catch the error and call await transaction dot Rollback To Savepoint Async, passing After Order Insert. [pause short] This undoes the line items while keeping the main order insert intact inside the open transaction. [pause short] Then you can commit the transaction. [pause short]
+
+A savepoint isn't a nested transaction. [pause short] It's a partial rollback point inside one single transaction. [pause short]
+
+[pause long] An analogy for isolation levels. [pause short]
+
+Think of isolation as asking: how much of the room can others rearrange while you're standing in it? [pause short]
+
+Read Committed is like letting people rearrange furniture between your glances. [pause short] Every time you open your eyes, you see a finished room, never a chair mid-carry. [pause short] But you can't assume the couch is still where it was when you last looked. [pause short]
+
+Repeatable Read is like sticking a do-not-touch note on any piece of furniture the moment you look at it. [pause short] Nobody can move that item until you walk out of the room. [pause short] However, someone could still walk in and drop a brand-new chair in a corner you haven't looked at yet. [pause short]
+
+Serializable is like locking the door behind you the moment you walk in. [pause short] Nothing inside, seen or unseen, can change until you leave. [pause short] It guarantees the room looks identical when you leave, [pause short] but everyone else is stuck waiting outside in the hallway. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here's how database engines enforce each isolation level behind the scenes. [pause short]
+
+For Read Committed, the engine briefly locks a row while reading it, [pause short] or uses row versioning to give you the last committed snapshot of the row. [pause short] This prevents dirty reads without long blocks. [pause short]
+
+For Repeatable Read, the engine holds read locks or pins row versions for the full duration of your transaction. [pause short] Because the lock stays open until your transaction completes, any concurrent write to that row is blocked. [pause short]
+
+For Serializable, the engine locks the entire filter range of your query, [pause short] not just the rows that matched. [pause short] It guards the empty space where a new matching row could be inserted, [pause short] which is why Serializable carries a heavy performance cost. [pause short]
+
+For savepoints, the database uses its underlying write-ahead transaction log. [pause short] Rolling back to a savepoint rewinds the log entries back to the savepoint marker, [pause short] rather than rewinding all the way to the start of the transaction. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, Serializable isn't the only correct isolation level, with everything below it being a cheap compromise. [pause short] Serializable is an expensive tool meant for a small set of critical operations. [pause short] Read Committed is the sensible default because most business operations aren't affected by the anomalies it permits. [pause short]
+
+Second, isolation levels and optimistic concurrency tokens like Row Version don't solve the same problem. [pause short] An isolation level governs what your running transaction can see of other transactions while it executes. [pause short] Optimistic concurrency detects conflicts at save time when two separate operations attempt to overwrite the same row. [pause short] You often use both together in production systems. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is defaulting to Serializable everywhere to be extra safe. [pause short] This leads to heavy locking and application slowdowns under load. [pause short] Always start with Read Committed and only raise the isolation level when you can name the exact anomaly you must prevent. [pause short]
+
+The second mistake is using Transaction Scope across multiple resources without understanding the cost. [pause short] Distributed transactions add hidden complexity and depend on resource manager support. [pause short] Prefer patterns like the Outbox pattern for multi-resource reliability. [pause short]
+
+The third mistake is keeping high-isolation transactions open during slow operations. [pause short] If you start a Repeatable Read transaction and then make an external A P I call or wait for user input, [pause short] your read locks stay active the whole time, blocking other transactions. [pause short] Keep transactions as short as possible. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+For ordinary reads and writes, use Read Committed. [pause short] It's the default and requires no extra code. [pause short]
+
+For multi-step logic that reads the exact same row multiple times and needs value consistency, use Repeatable Read. [pause short]
+
+For rare, high-stakes logic where query row sets must not change mid-transaction, use Serializable. [pause short]
+
+For multi-resource coordination across databases and queues, learn Transaction Scope conceptually, [pause short] but prefer the Outbox pattern in application design. [pause short]
+
+For multi-step workflows where a later step might fail gracefully without discarding earlier work, use savepoints with Create Savepoint Async. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Read Committed means you never see uncommitted data, but re-reads can change. [pause short]
+
+Repeatable Read means rows you've read stay put, but new rows can appear. [pause short]
+
+Serializable means nothing changes underneath you at all, at the highest performance cost. [pause short]
+
+Transaction Scope coordinates across multiple resources with distributed complexity, [pause short] while savepoints give you partial rollback points within a single transaction. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A multi-step workflow requiring several Save Changes calls needs an explicit transaction to succeed or fail as a single unit. [pause short] Read Committed prevents dirty reads and is the sensible default. [pause short] Repeatable Read prevents non-repeatable reads by holding locks for the full transaction. [pause short] Serializable prevents phantom reads by locking full query ranges, carrying the highest concurrency cost. [pause short] Transaction Scope coordinates across separate resources, [pause short] while savepoints let you undo part of an open transaction without rolling back the whole thing. [pause short]
+
+That's the end of this lesson on transactions. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

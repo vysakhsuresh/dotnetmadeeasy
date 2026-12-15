@@ -1,0 +1,171 @@
+Validation in A S P dot net Core. [pause short] In this lesson, you'll learn how to check incoming data at the door of your application, [pause short] so bad requests get rejected before they ever touch your business logic. [pause short]
+
+Every request arriving from the outside world is a stranger at the door. [pause short] Validation is the security check you run before letting that stranger any further inside. [pause short]
+
+Picture a controller action that creates a new user account. [pause short] It's marked with H T T P Post, [pause short] named Register, [pause short] and it accepts a Register Request object. [pause short] Inside, it takes the email and the age from that request, [pause short] creates a new User, [pause short] saves it to a database repository, [pause short] and returns an H T T P two hundred Ok. [pause short]
+
+Here's the scary part. [pause short] Nothing in that action checks whether the email actually looks like an email address, [pause short] whether an email was provided at all, [pause short] or whether the age is a sensible human number instead of minus forty or two million. [pause short] Whatever a client sends, [pause short] like a broken script, an empty string, or an absurd number, [pause short] sails straight into your database, [pause short] your business rules, [pause short] and maybe even an email sent to a blank address. [pause short] A bug like that might sit quietly in production for weeks before anyone notices. [pause short]
+
+The fix isn't to sprinkle if checks through every single action method by hand. [pause short] The fix is to declare your rules once, [pause short] directly on the shape of the data you expect, [pause short] and let A S P dot net Core enforce them automatically before the first line of your action method ever runs. [pause short]
+
+In this lesson, you'll meet the built-in Data Annotations validation attributes, [pause short] like Required, Range, Email Address, String Length, and Regular Expression. [pause short] You'll see how the Api Controller attribute turns invalid data into an automatic H T T P four hundred Bad Request, [pause short] how to write your own custom validation attribute by inheriting from Validation Attribute, [pause short] and where a library like Fluent Validation fits in as an alternative. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Validation is the process of checking that incoming data satisfies your application's rules before that data can reach your business logic. [pause short] In A S P dot net Core, the standard way to declare those rules is by attaching Data Annotations validation attributes directly to the properties of your request model. [pause short] It's the exact same bracket syntax you use for other attributes, [pause short] applied to a very practical job. [pause short]
+
+Now for the technical definition. [pause short] Every Data Annotations validation attribute derives from a class called Validation Attribute, [pause short] which lives in the System dot Component Model dot Data Annotations namespace. [pause short] Each attribute implements a specific rule. [pause short] When A S P dot net Core finishes building a request model from incoming data, [pause short] its validation framework inspects the properties using reflection, [pause short] finds any validation attributes, [pause short] and runs each check. [pause short] Any failure is recorded into a tracking object called Model State. [pause short] It's a production-grade version of the custom attributes and reflection pattern you see throughout dot net. [pause short]
+
+Let's compare writing manual if checks against using Data Annotations. [pause short] With manual if checks, you have to write the code by hand in every single action. [pause short] It's easy to forget a property, [pause short] error messages end up inconsistent across the app, [pause short] and validation logic gets tangled up with your business logic. [pause short] With Data Annotations, you declare the rule once on the model, [pause short] right next to the property it governs. [pause short] The framework enforces it automatically on every request. [pause short] Api Controller converts failures into a standard four hundred response, [pause short] and your rules stay cleanly separated from your business logic. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why validation exists, you have to remember that every request body is untrusted. [pause short] An A P I can't control what travels across the wire. [pause short] The client might be a well-behaved front-end website, [pause short] a buggy mobile app sending outdated information, [pause short] an automated test script, [pause short] or an attacker probing for weaknesses. [pause short] The raw jason that arrives could be missing fields, [pause short] contain absurd numbers, [pause short] or carry text crafted to break your database. [pause short] If your business logic has to handle that raw data first, [pause short] every piece of downstream code must defensively re-check everything, [pause short] or risk crashing on garbage data. [pause short]
+
+What's really needed is a single, consistent checkpoint right at the boundary of your application. [pause short] A place where the rules for a valid request are declared once, [pause short] enforced automatically, [pause short] and produce a clear, structured error response whenever a rule is broken. [pause short]
+
+That's the solution Data Annotations provides. [pause short] You declare attributes directly on your request model. [pause short] A S P dot net Core's model binding and validation pipeline pairs with Api Controller's automatic four hundred behavior. [pause short] The rule lives in one place, [pause short] and every controller action that takes that model gets automatic enforcement for free. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's trace an incoming request as it moves toward your action method. [pause short]
+
+First, an H T T P request body containing jason arrives at your server. [pause short]
+
+Second, model binding deserializes that jason into your C sharp request object. [pause short]
+
+Third, the validation framework uses reflection to inspect the model's properties, [pause short] finding every Validation Attribute and running its check. [pause short]
+
+Fourth, any failures get recorded into the Model State object. [pause short]
+
+Fifth, if your controller has the Api Controller attribute and Model State is not valid, [pause short] the pipeline stops immediately. [pause short] It returns an automatic H T T P four hundred Bad Request, [pause short] before your action method runs at all. [pause short]
+
+And finally, only requests with clean, valid data ever reach the first line of your action method. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at how you declare and enforce validation step by step. [pause short]
+
+Step one is decorating your request model with validation attributes. [pause short] On the page, there's a Register Request class with three properties. [pause short] The Name string is decorated with Required, [pause short] along with String Length, setting a maximum of fifty and a minimum length of two. [pause short] The Email string is decorated with Required and Email Address. [pause short] And the Age integer is decorated with Range, [pause short] allowing values between thirteen and one hundred and twenty. [pause short]
+
+Step two is marking your controller with the Api Controller attribute. [pause short] In the example, Accounts Controller inherits from Controller Base, [pause short] with Api Controller and a route of api slash controller. [pause short] Its Register action accepts that Register Request model. [pause short] Because Api Controller is present, [pause short] if the code reaches the inside of that action, [pause short] you know for certain that the name, email, and age already satisfy every single validation attribute. [pause short]
+
+Step three is seeing what happens when an invalid request arrives. [pause short] Imagine a client sends a Post request to api slash accounts slash register, [pause short] with a name of just the letter A, [pause short] an email that says not-an-email, [pause short] and an age of five. [pause short]
+
+The controller action never runs. [pause short] Instead, A S P dot net Core immediately returns an H T T P four hundred Bad Request. [pause short] The response body contains a structured errors object. [pause short] Under Name, it explains that Name must have a minimum length of two. [pause short] Under Email, it explains that the field is not a valid email address. [pause short] And under Age, it explains that Age must be between thirteen and one hundred and twenty. [pause short] You didn't write a single line of manual error checking to produce that response. [pause short] Api Controller handled it all. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's take a tour of the everyday built-in attributes that ship inside System dot Component Model dot Data Annotations. [pause short]
+
+On the page, you'll see a Product Request class showing off several common validators. [pause short]
+
+The S K U property uses Required, [pause short] meaning it must be present and non-empty. [pause short]
+
+The Name property combines Required with String Length, [pause short] keeping the name between three and one hundred characters. [pause short]
+
+The Price property uses Range, [pause short] setting an inclusive numeric boundary between one cent and one hundred thousand dollars. [pause short]
+
+For contact details, the model has three optional strings. [pause short] Contact Email uses Email Address to make sure it looks like a valid email. [pause short] Contact Phone uses Phone to verify it looks like a phone number. [pause short] And Product Page Url uses Url to verify it's a well-formed web address. [pause short]
+
+There's also a S K U Format property using Regular Expression. [pause short] It passes a pattern requiring two uppercase letters followed by four digits, [pause short] along with a custom error message explaining that format. [pause short]
+
+Finally, a Discounted Price property uses Compare, [pause short] referencing the Price property with a custom error message ensuring the discount doesn't exceed the original price. [pause short]
+
+None of this is new syntax. [pause short] It's standard C sharp attribute syntax applied to ready-made classes Microsoft built for you. [pause short] Required checks presence, [pause short] Range checks numbers, [pause short] String Length checks character counts, [pause short] Email Address, Phone, and Url check string formats, [pause short] Regular Expression checks custom patterns, [pause short] and Compare matches one property against another. [pause short]
+
+Here's an important gotcha to watch out for with Required on value types. [pause short] Putting Required on a non-nullable integer like Age doesn't do what most people think. [pause short] If an incoming jason payload leaves out the age completely, [pause short] dot net binds it to its default value of zero. [pause short] Zero is a perfectly valid integer, [pause short] so Required passes without complaint. [pause short] To genuinely require a numeric value, [pause short] make the property a nullable integer using int question mark. [pause short] That way, a missing field becomes null, [pause short] and Required catches it as missing. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's build a custom validation attribute by inheriting from Validation Attribute directly. [pause short] This lets you build custom rules that don't come in the box, [pause short] such as rejecting weekend dates for a delivery request. [pause short]
+
+On the page, there's a class called Not Weekend Attribute, [pause short] which inherits from Validation Attribute. [pause short] Its constructor passes a default message template to the base constructor, [pause short] stating that the field cannot fall on a Saturday or Sunday. [pause short]
+
+It overrides a method called Is Valid, [pause short] which receives the value being checked along with a validation context. [pause short] Inside, it checks if the value is a Date Only, [pause short] and whether its day of the week is Saturday or Sunday. [pause short] If it is a weekend, [pause short] it returns a new Validation Result, [pause short] using Format Error Message to put the property's real display name into the error text. [pause short] If it isn't a weekend, [pause short] it returns Validation Result dot Success. [pause short]
+
+Notice that a null value is allowed to pass here. [pause short] If you also want to forbid missing dates, [pause short] you combine your Not Weekend attribute with the Required attribute on your Delivery Request model. [pause short]
+
+Because this class derives from Validation Attribute, [pause short] the framework treats it exactly like built-in attributes. [pause short] A S P dot net Core doesn't care whether Microsoft wrote the attribute or you wrote it an hour ago. [pause short] It finds it with reflection and runs its Is Valid method all the same. [pause short]
+
+Let's also talk about what happens when a rule needs to inspect more than one property at once. [pause short] Data Annotations attributes usually work property by property. [pause short] That covers most real-world needs. [pause short] But sometimes a rule genuinely needs to reason across several fields, [pause short] like checking that an End Date is after a Start Date, [pause short] or that a discount is only allowed when a customer tier is Premium. [pause short] You might also want to unit test your rules without spinning up the whole web pipeline. [pause short]
+
+For those scenarios, there's a popular third-party library called Fluent Validation. [pause short] It lets you write validation rules inside a separate, code-based validator class using fluent method calls, [pause short] rather than scattering attributes across your data model. [pause short] Built-in Data Annotations cover most applications, [pause short] but knowing Fluent Validation exists is very helpful when rules get complex. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an airport check-in counter versus the boarding gate. [pause short]
+
+Validation attributes are like the agent at the check-in counter. [pause short] They check that you have a ticket, [pause short] that your name matches your I D, [pause short] and that your bag isn't over the weight limit. [pause short] None of that proves you'll behave well on the flight. [pause short] It just confirms your basic paperwork is in order before you enter the airport. [pause short] If your ticket date is wrong, [pause short] you're turned away right at the counter. [pause short] You never reach airport security, [pause short] let alone the gate. [pause short]
+
+Your business logic is the flight itself. [pause short] The pilot shouldn't have to stop and check if everyone has a valid ticket. [pause short] That was already taken care of at the front door. [pause short] Validation attributes are that first counter, [pause short] turning away malformed requests before they reach the rest of your system. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what Api Controller is actually doing behind the scenes. [pause short]
+
+After model binding fills your request object, [pause short] A S P dot net Core uses reflection to inspect each property, [pause short] looking for any class that inherits from Validation Attribute. [pause short] For every attribute it finds, [pause short] it calls its Is Valid method. [pause short] Any failure is stored in Model State under that property's name. [pause short]
+
+A S P dot net Core even checks nested objects automatically. [pause short] If your Register Request has an Address property, [pause short] and that Address class has its own validation attributes, [pause short] the framework validates the address too, without extra configuration. [pause short]
+
+Now here's the secret about Api Controller. [pause short] It didn't invent Model State or validation attributes. [pause short] Those work in regular controllers too. [pause short] What Api Controller adds is automatic behavior. [pause short] It registers an action filter that runs right before your action method. [pause short] That filter checks Model State dot Is Valid. [pause short] If it's false, [pause short] it immediately stops the request and returns an H T T P four hundred Bad Request, [pause short] formatted as a structured Validation Problem Details response. [pause short] Your action code never runs. [pause short]
+
+Without Api Controller, [pause short] the validation attributes still run and Model State still gets filled, [pause short] but nobody returns the four hundred for you. [pause short] You'd have to write an if check at the start of every single action, [pause short] returning a Bad Request manually. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two big points of confusion. [pause short]
+
+The first is thinking validation attributes replace business rules. [pause short] They don't. [pause short] Validation attributes check the shape of data, not its deeper meaning. [pause short] They verify that data is present, [pause short] within numeric limits, [pause short] or formatted properly. [pause short] They can't check things that depend on your database, [pause short] like whether a username is already taken, [pause short] or whether a customer has enough account balance. [pause short] Those are business rules. [pause short] They belong in your application or domain layer, [pause short] checked after structural validation has already passed. [pause short] Attributes are the first gate, not the only gate. [pause short]
+
+The second confusion is thinking that client-side validation means you don't need server-side validation. [pause short] That's never true. [pause short] Having a front-end website disable the submit button until fields are valid is great for user experience, [pause short] giving users instant feedback. [pause short] But anyone can bypass a browser using tools like curl or Postman, [pause short] sending raw jason straight to your endpoint. [pause short] The server can't know whether a request came from your form or was crafted by hand. [pause short] Server-side validation attributes are your only real guarantee of safety. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forgetting Api Controller and expecting automatic four hundred responses. [pause short] If you inherit from a standard M V C controller without the Api Controller attribute, [pause short] invalid data won't trigger an automatic four hundred. [pause short] You'll either need to add Api Controller to your class, [pause short] or manually check Model State dot Is Valid at the top of every action. [pause short]
+
+The second mistake is putting Required on a non-nullable value type, [pause short] like an integer for age. [pause short] When a client leaves out age, [pause short] it defaults to zero, [pause short] and Required treats zero as perfectly fine. [pause short] Use a nullable integer instead, [pause short] so missing values arrive as null and get properly rejected. [pause short]
+
+The third mistake is duplicating validation rules redundantly across different layers. [pause short] For example, writing an email regex check in your controller, [pause short] a slightly different one in a service class, [pause short] and a third one in your database. [pause short] Over time, those checks drift out of sync. [pause short] Declare structural rules once on the request model with attributes, [pause short] keep business rules in your domain layer, [pause short] and don't re-implement the same checks over and over. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use Data Annotations attributes on your request models right at the boundary of your A P I. [pause short] They're the ideal tool for checking presence, length, ranges, and formats. [pause short]
+
+Write a custom Validation Attribute whenever you have a domain-specific check that applies to a single property, [pause short] just like our weekend delivery check. [pause short]
+
+Reach for Fluent Validation, or plain C sharp code in your service layer, [pause short] when rules need to compare multiple properties at once, [pause short] or when you need isolated unit testing. [pause short]
+
+Don't use validation attributes for business rules that need database lookups. [pause short] Attributes inspect the data in front of them, [pause short] and they aren't designed to query databases mid-check. [pause short]
+
+Here's a great rule of thumb to remember. [pause short] If the question is, is this piece of data well-formed on its own, [pause short] reach for a Data Annotations attribute. [pause short] If the question is, is this action allowed given everything the system currently knows, [pause short] that's a business rule that belongs deeper in your application. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Here's how to picture the whole system. [pause short]
+
+A validation attribute is a rule declared once, [pause short] right next to the property it governs. [pause short]
+
+Model binding and reflection are the engine that finds and runs every rule automatically. [pause short]
+
+Model State is the score sheet where every rule's pass or fail result is collected. [pause short]
+
+And Api Controller is the automatic switch that turns a failed score sheet into an H T T P four hundred Bad Request before your action ever runs. [pause short]
+
+Remember, attributes check shape, [pause short] while business logic checks meaning. [pause short] You need both, [pause short] but they're two different jobs. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Built-in Data Annotations attributes like Required, Range, Email Address, String Length, and Regular Expression declare structural rules directly on your request models. [pause short]
+
+They're enforced automatically by A S P dot net Core's model binding and validation pipeline. [pause short]
+
+The Api Controller attribute automatically checks Model State and returns an H T T P four hundred with clear error details whenever a rule fails. [pause short]
+
+A custom validation attribute is just a class inheriting from Validation Attribute that overrides the Is Valid method. [pause short]
+
+Fluent Validation is a popular alternative for complex rules that span across multiple properties or require independent unit tests. [pause short]
+
+And remember, validation attributes confirm that data is well-formed, [pause short] but they never replace your business rules. [pause short]
+
+That's the end of this lesson on validation. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

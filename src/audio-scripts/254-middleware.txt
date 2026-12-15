@@ -1,0 +1,133 @@
+ASP dot net Core middleware. [pause short] By the end of this lesson, [pause short] you'll understand the real execution model behind middleware, [pause short] how to write your own using app dot Use, [pause short] and why the order you register components in is so critical. [pause short]
+
+In an earlier lesson, [pause short] you learned that a request passes through the middleware pipeline on its way to your handler. [pause short] That phrase covers a lot of ground, [pause short] and this lesson unpacks exactly what happens inside that pipeline. [pause short] Middleware is one of the most important concepts in A S P dot net Core, [pause short] but it's often half-understood. [pause short] Most tutorials show you that it exists [pause short] without giving you the mental model that makes its behavior predictable. [pause short]
+
+Here's that mental model up front. [pause short] Middleware isn't a one-way filter that requests pass through just once. [pause short] It's a chain where each link can act before handing off to the next link, [pause short] and then act again after that next link is completely finished. [pause short] That includes everything downstream, [pause short] all the way down to your endpoint and back. [pause short] Once that clicks, [pause short] middleware order stops being a mystery to memorize [pause short] and becomes something you can easily reason about. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let me start with the simple explanation. [pause short] Middleware is a small piece of code that sits in the path of every request flowing through your app. [pause short] Each piece gets a chance to inspect and modify the incoming request. [pause short] Then it makes one of two choices. [pause short] It can pass the request along to the next piece of middleware in line, [pause short] or it can stop the chain right there and create the response itself. [pause short]
+
+Now for the technical definition. [pause short] Middleware is a component, registered in a specific order, [pause short] that forms part of an application's request pipeline. [pause short] Internally, each component is represented as a Request Delegate. [pause short] That's a function that takes an Http Context and returns a Task. [pause short] These components are composed together. [pause short] Each one receives a reference to the next delegate in the chain [pause short] and decides when, or whether, to call it. [pause short]
+
+This design gives A S P dot net Core middleware its defining feature. [pause short] A component can run code both before the next component executes [pause short] and after it returns. [pause short] Calling next is just an ordinary awaited function call sitting right in the middle of the component's code. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why middleware exists, let me explain the problem it solves. [pause short]
+
+Every real web app needs certain tasks done for every single request, [pause short] no matter which endpoint it eventually reaches. [pause short] You need logging, error handling, redirecting H T T P to H T T P S, checking authentication, and serving static files. [pause short] Without a pipeline, you'd have to duplicate that code inside every single handler. [pause short] Or you'd have to rely on a fixed, rigid framework mechanism, [pause short] like the old Http Module pipeline in classic A S P dot net, [pause short] which was heavy and hard to reorder. [pause short]
+
+A S P dot net Core solves this with a clean, flexible chain of delegates [pause short] that you assemble line by line in Program dot C S. [pause short] There's no hidden framework magic. [pause short] The order you write your app dot Use calls is the exact order code executes in. [pause short] Any shared task that applies across requests becomes one small, focused component [pause short] instead of copy-pasted code scattered everywhere. [pause short]
+
+[pause long] The big picture. [pause short]
+
+The best mental model for middleware is an onion, [pause short] or a set of Russian nesting dolls, [pause short] rather than a one-way conveyor belt. [pause short]
+
+Imagine a request entering the outer layer, Middleware A. [pause short] Middleware A runs its before code, [pause short] then calls into Middleware B. [pause short] Middleware B runs its before code, [pause short] then calls into Middleware C. [pause short] Middleware C runs its before code [pause short] and passes control to your endpoint, where your handler runs. [pause short]
+
+Now watch what happens when the endpoint finishes. [pause short] The execution doesn't stop. [pause short] It unwinds in exact reverse order. [pause short] Middleware C runs its after code first. [pause short] Then Middleware B runs its after code. [pause short] And finally Middleware A runs its after code last, [pause short] sending the response back to the caller. [pause short] This reverse sequence happens because each call is nested inside the previous one, [pause short] just like standard function calls on a stack. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at how you write middleware using app dot Use, step by step. [pause short]
+
+Step one is the basic shape. [pause short] You call app dot Use and pass an asynchronous function with two parameters: context and next. [pause short] The context parameter is the Http Context for the current request. [pause short] The next parameter is a delegate representing everything registered after this point in the pipeline. [pause short] Inside the function, any code before await next of context runs on the way in, [pause short] and any code after that await runs on the way out. [pause short]
+
+Step two is continuing the chain. [pause short] Awaiting next of context runs every remaining middleware component, routing, and your endpoint handler. [pause short] It only returns after all downstream code has fully finished and created a response. [pause short]
+
+Step three is short-circuiting the pipeline. [pause short] If your middleware decides not to call next, the chain stops immediately. [pause short] For example, you can inspect the request headers for an A P I key, written as X dash A P I dash Key. [pause short] If that header is missing, you can set the response status code to 401, [pause short] write a message saying Missing A P I key, [pause short] and return early. [pause short] Because you don't call next of context, no downstream middleware and no endpoint will run for that request. [pause short] The response is produced right there. [pause short]
+
+Step four is the order of execution. [pause short] Each app dot Use call in Program dot C S nests the next component inside it. [pause short] The first middleware you register is the outermost layer of the onion, [pause short] and the last one you register sits closest to your endpoints. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a practical example: a timing middleware that measures how long a request takes. [pause short]
+
+Inside your app dot Use call, you start a Stopwatch using Stopwatch dot Start New. [pause short] Then you call await next of context. [pause short] That single await line lets the entire rest of the pipeline execute, [pause short] including routing, model binding, and your endpoint handler. [pause short]
+
+Once everything downstream finishes, execution resumes right after the await line. [pause short] You stop the stopwatch [pause short] and write out the H T T P method, the request path, the final status code from context dot Response dot Status Code, [pause short] and the elapsed milliseconds. [pause short]
+
+This works because middleware runs code both before and after the chain. [pause short] A filter that only ran before downstream components wouldn't know the final status code, [pause short] because the endpoint hadn't executed yet. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real A S P dot net Core application, you'll use several built-in middleware components in Program dot C S. [pause short] Here's the standard order for a typical web A P I. [pause short]
+
+First, you call app dot Use Exception Handler, passing an error path like slash error. [pause short] This wraps everything below it. [pause short] If any downstream component throws an unhandled exception, [pause short] this middleware catches it on the way back up and turns it into a clean error response instead of crashing. [pause short]
+
+Second, you call app dot Use H T T P S Redirection. [pause short] It inspects incoming requests [pause short] and redirects plain H T T P requests to H T T P S before passing control along. [pause short]
+
+Third, you call app dot Use Static Files. [pause short] If a request matches a static file in the w w w root folder, [pause short] it serves the file directly and short-circuits, [pause short] skipping routing and your controllers entirely. [pause short]
+
+Fourth, you call app dot Use Routing, [pause short] which matches the incoming request path to a specific endpoint. [pause short]
+
+Fifth, you call app dot Use Authentication, [pause short] which inspects credentials to establish who the caller is. [pause short]
+
+Sixth, you call app dot Use Authorization, [pause short] which decides whether that authenticated caller is allowed to access the matched endpoint. [pause short]
+
+Finally, you call app dot Map Controllers to register your endpoint handlers, [pause short] followed by app dot Run. [pause short]
+
+Notice why this exact ordering is required. [pause short] Routing must run before authorization [pause short] because authorization needs to check permissions attached to the matched endpoint. [pause short] Authentication must run before authorization [pause short] because authorization asks if an identity is allowed in, [pause short] but you can't check permissions until authentication has identified who the caller is. [pause short] Reversing them would mean checking permissions before checking an I D. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of Russian nesting dolls. [pause short]
+
+You open the outermost doll, [pause short] and there's another doll inside. [pause short] You open that one, and find another, [pause short] down to the smallest solid doll in the center, which represents your endpoint. [pause short] Opening each doll represents the before code executing on the way in. [pause short] The solid doll in the middle is where your endpoint handler does its work. [pause short]
+
+When the center doll is finished, you close the dolls back up, from the inside out. [pause short] The smallest doll goes back into its parent, [pause short] which goes back into its parent, [pause short] all the way to the outermost doll. [pause short] That closing process is the after code running in reverse order. [pause short]
+
+If you decide not to open one of the dolls and hand the set back immediately, [pause short] none of the inner dolls ever get opened. [pause short] That's exactly how short-circuiting works when middleware skips calling next. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how A S P dot net Core builds this execution chain under the hood. [pause short]
+
+First, every middleware component is represented internally as a Request Delegate, [pause short] which is a function taking an Http Context and returning a Task. [pause short]
+
+Second, when the application builds, [pause short] each middleware component wraps the delegate composed from everything registered after it. [pause short] This creates a nested chain of ordinary function calls, [pause short] forming a real call stack rather than an abstract task queue. [pause short]
+
+Third, calling next of context isn't handled by a separate pipeline manager. [pause short] It's literally an awaited call directly into that nested delegate. [pause short] Execution pauses at that line until everything inside finishes, [pause short] then resumes on the line after. [pause short]
+
+Fourth, short-circuiting is returning early without calling next. [pause short] Because the pipeline is just nested calls, returning early skips deeper execution [pause short] and unwinds straight back through the after code of the middleware already entered. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two points of confusion. [pause short]
+
+The first is the phrase: middleware runs once per request. [pause short] While technically true, it can be misleading. [pause short] People often picture a conveyor belt where middleware runs once and finishes. [pause short] In reality, a single middleware component runs code in two separate moments for the same request: [pause short] once on the way in before next, [pause short] and once on the way out after next returns. [pause short] The onion model keeps this clear. [pause short]
+
+The second is whether routing must be registered explicitly. [pause short] In older A S P dot net Core projects, you had to explicitly call app dot Use Routing and app dot Use Endpoints. [pause short] In modern minimal hosting with a top-level Program dot C S, [pause short] calling app dot Map Get or app dot Map Controllers automatically places routing in the correct spot in the pipeline. [pause short] Either way, the rule holds: [pause short] components that depend on endpoint metadata, like authorization, must execute after routing has matched the endpoint. [pause short] If you ever encounter an unusual ordering scenario, [pause short] check the official A S P dot net Core middleware documentation to be sure. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forgetting to call next. [pause short] If you write a custom middleware for logging or inspection [pause short] and forget to include await next of context, [pause short] the request stops dead right there. [pause short] Neither the endpoint nor any downstream middleware will run. [pause short] Unless you intend to short-circuit, always call next. [pause short]
+
+The second mistake is calling Use Authorization before Use Authentication in Program dot C S. [pause short] If authorization runs first, it attempts to check permissions for a user that hasn't been identified yet. [pause short] Requests will be rejected incorrectly because no user identity exists. [pause short] Always place Use Authentication before Use Authorization. [pause short]
+
+The third mistake is trying to write to the response after it has already started sending. [pause short] If a downstream component has already started streaming the response body, [pause short] trying to modify headers or status codes in your after code throws an Invalid Operation Exception. [pause short] If your middleware needs to modify headers on the way out, [pause short] check context dot Response dot Has Started first to ensure it's safe. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should write custom middleware when a concern applies broadly across your app, [pause short] such as logging, correlation I D tracking, global exception handling, or C O R S headers. [pause short] It's also ideal when you need to inspect raw H T T P requests before routing happens. [pause short]
+
+You should reach for other tools when you need framework-specific context. [pause short] If your logic needs M V C details like action descriptors or model validation state, use filters instead. [pause short] If logic applies only to a few specific Minimal A P I endpoints rather than the whole pipeline, [pause short] endpoint filters are a better choice. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Middleware is a set of nested dolls, not a conveyor belt. [pause short] Awaiting next opens the next doll, waits for everything inside to finish, and closes it back up. [pause short] Skipping next stops the chain and hands the response back immediately. [pause short] Registration order in Program dot C S determines the order on the way in, [pause short] and execution unwinds in exact reverse order on the way out. [pause short] Always remember: routing before authentication before authorization. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A S P dot net Core middleware uses an onion execution model, [pause short] allowing components to run code both before and after downstream execution. [pause short]
+
+Calling next of context continues the pipeline, [pause short] while returning without calling next short-circuits the request. [pause short]
+
+Built-in features like exception handling, H T T P S redirection, static files, routing, authentication, and authorization are all middleware components. [pause short]
+
+Component order in Program dot C S is critical and driven by dependencies between stages, [pause short] especially with routing, authentication, and authorization. [pause short]
+
+Middleware handles broad, pipeline-wide H T T P concerns. [pause short] When you need M V C or endpoint-specific details, use filters instead. [pause short]
+
+That's the end of this lesson on middleware. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,93 @@
+Filters. [pause short] By the end of this lesson, you'll know how to use filters to run code around your controller actions and why they're different from middleware. [pause short]
+
+Middleware, which we looked at in the last lesson, sees every request. [pause short] It sees a request and a response, but it doesn't know what's happening inside your app. [pause short] It has no idea that a specific controller is about to run or what data it's using. [pause short] That's by design. [pause short] Middleware works on the raw H T T P pipeline. [pause short]
+
+But sometimes you need that extra information. [pause short] You might want to log exactly which action ran and what data was passed to it. [pause short] You might want to stop a request before the action runs if the data is invalid. [pause short] Or you might want to change the result right before it's sent out. [pause short] Plain middleware can't see those things. [pause short] That's exactly the gap filters fill. [pause short] In this lesson, we'll learn about the five kinds of filters, where they run, and how they compare to the newer style for minimal A P Is. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a simple explanation. [pause short] A filter is a piece of code that runs at a specific point when a controller action is happening. [pause short] It can run before the action, after it, when it throws an error, or when the result is being turned into a response. [pause short] Unlike middleware, a filter has direct access to M V C information. [pause short] It knows which action is about to run, what data was sent to it, and whether that data passed its validation rules. [pause short]
+
+Now for a technical definition. [pause short] Filters are parts of the A S P dot net Core M V C framework. [pause short] They work by implementing special interfaces. [pause short] You can apply them to a single method, a whole controller class, or even the entire app. [pause short] Under the hood, they execute inside the endpoint that routing matched. [pause short] From the view of the middleware pipeline, running a controller action is just one big step, and the filter pipeline is what happens inside that step. [pause short]
+
+Let's compare middleware and filters. [pause short] Middleware operates on the whole H T T P pipeline. [pause short] It doesn't know about M V C and only sees the raw H T T P context. [pause short] It runs for every request. [pause short] Its order is based on when you register it in Program dot C S. [pause short] Filters operate specifically inside the M V C action pipeline. [pause short] They are M V C aware and see the action and its data. [pause short] They only run for requests handled by a controller action. [pause short] Their order depends on the type of filter and how broadly you applied it. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem filters solve. [pause short] Imagine you want to log every action call along with the data passed to it. [pause short] Middleware only has the raw request. [pause short] It can see the U R L path, but it doesn't know that the path maps to a specific create method on an orders controller. [pause short] It doesn't know what data was actually bound to that method. [pause short] That information doesn't exist yet when middleware runs. [pause short] It's only produced deeper inside the framework. [pause short]
+
+The solution is to have hooks inside the action pipeline. [pause short] M V C exposes its own internal process as a set of extension points called filters. [pause short] Because filters run inside the M V C machinery, they get first-class access to everything M V C already knows. [pause short] You get to see the action details and the data without having to do the hard work yourself. [pause short]
+
+[pause long] The big picture. [pause short]
+
+There are five filter types, each owning one stage of the journey. [pause short]
+
+First are authorization filters. [pause short] They run first and decide if the current user is allowed to call the action. [pause short] They can stop the request immediately with a four zero one or four zero three error. [pause short]
+
+Second are resource filters. [pause short] They run next and wrap almost everything after them. [pause short] They're useful for stopping early, like serving a cached response directly to save time. [pause short]
+
+Third is model binding. [pause short] This isn't a filter itself, but it happens here. [pause short] It's where the framework turns the request data into objects your code can use. [pause short]
+
+Fourth are action filters. [pause short] These wrap the actual call to your action method. [pause short] They see the data before the action runs and the result immediately after. [pause short]
+
+Fifth, your action method runs. [pause short] This is your own controller code doing its job. [pause short]
+
+Sixth are exception filters. [pause short] These only run if something threw an error earlier in the pipeline. [pause short] They get a chance to handle the error before it goes back up to the middleware. [pause short]
+
+Seventh are result filters. [pause short] They wrap the execution of the result. [pause short] This is the step that actually writes the response, like turning an object into a jason file. [pause short]
+
+[pause long] How it works. [pause short]
+
+Here's how you write and apply a filter. [pause short]
+
+First, you implement an interface or use a base class. [pause short] On the page, there's a class called Timing Filter Attribute that inherits from Action Filter Attribute. [pause short] It overrides two methods: On Action Executing for code that runs before, and On Action Executed for code that runs after. [pause short]
+
+Second, you apply it. [pause short] You can put the Timing Filter attribute on a controller class to apply it to every action inside. [pause short] Or you can add it globally in Program dot C S so it runs for every controller in the app. [pause short]
+
+Third, the framework takes over. [pause short] You never call a filter directly. [pause short] The M V C action invoker runs each filter at exactly the right stage. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at an action filter that logs the name of the action and the data it's using. [pause short] The class is called Log Arguments Filter. [pause short] Inside the On Action Executing method, it gets the action name and joins all the arguments into a string. [pause short] Then it logs that information. [pause short] After the action finishes, the On Action Executed method logs that it's done and what kind of result it produced. [pause short] This works because the filter has access to M V C concepts that middleware doesn't even know about yet. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A classic way to handle invalid data was using an action filter. [pause short] On the page, a class called Validate Model State Attribute checks if the data is valid before the action runs. [pause short] If the data isn't valid, it sets the result to a Bad Request. [pause short] This short-circuits the process, so your actual action code never even runs. [pause short] This is a smart way to handle validation because it needs information that only exists after model binding is finished. [pause short]
+
+Minimal A P Is don't use controllers, so these classic M V C filters don't apply to them. [pause short] Instead, they use something called I Endpoint Filter. [pause short] It does similar things like logging and short-circuiting but is designed for the newer style of A P Is. [pause short] We'll cover that in more detail in the next lesson. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+From the view of middleware, a controller action is just one opaque step. [pause short] The middleware pipeline calls into the matched endpoint, and everything inside M V C, including the filters, runs as one big block. [pause short]
+
+Filters follow a specific order. [pause short] They run by type first, then by scope. [pause short] This means global filters run first, then controller level, then action level. [pause short] When the action finishes, they run in the reverse order. [pause short]
+
+If you set a result in an authorization, resource, or action filter, it short-circuits the rest of the pipeline. [pause short] It's just like when middleware doesn't call the next step. [pause short] It skips the rest of the filters and the action method, and goes straight to sending the response. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+People often think filters are just fancy middleware. [pause short] They're similar, but they work at different layers. [pause short] Middleware runs for every request before the app even knows which part will handle it. [pause short] Filters only run for controller actions and have access to data that middleware can't see. [pause short]
+
+There's also confusion between authorization filters and the Use Authorization middleware. [pause short] The middleware is the modern way to handle security for both controllers and minimal A P Is. [pause short] Authorization filters are an older M V C way of doing things. [pause short] Nowadays, using the middleware with the Authorize attribute is the standard recommendation. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using a filter when middleware is a better fit. [pause short] If you're doing something like global logging or handling static files that doesn't need to know about controller actions, use middleware. [pause short] It's simpler and works for everything. [pause short]
+
+The second mistake is thinking filters work on minimal A P Is. [pause short] They don't. [pause short] Classic filters are only for controllers. [pause short] For minimal A P Is, you'll need to use those endpoint filters instead. [pause short]
+
+The third mistake is using the wrong type of filter. [pause short] If you're doing something expensive like a cache check, don't use an action filter. [pause short] That runs after the work of model binding is already done. [pause short] Use a resource filter instead, because it runs earlier and saves that unnecessary effort. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's a simple guide to choosing the right tool. [pause short] Use middleware if your code applies to most requests and doesn't need to know about specific actions. [pause short] Use M V C filters if you're using controllers and need to see the data being passed to them. [pause short] Use endpoint filters if you're using minimal A P Is and need that same kind of control. [pause short] A good rule of thumb is to ask if you need to know which action is running. [pause short] If the answer is no, write middleware. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of middleware as seeing the whole request without knowing the details. [pause short] Filters see the specific action and its data. [pause short] The order goes from Authorization to Resource, then model binding, then Action, then your code runs, followed by Exception if needed, and finally Result. [pause short] Remember that if you're not using controllers, you don't use classic filters. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Filters let you hook into specific points around a controller action. [pause short] They have five types: Authorization, Resource, Action, Exception, and Result. [pause short] They have access to M V C details like bound arguments and validation that middleware doesn't see. [pause short] While middleware works on the whole pipeline, filters work only inside the M V C part of your app. [pause short] For minimal A P Is, you'll use endpoint filters instead. [pause short] Choosing the right one depends on whether you need to be action-aware or not. [pause short]
+
+That's the end of this lesson on filters. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

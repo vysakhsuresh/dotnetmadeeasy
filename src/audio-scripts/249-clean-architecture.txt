@@ -1,0 +1,153 @@
+Clean Architecture. [pause short] In this lesson, you'll learn how to take the idea of Dependency Inversion, [pause short] and scale it up from a single class's constructor to the structure of your entire application. [pause short]
+
+Think back to what we covered earlier on Dependency Inversion. [pause short] In that lesson, an order fulfillment service depended on an interface for inventory, [pause short] never on a concrete sequel repository. [pause short] The high-level business policy never mentioned the low-level, technology-specific detail. [pause short] That was Dependency Inversion applied to one single constructor. [pause short]
+
+Now let's ask a much bigger question. [pause short] What if that exact same rule, [pause short] that dependencies point toward abstractions and never toward swappable details, [pause short] governed the layout of your whole codebase? [pause short] Every folder, every project reference, [pause short] and every decision about which file can import another file? [pause short]
+
+That's Clean Architecture. [pause short] It's the same core idea, [pause short] applied at the scale of an entire application, [pause short] with one strict, non-negotiable rule about which way dependencies are allowed to point. [pause short] In this lesson, you'll learn its concentric-circles model, [pause short] the Dependency Rule that makes it all work, [pause short] and how to build a concrete slice of it, [pause short] from a domain entity to an infrastructure class that the domain never even sees. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Clean Architecture is a way of organizing an application into layers, [pause short] arranged like concentric circles. [pause short] The innermost circle holds your most important, most stable code, [pause short] which is your actual business rules. [pause short] Every layer further out holds progressively more replaceable, technology-specific details. [pause short] The rule that makes it work is simple: [pause short] code in an inner circle is never allowed to know that an outer circle exists. [pause short]
+
+Now for the technical definition, which breaks the application into four rings. [pause short]
+
+At the very center is the Domain, or Entities layer. [pause short] This holds your core business objects and the rules that govern them, [pause short] like an Order, a Product, [pause short] or the rule that an order can't ship with zero items. [pause short] This layer has zero dependencies on anything outside. [pause short] No E F Core, no A S P dot net Core, [pause short] and no framework packages of any kind. [pause short]
+
+The next ring out is the Application, or Use-Cases layer. [pause short] This orchestrates domain objects to carry out specific application tasks, [pause short] like placing an order or cancelling a shipment. [pause short] This is where your workflow steps live, [pause short] calling into the domain and into abstractions that the inside layers define. [pause short]
+
+Further out is the Infrastructure layer. [pause short] This holds the technology-specific details, [pause short] like an E F Core D B Context, an H T T P client calling an external payment provider, [pause short] or an email sender. [pause short] This is where classes like a sequel order repository actually live. [pause short]
+
+And the outermost ring is the Presentation, or user interface layer. [pause short] This contains A S P dot net Core controllers, minimal A P I endpoints, [pause short] command-line tools, or a mobile client's networking layer. [pause short] It's whatever drives the application from the outside world. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem, the need, and the solution. [pause short]
+
+The problem is that without an enforced structure, [pause short] business logic drifts into wherever it feels convenient at the moment. [pause short] A controller action starts checking business rules. [pause short] A class that talks directly to the database also starts sending emails. [pause short] Over time, the core business rules become so tangled up with frameworks, databases, and third-party tools [pause short] that you can't separate them. [pause short]
+
+The need is for an explicit, structural guarantee, [pause short] not just a convention developers try to remember. [pause short] You need your business rules to stay completely independent of any specific framework, database, or external service, [pause short] so they can be understood, tested, and changed without dragging heavy infrastructure along for the ride. [pause short]
+
+The solution is to arrange the application in layers, [pause short] and strictly enforce one rule across all of them: [pause short] dependencies only ever point inward, toward the domain. [pause short] That is Clean Architecture's Dependency Rule. [pause short]
+
+[pause long] The big picture and the Dependency Rule. [pause short]
+
+Here's the one rule that makes this whole architecture work. [pause short] Dependencies only ever point inward. [pause short] An outer layer may depend on an inner layer. [pause short] But an inner layer must never depend on an outer layer. [pause short]
+
+The Domain layer doesn't know E F Core exists. [pause short] It doesn't reference D B Context, H T T P Client, [pause short] or any framework type at all. [pause short] Not even as a compiled package reference, [pause short] let alone actual code calling into it. [pause short]
+
+This isn't a vague suggestion to keep things mostly clean. [pause short] It's an absolute structural rule. [pause short] If an order file in your Domain project imports Microsoft dot Entity Framework Core, [pause short] or accepts a D B Context in a method, [pause short] the rule is broken, [pause short] no matter how convenient that reference seemed at the time. [pause short]
+
+So here's what is allowed and what's forbidden. [pause short] Infrastructure is allowed to reference the Domain and Application layers. [pause short] Presentation is allowed to reference Application. [pause short] Application is allowed to reference Domain. [pause short] But Domain is forbidden from referencing E F Core, A S P dot net Core, or anything outside. [pause short] Application is forbidden from referencing Infrastructure directly. [pause short] And Domain is forbidden from referencing Application. [pause short]
+
+[pause long] How it works. [pause short]
+
+This uses the same trick as Dependency Inversion, just at a larger scale. [pause short] Let's trace how the domain gets database storage without depending on E F Core, across four steps. [pause short]
+
+Step one: the domain layer defines what it needs as an interface that it owns. [pause short] An interface called I Product Repository is declared right inside the Domain or Application layer. [pause short] The abstraction belongs conceptually to the inside. [pause short]
+
+Step two: the application layer depends only on that interface. [pause short] A use-case class takes I Product Repository through its constructor, [pause short] never a concrete E F Product Repository, and never a D B Context. [pause short]
+
+Step three: the infrastructure layer implements that interface. [pause short] It defines E F Product Repository, which implements I Product Repository. [pause short] The Infrastructure project references the Domain project, [pause short] so the arrow points inward, from the concrete detail toward the abstraction, [pause short] not the other way around. [pause short]
+
+Step four: the composition root is the only place that wires the real types together. [pause short] In Program dot C S, [pause short] a single line registers that when an I Product Repository is requested, the system should supply an E F Product Repository. [pause short] That's the only place in the entire solution where the abstraction and its concrete infrastructure implementation are ever named together. [pause short] Inside Domain and Application, that pairing never appears. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at how a Product works across three separate projects. [pause short]
+
+First, in the Domain project, which references nothing except the standard base class library. [pause short] We have a Product class with an ID, a Name, and a Price. [pause short] Its constructor checks that the name isn't blank, and that the price isn't negative. [pause short] Those are genuine domain rules, enforced right inside the entity. [pause short] In the same project, we declare an interface called I Product Repository, [pause short] with two methods: Get By Id Async, and Add Async. [pause short]
+
+Second, in the Application project, which references only Domain. [pause short] We have a class called Create Product Use Case. [pause short] Its constructor accepts an I Product Repository. [pause short] When its Execute Async method runs with a name and a price, [pause short] it creates a new Product, saves it through the repository interface, [pause short] and returns the new product's ID. [pause short]
+
+Third, in the Infrastructure project, which references Domain, Application, and E F Core. [pause short] Here we have E F Product Repository, which takes a Shop D B Context and implements I Product Repository. [pause short] Its methods call Find Async and Add Async on the D B Context. [pause short]
+
+And finally, in the Presentation project, right inside Program dot C S, [pause short] we configure the dependency injection container. [pause short] We register E F Product Repository for I Product Repository, [pause short] and register the Create Product Use Case. [pause short]
+
+Notice the result. [pause short] Product dot C S doesn't mention E F Core anywhere. [pause short] You could delete the entire Infrastructure project, [pause short] and Product dot C S would still compile without a single error. [pause short] That's the Dependency Rule made real: [pause short] your most important business rules survive untouched, [pause short] even if you throw away and replace the entire database layer. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's trace a complete checkout flow across all four layers. [pause short]
+
+In the Domain layer, you have Order, Order Line, the rule that an order must have at least one line, [pause short] and the I Order Repository interface. [pause short] It references nothing outside the base class library. [pause short]
+
+In the Application layer, you have Place Order Use Case. [pause short] It checks inventory through an inventory interface, [pause short] charges payment through a payment gateway interface, [pause short] and saves the order through the order repository interface. [pause short] It references only Domain. [pause short]
+
+In the Infrastructure layer, you have the concrete classes: [pause short] E F Order Repository, Stripe Payment Gateway, and an S M T P email notifier. [pause short] It references Application and Domain. [pause short]
+
+In the Presentation layer, an Orders Controller receives an incoming request [pause short] and calls Place Order Use Case. [pause short] It references Application. [pause short]
+
+Notice that the controller in Presentation doesn't touch the E F repository or the Stripe gateway directly. [pause short] And the use case only talks to interfaces owned by the domain. [pause short] If your company switches payment providers from Stripe to a different vendor, [pause short] you write one new Infrastructure class, [pause short] change one registration line in Program dot C S, [pause short] and you don't touch Order, Place Order Use Case, or Orders Controller at all. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the Domain layer as the actual law being interpreted inside a courthouse. [pause short] The legal principles that decide a case don't change just because the building updated its electrical wiring, [pause short] switched from paper files to digital records, [pause short] or hired a new security company for the metal detectors. [pause short] The law is written in terms of legal rights and duties, [pause short] not specific vendor hardware. [pause short]
+
+The electricians, I T staff, and security guards are the Infrastructure layer. [pause short] They must work within rules the law sets out. [pause short] They don't get to rewrite legal codes just to make their equipment easier to install. [pause short]
+
+And the public entrance, the clerk's counter, and the courtroom benches are the Presentation layer. [pause short] That's how people interact with the courthouse, [pause short] but the layout of the doors doesn't dictate what the law says. [pause short] Swap out the records system, or change the security contractor, [pause short] and the law itself remains untouched, [pause short] because it was never tied to them in the first place. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+How does dot net actually enforce this rule, or fail to enforce it? [pause short]
+
+First, project references are your primary enforcement tool. [pause short] You split the solution into separate C S proj projects: [pause short] Domain, Application, Infrastructure, and Web. [pause short] Then, you never give Domain a project reference to Infrastructure. [pause short] If a developer tries to import E F Core inside Product dot C S, [pause short] the build fails immediately, [pause short] because the Domain project doesn't even have that package installed. [pause short] This turns the Dependency Rule into a hard compiler error, [pause short] rather than something you hope people remember during code reviews. [pause short]
+
+Second, without separate projects, the rule is only a convention. [pause short] If you put everything in one project with folders like slash Domain and slash Infrastructure, [pause short] nothing stops a file in Domain from adding a using statement for E F Core. [pause short] The compiler will happily allow it. [pause short] Teams that keep one project often write automated architecture tests [pause short] that scan the codebase and fail the build if forbidden references slip in. [pause short]
+
+Third, the composition root is where all the arrows finally meet. [pause short] At runtime, something still has to create the concrete E F Product Repository and supply it to the code that needs it. [pause short] Clean Architecture doesn't get rid of that need. [pause short] It just moves it entirely to Program dot C S, [pause short] so that all coupling happens in one controlled spot, instead of being scattered throughout your business logic. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, people often think Clean Architecture is a completely new concept. [pause short] It isn't. [pause short] It takes the Dependency Inversion Principle, which says that high-level modules shouldn't depend on low-level modules, [pause short] and applies it to an entire application's folder and project structure. [pause short] Saying that the Domain shouldn't depend on Infrastructure, [pause short] but both should depend on interfaces owned by the inside, [pause short] is word for word the same principle, just applied at project scale. [pause short]
+
+Second, people wonder how the Application layer differs from the Domain layer. [pause short] They're related, but distinct. [pause short] Domain holds the core business objects and rules, [pause short] such as what makes an order valid. [pause short] Application holds the workflows that orchestrate those objects, [pause short] like the exact steps to charge a card and send a receipt. [pause short] Domain rules rarely change, [pause short] while application workflows evolve more frequently as business processes change. [pause short] Smaller projects sometimes combine them into one project, [pause short] but keeping their roles clear in your head is what matters. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is adding database attributes or database-friendly shapes to a domain entity, just this once. [pause short] You might see someone add a Table attribute from E F Core, [pause short] or give an entity an empty constructor and open setters just to please a database tool, [pause short] even when business rules say those values should be protected. [pause short] That lets infrastructure concerns pollute the domain. [pause short] Keep your entity driven strictly by business rules, [pause short] and use E F Core's fluent configuration inside the Infrastructure layer to map it to the database table. [pause short]
+
+The second mistake is letting the Application layer reference Infrastructure directly, just for one repository. [pause short] For example, having a use case take an E F Product Repository directly in its constructor, instead of I Product Repository. [pause short] That single exception breaks the Dependency Rule, [pause short] and locks your workflow straight to E F Core. [pause short] Every dependency the Application layer takes must be an abstraction defined on the inside. [pause short]
+
+The third mistake is applying the full ceremony of Clean Architecture to a tiny application. [pause short] Splitting a small internal tool with five screens into four separate C S proj projects, [pause short] with multiple interfaces and wiring layers, [pause short] is massive overhead when the app is maintained by one person and will never change its database. [pause short] Choose the right tool for the job. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's look at how to decide. [pause short]
+
+For a large, long-lived application with complex business rules and multiple developers, [pause short] lean toward full Clean Architecture, [pause short] using separate projects and strict enforcement. [pause short]
+
+If your business rules genuinely need to outlive a specific database or framework, [pause short] Clean Architecture is built exactly for that. [pause short]
+
+For a small internal tool, a prototype, or a project with a single developer and little complexity, [pause short] skip the multi-project ceremony. [pause short] A well-organized single project with clear folders is honest, simple, and sufficient. [pause short]
+
+And never use it just because someone told you that every professional app must use Clean Architecture. [pause short] That's a blanket rule trap. [pause short]
+
+Here's the rule of thumb. [pause short] The underlying discipline of the Dependency Rule, [pause short] keeping business logic free from framework details, [pause short] is worth practicing on every project. [pause short] But the full multi-project structure earns its keep specifically on larger systems [pause short] that actually benefit from isolated layers and swappable infrastructure. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Domain is the center: [pause short] the most stable code, with no outside dependencies at all. [pause short]
+
+Application orchestrates the domain, [pause short] depending only on Domain and its own abstractions. [pause short]
+
+Infrastructure and Presentation are the details: [pause short] technology-specific, swappable, and pointing inward. [pause short]
+
+The Dependency Rule means arrows only point inward, [pause short] an inner layer never knows an outer layer exists. [pause short] It's Dependency Inversion, [pause short] applied to a whole application's file structure instead of one class's constructor. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Clean Architecture arranges an app into concentric layers, [pause short] with Domain and Entities at the center, [pause short] Application and Use Cases around them, [pause short] and Infrastructure and Presentation on the outer edges. [pause short]
+
+The Dependency Rule states that dependencies only ever point inward. [pause short] The Domain layer never references E F Core, A S P dot net Core, or any external framework. [pause short]
+
+This is the Dependency Inversion Principle scaled up across an entire architecture. [pause short]
+
+Using separate C S proj projects, with references pointing only inward, [pause short] is the best way to make the compiler enforce this rule automatically. [pause short]
+
+And remember, it earns its cost on large, complex systems with multi-person teams, [pause short] but adds unnecessary friction to small, simple projects. [pause short]
+
+That's the end of this lesson on Clean Architecture. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,149 @@
+The Observer pattern. [pause short] By the end of this lesson, you'll know the textbook names for a pattern you've already been using, [pause short] how C sharp's event keyword implements it, [pause short] and where else in dot net the exact same idea appears. [pause short]
+
+You've actually been implementing this pattern since lesson one hundred and five. [pause short] Today we're just giving it its formal name. [pause short] Back in lesson one hundred and five, [pause short] you learned about the event keyword as a controlled way for a class to announce that something happened. [pause short] Lesson one hundred and six built the full standard event pattern, [pause short] with custom Event Args, a protected virtual On method, [pause short] and multiple subscribers reacting to an event. [pause short] Then lesson one hundred and ninety-two took that idea further with an Event Aggregator, [pause short] decoupling publishers and subscribers so neither side knows the other exists. [pause short]
+
+Every single one of those lessons was teaching you a concrete C sharp implementation [pause short] of a pattern with a formal name: [pause short] the Observer pattern. [pause short] It's a Behavioral design pattern, [pause short] and you already know how to use it. [pause short] This lesson connects the dots. [pause short] We'll look at the classic Gang of Four shape behind what you've been writing, [pause short] and see where else in dot net the exact same idea shows up. [pause short]
+
+By the end, you'll know the textbook Subject and Observer terminology, [pause short] see precisely how C sharp's event keyword implements it, [pause short] and recognize I Observable of T and I Observer of T, [pause short] the interfaces behind Rx dot net, [pause short] as another concrete implementation of the same idea. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] The Observer pattern defines a one-to-many relationship between objects. [pause short] When one object's state changes, [pause short] all its registered dependents are notified automatically. [pause short] The object being watched doesn't need to know anything specific about who's watching. [pause short] It just keeps a list of watchers, [pause short] and tells them when something happens. [pause short]
+
+Now for the classic technical definition, [pause short] which comes from the Gang of Four, or G o F for short. [pause short] The original pattern defines two main roles. [pause short]
+
+First is the Subject, also known as the Observable. [pause short] It maintains a list of registered Observers, [pause short] provides a way to attach or subscribe, and detach or unsubscribe, [pause short] and calls a Notify method on every registered Observer when its own state changes. [pause short] Crucially, it doesn't know the concrete type of any Observer, [pause short] only that each watcher satisfies the Observer contract. [pause short]
+
+Second is the Observer. [pause short] It implements an Update method that the Subject can call. [pause short] It registers itself with any Subject it wants to watch, [pause short] and reacts however it wants when notified. [pause short] The Subject doesn't care what the Observer does next. [pause short]
+
+Here's the key realization. [pause short] You already know a C sharp native implementation of this pattern. [pause short] C sharp's event keyword IS the Observer pattern, built directly into the language. [pause short] The class declaring an event is the Subject. [pause short] Every method that subscribes using plus equals is registering an Observer. [pause short] The multicast delegate's invocation list is the Subject's list of registered Observers. [pause short] You've been building Subject and Observer relationships all along, [pause short] just using C sharp terms like event, plus equals, and Event Handler [pause short] instead of G o F terms like Subject, Attach, and Notify. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why we need Observer, consider what happens without it. [pause short] If a class needs to react to something happening elsewhere, [pause short] it has two bad options. [pause short] It can poll repeatedly to ask if something happened yet, [pause short] or the source object has to call every interested class directly by name. [pause short]
+
+On the page, there's an example of an Order Shipping Service written without Observer. [pause short] It holds hardcoded references to an Email Notifier, an Analytics Logger, and an Inventory Sync. [pause short] When an order is marked as shipped, [pause short] the shipping service directly calls methods on all three objects, one by one. [pause short] Every time a new class wants to know about shipped orders, [pause short] you have to edit the shipping service class itself. [pause short] That creates tight coupling to every consumer it happens to know about today. [pause short]
+
+Let me break down the problem, need, and solution step by step. [pause short]
+
+The problem is that the object whose state changes has to know, by name, every single class that cares, [pause short] causing tight coupling that grows worse with every new consumer. [pause short]
+
+The need is a way for the source object to announce that something happened generically, [pause short] letting interested parties register themselves without the source ever needing to know their concrete types. [pause short]
+
+The solution is the Observer pattern. [pause short] The Subject maintains a list of registered Observers and notifies all of them, [pause short] without ever knowing their concrete types. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the textbook shape with C sharp's event keyword side by side. [pause short]
+
+In classic G o F code, you define an I Observer interface with an Update method taking an order. [pause short] Then you build an Order Subject class with a private list of Observers. [pause short] It has an Attach method that adds an Observer to the list, [pause short] and a Notify method that loops through the list and calls Update on each one. [pause short]
+
+In C sharp, you write the exact same thing with an event. [pause short] Your Order Shipping Service declares an OrderShipped event. [pause short] An OnOrderShipped method calls OrderShipped null conditional dot Invoke. [pause short] And MarkShipped calls OnOrderShipped with the event args. [pause short]
+
+These two approaches are the exact same pattern. [pause short] Adding an observer to a list and subscribing with plus equals both register a watcher. [pause short] Looping through the list and calling null conditional dot Invoke both notify every registered watcher. [pause short] C sharp gives you the entire Subject bookkeeping for free, [pause short] thanks to the compiler-generated multicast delegate behind every event field. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's map the G o F vocabulary onto what you already know in C sharp, in five clear steps. [pause short]
+
+Step one: Subject is the class declaring the event. [pause short] For example, Order Shipping Service owns the OrderShipped event field and decides when to raise it. [pause short]
+
+Step two: Attach or Subscribe is the plus equals operator. [pause short] Writing shipping service dot OrderShipped plus equals HandleShipped registers an Observer, [pause short] exactly like adding an item to a list of observers. [pause short]
+
+Step three: The Observer's Update method is your event handler method. [pause short] A method taking sender and OrderShippedEventArgs is your Observer's Update method. [pause short]
+
+Step four: Notify is the raiser calling null conditional dot Invoke. [pause short] When OnOrderShipped calls OrderShipped null conditional dot Invoke, [pause short] it walks the invocation list and calls every registered handler. [pause short] That IS the Subject's Notify loop, generated for you by the compiler. [pause short]
+
+And step five: Detach or Unsubscribe is the minus equals operator. [pause short] Writing shipping service dot OrderShipped minus equals HandleShipped removes the Observer, [pause short] preventing the memory leak we discussed in lesson one hundred and six. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's see multiple Observers listening to one Subject. [pause short]
+
+We start with OrderShippedEventArgs, holding a tracking number string. [pause short] Next is OrderShippingService, which acts as our Subject. [pause short] It has an OrderShipped event, an OnOrderShipped helper method that raises it, [pause short] and a MarkShipped method that triggers the helper. [pause short]
+
+Then we create three independent Observers using plus equals. [pause short] The first subscriber prints an email notification with the tracking number. [pause short] The second prints an analytics log entry. [pause short] The third prints an inventory stock release message. [pause short]
+
+When we call MarkShipped with a tracking number, [pause short] all three handlers run automatically. [pause short] OrderShippingService never mentions Email, Analytics, or Inventory by name. [pause short] That complete decoupling IS the Observer pattern in action. [pause short] If you add a fourth Observer tomorrow, OrderShippingService doesn't change at all. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In lesson one hundred and ninety-two, we looked at the Event Aggregator pattern, [pause short] which takes Observer one step further. [pause short] Instead of subscribing directly to one specific Subject instance, [pause short] publishers and subscribers both depend on an I Event Aggregator interface. [pause short] This shared, decoupled message bus acts as a Subject for the whole application. [pause short]
+
+The I Event Aggregator interface has a Publish method, which acts as Notify by announcing an event to all Observers, [pause short] and a Subscribe method, which acts as Attach by registering an Observer. [pause short] An Analytics Module and a Notification Module can both subscribe to the same event type [pause short] without ever referencing the Order Fulfillment Service publisher directly. [pause short] And the publisher never references either subscriber directly. [pause short]
+
+Where a plain C sharp event field ties Observers directly to one specific Subject instance, [pause short] an event aggregator generalizes the Subject role into a shared bus. [pause short] But the underlying relationship, [pause short] where a state change notifies a list of interested parties, [pause short] is identical. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a YouTube channel. [pause short] The channel is the Subject. [pause short] It doesn't know your name, your email, or anything specific about you. [pause short] It just maintains a list of subscribers. [pause short]
+
+When the creator uploads a new video, that's a state change. [pause short] Every subscriber, acting as an Observer, gets notified automatically. [pause short] The channel owner never has to call each subscriber individually. [pause short] You can subscribe or unsubscribe at any time, [pause short] and the channel's core job of uploading videos never changes based on who's watching. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+The dot net base class library also defines Observer directly as a pair of generic interfaces: [pause short] I Observable of T and I Observer of T. [pause short] These interfaces form the foundation of Reactive Extensions, or Rx dot net. [pause short]
+
+Let's look at how these two interfaces formalize the roles. [pause short]
+
+First, I Observable of T formalizes the Subject role. [pause short] It has one method, Subscribe, which accepts an I Observer of T and returns an I Disposable handle. [pause short] You can dispose that handle whenever you want to unsubscribe. [pause short]
+
+Second, I Observer of T formalizes the Observer role. [pause short] It has three methods: OnNext, which runs when a new item arrives, [pause short] OnError, which runs if an exception occurs, [pause short] and OnCompleted, which runs when the stream ends. [pause short] This is richer than a plain event, [pause short] because it can represent an entire stream ending rather than just a single notification. [pause short]
+
+We won't dive into Rx dot net operators here, [pause short] as that's a larger topic. [pause short] The goal is to recognize I Observable of T and I Observer of T [pause short] as a third concrete dot net implementation of the exact same Subject and Observer relationship, [pause short] built with a stream-oriented contract. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's address two common points of confusion. [pause short]
+
+First: if you use event, are you really using the Observer pattern? [pause short] Yes, absolutely. [pause short] This is the single most important takeaway. [pause short] The Gang of Four terminology predates C sharp's event keyword by years. [pause short] C sharp baked the pattern right into the language, [pause short] using compiler-generated multicast delegates instead of a hand-written list of observers. [pause short] Using event isn't an alternative to Observer, [pause short] it IS Observer expressed with built-in language support. [pause short]
+
+Second: don't confuse Observer with Strategy, which we covered in lesson two hundred and forty-one. [pause short] Both involve a class holding a reference to something interchangeable, [pause short] but the shape is different. [pause short] Strategy is a one-to-one relationship, [pause short] where a context holds exactly one algorithm and calls it to get a result. [pause short] Observer is a one-to-many relationship, [pause short] where a Subject holds a list of Observers and notifies all of them without expecting any return value back. [pause short] It's a broadcast, not a request for an answer. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forgetting to unsubscribe and leaking memory. [pause short] If a short-lived Observer subscribes to a long-lived Subject's event and never unsubscribes, [pause short] the Subject's invocation list keeps a live reference to the Observer forever, [pause short] preventing garbage collection. [pause short] Always pair plus equals with minus equals when the Observer's lifetime is shorter than the Subject's. [pause short]
+
+The second mistake is reaching for a hand-written Subject and I Observer interface pair [pause short] when a plain event already does the job. [pause short] Writing a custom I Observer interface and a hand-rolled list of observers in modern C sharp [pause short] duplicates what event gives you for free. [pause short] Reach for C sharp's built-in event keyword for ordinary in-process notifications. [pause short]
+
+The third mistake is assuming Observer guarantees ordering or error isolation between handlers. [pause short] A plain multicast delegate invokes handlers sequentially in the order they subscribed. [pause short] If one handler throws an unhandled exception, [pause short] it will, by default, stop remaining handlers from running. [pause short] If handler independence or error isolation matters, [pause short] you must build that deliberately, [pause short] such as wrapping each handler call in its own try catch block, [pause short] or using a dedicated event aggregator that isolates failures. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use Observer whenever one or more parts of your application [pause short] need to react to state changes in another part, [pause short] without that source part needing to know who's reacting. [pause short] U I updates, logging, analytics, cache invalidation, and notification fan-out are classic cases. [pause short]
+
+Use plain C sharp events for straightforward, in-process notifications with one Subject. [pause short] That's the right default almost every time. [pause short]
+
+Use an event aggregator when publishers and subscribers shouldn't hold direct references to each other at all, [pause short] especially across feature or module boundaries. [pause short]
+
+And reach for I Observable of T and Rx dot net [pause short] when you specifically need to compose, filter, or combine streams of notifications over time. [pause short]
+
+When is it overkill? [pause short] A direct method call is simpler and clearer when there's exactly one fixed, always-present consumer that will never change. [pause short] Observer's value comes specifically from not knowing, or needing to care, who is listening. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The Subject is the class that owns an event field and decides when to raise it. [pause short]
+
+An Observer is anything subscribed with plus equals, waiting to be notified. [pause short]
+
+Attach, Notify, and Detach map directly to plus equals, null conditional dot Invoke, and minus equals. [pause short]
+
+Remember: you've been implementing Observer since lesson one hundred and five. [pause short] Event IS the pattern, not a substitute for it. [pause short]
+
+I Observable of T and I Observer of T, the base of Rx dot net, [pause short] is a second, richer, stream-oriented implementation of the same idea. [pause short]
+
+And finally, Observer is one-to-many and broadcasts with no return value, [pause short] while Strategy is one-to-one and returns a result. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Observer defines a one-to-many relationship: [pause short] a Subject maintains a list of Observers and notifies all of them when its state changes, [pause short] without knowing their concrete types. [pause short]
+
+C sharp's event keyword and multicast delegates ARE a built-in implementation of Observer. [pause short] Plus equals is Attach, null conditional dot Invoke is Notify, and minus equals is Detach. [pause short]
+
+An Event Aggregator generalizes the Subject role into a shared bus, [pause short] decoupling publishers and subscribers even further. [pause short]
+
+I Observable of T and I Observer of T, the foundation of Rx dot net, [pause short] offer a second, stream-oriented implementation of the same relationship for values over time. [pause short]
+
+And the key takeaway is that you already know how to use this pattern. [pause short] Now you know its name, its classic textbook shape, [pause short] and where else in dot net the exact same idea shows up. [pause short]
+
+That's the end of this lesson on the Observer pattern. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

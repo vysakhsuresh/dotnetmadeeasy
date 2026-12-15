@@ -1,0 +1,147 @@
+JSON Web Tokens, or J W Ts. [pause short] By the end of this lesson, you'll know what a J W T actually contains, [pause short] why signed tokens aren't secret tokens, [pause short] and how to set up A S P dot net Core to verify them on every request. [pause short]
+
+Here's the single most important fact in this whole lesson. [pause short] A J W T's sealed against tampering, [pause short] but it isn't sealed against reading. [pause short] Mixing those two up's the biggest mistake you can make with it. [pause short]
+
+If you paste any J W T into a plain base sixty-four decoder, with no secret key and no special software, [pause short] its payload comes right back out as plain, readable jason text. [pause short] Try it with a real one right now if you've got one handy. [pause short] Because a J W T looks like a long, random string of characters, [pause short] it's tempting to assume it's encrypted. [pause short] It isn't. [pause short] Standard J W Ts're signed, not encrypted, by default. [pause short] That single fact's the most important thing to get right today. [pause short]
+
+In our previous lesson, we introduced token-based authentication conceptually. [pause short] The client sends a token, typically in an Authorization Bearer header, [pause short] and the server trusts what's inside it. [pause short] Today, we're looking at the specific, extremely common token format that plays that role in modern A P Is, [pause short] JSON Web Tokens. [pause short] We'll see exactly what's inside one, [pause short] why it's genuinely valuable despite being readable by anyone who holds it, [pause short] and how to configure A S P dot net Core to verify one on every request. [pause short]
+
+We'll cover the precise three-part J W T structure, [pause short] the signed versus encrypted distinction and why it matters, [pause short] how J W Ts enable real stateless authentication, [pause short] configuring Add J W T Bearer, [pause short] and expiration plus refresh tokens at a conceptual level. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A J W T, or JSON Web Token,'s a compact, text-based token that carries a set of claims. [pause short] Remember, claims're facts about an identity, [pause short] packaged together with a cryptographic signature. [pause short] The server that issues it signs it with a secret key it controls. [pause short] Later on, any server that trusts that key can verify the signature's genuine and hasn't been altered, [pause short] without needing to look anything up in a database. [pause short]
+
+Now for the technical definition. [pause short] A J W T's a string made of exactly three base sixty-four U R L encoded segments, separated by dots. [pause short] That's header, dot, payload, dot, signature. [pause short]
+
+The header's a small jason object describing the token, [pause short] most importantly which signing algorithm was used, like H S two fifty-six. [pause short]
+
+The payload's a jason object holding the actual claims. [pause short] That includes who the token represents, when it expires, and any application-specific data the issuer chose to include. [pause short]
+
+The signature's computed by the issuing server over the header and payload, [pause short] using a signing key only the issuer and its trusted servers know. [pause short] Anyone with the token can verify the signature using the matching key, [pause short] but nobody without the signing key can produce a valid signature for a modified payload. [pause short]
+
+Base sixty-four U R L encoding isn't encryption. [pause short] It's a reversible text encoding, just using a U R L safe character set. [pause short] Decoding it requires no key and no secret at all. [pause short]
+
+So, what's signing actually give you? [pause short] First, tamper-evidence. Any change to the payload invalidates the signature. [pause short] Second, confidence the claims genuinely came from the issuer. [pause short] Third, it's verifiable by anyone holding the correct verification key. [pause short]
+
+What doesn't signing give you? [pause short] It doesn't give you confidentiality. The payload's plainly readable by anyone with the token. [pause short] It doesn't offer any protection if a secret's placed in the payload. [pause short] And it doesn't protect the payload from being read after interception, or by the holder itself. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem session lookups cause when scaling across many servers. [pause short] Traditional server-side sessions store identity information on the server, [pause short] keyed by a session I D the client holds. [pause short] That means every request needs a lookup against a database or shared cache just to figure out who's calling. [pause short] That shared state's got to be reachable from every server instance, [pause short] which gets awkward once an A P I's running behind a load balancer across many machines. [pause short]
+
+Here's the need. [pause short] We need a way for a client to carry self-contained proof of its own identity, [pause short] so any server instance, with no shared session store and no database round-trip, [pause short] can independently verify that proof and trust the claims inside it on every request. [pause short]
+
+The solution's J W Ts. [pause short] Because the token's cryptographically signed, [pause short] any server holding the corresponding verification key can check that signature locally. [pause short] That's pure computation, with no network call and no shared state. [pause short] If it's valid, the server trusts every claim inside without asking anyone else to confirm it. [pause short] This's genuinely called stateless authentication. [pause short] The server issuing the token doesn't need to remember it afterward, [pause short] and any server verifying it doesn't need to ask the issuer if it's still good. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's walk through the three segments when they're decoded. [pause short]
+
+A raw token starts as three base sixty-four U R L encoded segments, separated by dots. [pause short] When you decode each segment, here's what comes out. [pause short]
+
+The header decodes into plain, readable jason text showing the algorithm and type. [pause short]
+
+The payload decodes into plain, readable jason text showing claims like the subject I D and the user's role. [pause short] Zero effort and zero secrets're required to read both of these parts. [pause short]
+
+The signature decodes into raw bytes. [pause short] This's the only part where the cryptographic key comes into play, [pause short] to produce and verify the signature, never to hide the other two parts. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace issuing and verifying a J W T step by step. [pause short]
+
+Step one: the client authenticates, for example by submitting a valid username and password. [pause short] The server verifies the credentials through a password hash check. [pause short]
+
+Step two: the server issues a signed J W T. [pause short] In C sharp, you create an array of Claim objects, [pause short] such as a subject claim with the user I D and a role claim set to Admin. [pause short] Then you construct a JwtSecurityToken object, [pause short] passing the issuer, audience, claims, an expiration time set to fifteen minutes from now, [pause short] and signing credentials using your secret key and HmacSha256. [pause short] Finally, a JwtSecurityTokenHandler writes the token out as a string. [pause short]
+
+Step three: the client stores it and sends it on every subsequent request. [pause short] It sets the Authorization header to Bearer followed by the token string, [pause short] like GET slash api slash orders. [pause short]
+
+Step four: the server verifies the signature and expiration with no database lookup needed. [pause short] The J W T bearer authentication handler, registered via AddJwtBearer, [pause short] recomputes the expected signature using the same key and compares it to the token's signature. [pause short] It also checks the expiration claim against the current time. [pause short] If both check out, the claims inside're trusted as-is, [pause short] and a ClaimsPrincipal's built directly from them. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let me show you how to configure A S P dot net Core to accept and verify J W Ts. [pause short]
+
+In builder dot Services, you call AddAuthentication with JwtBearerDefaults dot AuthenticationScheme, [pause short] then call AddJwtBearer. [pause short] Inside options, you set TokenValidationParameters. [pause short]
+
+You set ValidateIssuer to true and ValidIssuer to your A P I address. [pause short] You set ValidateAudience to true and ValidAudience to your client name. [pause short] You set ValidateIssuerSigningKey to true, [pause short] and pass an instance of SymmetricSecurityKey using your signing key from configuration. [pause short] You set ValidateLifetime to true, which rejects expired tokens and must never be disabled. [pause short] And you set ClockSkew to TimeSpan dot FromSeconds thirty, [pause short] giving a small tolerance for clock drift between servers. [pause short]
+
+Meaning: every single one of these Validate flags's a real check the handler performs on every incoming request. [pause short] Issuer, audience, signature, and expiration're all verified before the request's trusted at all. [pause short]
+
+Now for the single most important security fact in this lesson. [pause short] Never put a password, an A P I secret, a credit card number, or anything confidential into a J W T payload. [pause short] Base sixty-four U R L isn't encryption. [pause short] Anyone who holds the token, including the client and anyone intercepting it, [pause short] can decode the payload and read it in seconds with no key required. [pause short] The signature proves the payload wasn't tampered with, [pause short] but it says nothing whatsoever about who's allowed to read it. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's see how access tokens and refresh tokens work together in a real application. [pause short]
+
+When a user logs in, the login endpoint returns a TokenResponse record containing both an AccessToken and a RefreshToken. [pause short] The Login action verifies credentials, [pause short] creates a short-lived access token valid for fifteen minutes, [pause short] and creates a longer-lived refresh token valid for thirty days that's stored server-side so it can be revoked. [pause short]
+
+When the access token expires, the client calls a separate refresh endpoint, [pause short] passing the refresh token. [pause short] The Refresh action calls TryValidateRefreshToken. [pause short] If that fails, it returns Unauthorized. [pause short] If it succeeds, it creates a brand-new fifteen-minute access token and returns it. [pause short]
+
+The access token's the short-lived J W T sent on every request in the Authorization header. [pause short] It's kept short-lived specifically so that if it's ever leaked, the exposure window's small. [pause short] The refresh token's longer-lived, used only against the refresh endpoint, [pause short] and tracked server-side so logging a user out or revoking access stays possible. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a J W T like a sealed wax stamp on an open letter, not a locked safe. [pause short]
+
+A J W T's like a letter written on ordinary paper, folded and closed with an official wax seal. [pause short] Anyone who picks up the letter can unfold it and read every word, [pause short] because nothing about the seal stops that. [pause short] What the seal proves is that the letter genuinely came from whoever holds that seal stamp, [pause short] and that nobody's altered a single word since it was sealed. [pause short]
+
+A locked safe's a completely different thing. [pause short] It keeps its contents hidden from anyone without the combination. [pause short] A J W T's the wax-sealed letter, not the safe. [pause short] If a message genuinely needs to stay hidden from whoever's holding it, [pause short] a J W T payload's the wrong tool entirely. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look under the hood at how the signature actually gets verified. [pause short]
+
+With a symmetric algorithm like H S two fifty-six, using H mac S H A two fifty-six, [pause short] the same secret key both signs and verifies the token. [pause short] That means any service that can verify tokens can also mint new ones. [pause short] That's fine when a single trusted server, or a small set of services, both issues and verifies its own tokens. [pause short]
+
+With an asymmetric algorithm like R S two fifty-six, using R S A signatures, [pause short] the issuer signs with a private key it alone holds, [pause short] and distributes a corresponding public key freely. [pause short] Any number of separate services can verify signatures using that public key, [pause short] without ever gaining the ability to forge new valid tokens themselves. [pause short] This's the common choice once several independent services need to verify tokens issued by one central authority, [pause short] which's exactly how Open I D Connect identity providers operate. [pause short]
+
+Verification in either case's pure local computation over the header and payload bytes plus the key. [pause short] There's no network call and no database round-trip, [pause short] which's what makes stateless authentication genuinely stateless. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let me clear up two points of common confusion. [pause short]
+
+First: thinking that because it's encoded and looks like gibberish, it must be encrypted. [pause short] That's false. Base sixty-four U R L isn't encryption. [pause short] A standard J W T's payload's readable by anyone holding the token. [pause short] The visual density of the string's just the character set base sixty-four U R L happens to use. [pause short] Decoding it back to plain jason takes a decoder, not a key. [pause short] If you need genuine confidentiality, you need an encrypted J W T variant, J W E, or don't put sensitive data in the token at all. [pause short]
+
+Second: thinking a signed J W T can't be revoked, so it's inherently insecure. [pause short] That's a real trade-off, not a flaw to ignore. [pause short] Because verification's purely local, a standard J W T remains valid until its expiration claim passes, [pause short] even if the server'd like to revoke it right now. [pause short] That's exactly why access tokens're kept short-lived, [pause short] and why the refresh token pattern exists to reintroduce a revocable server-side component. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here're three common mistakes developers make. [pause short]
+
+Mistake one: putting sensitive data directly in the payload. [pause short] Embedding a password, a credit card number, or an internal secret as a claim, reasoning that it's signed so it's safe. [pause short] Signed means tamper-evident, not confidential. [pause short] Only put data in a J W T payload that's acceptable for the holder and any interceptor to read. [pause short]
+
+Mistake two: setting an extremely long or missing expiration to avoid dealing with refresh logic. [pause short] Issuing an access token valid for weeks turns any leaked token into a long-lived, unrevocable credential. [pause short] Keep access tokens short-lived and use a refresh token for renewing them. [pause short]
+
+Mistake three: turning off ValidateLifetime just to make testing easier. [pause short] Disabling expiration validation in code that ships to production means an expired token'll be accepted indefinitely. [pause short] ValidateLifetime should always be true. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use J W Ts for A P I authentication across multiple server instances, microservices, or anywhere the stateless property's valuable. [pause short] Pair a short-lived access token with a longer-lived, revocable refresh token whenever you need scalability and session control. [pause short]
+
+Don't put anything into a J W T payload that isn't acceptable for the holder or an interceptor to read in plain text. [pause short] For simple, server-rendered web apps with no scaling pressure, plain cookie-based sessions're often simpler and entirely sufficient. [pause short]
+
+Rule of thumb: before adding anything to a J W T payload, ask: [pause short] would I be comfortable with this value showing up in a public paste, in plain text, right now? [pause short] If the answer's no, it doesn't belong in the payload. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Header, dot, payload, dot, signature. Three base sixty-four U R L segments, dot-separated. [pause short] Signed means tamper-evident. [pause short] Not encrypted means readable by anyone holding the token. [pause short] Verification's pure local computation with a key, with no database round-trip, [pause short] which's what stateless actually means here. [pause short] Access tokens're short-lived and sent on every request. [pause short] Refresh tokens're longer-lived, revocable, and used only to mint new access tokens. [pause short]
+
+Remember: if you ever catch yourself thinking it's fine, it's signed about something confidential, stop. [pause short] Signed isn't the same word as encrypted, [pause short] and a J W T's payload's exactly as readable as an open letter with a wax seal on it. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Here're the key takeaways for JSON Web Tokens. [pause short]
+
+First, a J W T's three base sixty-four U R L encoded segments, header, dot, payload, dot, signature, carrying claims plus a signature. [pause short]
+
+Second, a standard J W T's signed, not encrypted. Its payload's trivially readable by anyone with the token. Never put secrets in a J W T payload. [pause short]
+
+Third, J W Ts enable genuine stateless authentication. A server verifies the signature locally, with no database round-trip needed. [pause short]
+
+Fourth, AddJwtBearer configures A S P dot net Core to validate issuer, audience, signature, and lifetime on every request. ValidateLifetime should always stay enabled. [pause short]
+
+And fifth, pairing a short-lived access token with a longer-lived, revocable refresh token limits damage from a leaked access token while preserving stateless requests. [pause short]
+
+That's the end of this lesson on JSON Web Tokens. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

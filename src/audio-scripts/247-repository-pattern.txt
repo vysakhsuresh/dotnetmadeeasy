@@ -1,0 +1,163 @@
+The repository pattern. [pause short] In this lesson, you'll learn how to build a repository layer you won't regret, [pause short] choosing between generic and specific repositories, [pause short] keeping business logic out of your data access code, [pause short] and preparing to coordinate repositories with the Unit of Work pattern. [pause short]
+
+Back in an earlier lesson, [pause short] you weighed the case for and against wrapping E F Core's DbContext in a repository interface. [pause short] That was a genuinely contested decision with no universal right answer, [pause short] so that lesson stayed neutral. [pause short]
+
+This lesson doesn't need to stay neutral. [pause short] We'll assume your team has already made the call to use a repository abstraction in your codebase, [pause short] whether for architectural boundaries, [pause short] a planned technology swap, [pause short] or team conventions. [pause short] The question now isn't whether to build one, [pause short] but how to build one that earns its keep instead of becoming a leaky, awkward layer. [pause short]
+
+In this lesson, [pause short] you'll learn the two real shapes a repository can take, [pause short] the honest trade-off between generic and specific repositories, [pause short] precisely what belongs inside a repository and what doesn't, [pause short] and how repositories set up the Unit of Work pattern in the next lesson. [pause short]
+
+[pause long] What is it? [pause short]
+
+A repository is a class behind an interface [pause short] that gives the rest of your application a clean, domain-shaped way to fetch and save objects like Order, Product, or Customer. [pause short] Calling code doesn't need to know or care how the data is actually stored or retrieved. [pause short] You've already learned that E F Core's own D b Set of T functions as a built-in repository per entity type. [pause short] This lesson is about building a second, purpose-shaped layer on top of it well, [pause short] once you've decided you genuinely need one. [pause short]
+
+There are two recognized shapes a repository implementation can take, [pause short] and choosing between them is your first real design decision. [pause short]
+
+The first shape is the generic repository. [pause short] You define one single I Repository of T interface, [pause short] and reuse it across every entity type in your application. [pause short] It provides standard methods like Get By Id Async, Get All Async, Add Async, Update Async, Delete Async, and basic querying. [pause short] It requires minimal boilerplate code, [pause short] because one implementation serves every entity. [pause short] However, [pause short] it risks becoming a lowest-common-denominator A P I, [pause short] or leaking E F Core specific details to stay flexible. [pause short]
+
+The second shape is the specific repository. [pause short] This is a purpose-built interface for one aggregate or entity type, [pause short] such as I Order Repository or I Product Repository. [pause short] It exposes exactly the queries that entity actually needs, [pause short] like Get Overdue Orders Async or Get Low Stock Products Async. [pause short] It takes more code to write and maintain, [pause short] because you build an interface for each entity type. [pause short] But there's no compromise, [pause short] because every method earns its place when an actual caller needs it. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Once you've decided a repository is warranted, [pause short] the next question is which shape to build. [pause short] That decision has real, lasting consequences, [pause short] so let's look at the problem, the need, and the solution. [pause short]
+
+First, the problem. [pause short] Building a full, hand-written repository interface, implementation, and dependency injection registration for every single entity type in a large domain is repetitive work. [pause short] A lot of that code looks identical from one entity to the next. [pause short]
+
+Second, the need. [pause short] You need a way to avoid rewriting the same C R U D boilerplate for every entity, [pause short] without ending up with an interface so generic that it can't express the queries a specific entity actually needs. [pause short]
+
+Third, the solution. [pause short] Choose deliberately for each situation. [pause short] Use a generic I Repository of T for simple, uniform entities that only need basic operations. [pause short] Use a specific repository for any aggregate whose real query needs outgrow generic C R U D. [pause short] Mixing both shapes in one codebase is completely normal, [pause short] not a compromise. [pause short]
+
+Neither shape is a mistake on its own. [pause short] The mistake is picking one shape and forcing every entity in the domain through it regardless of fit. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's establish the most important structural rule before looking at code. [pause short] A repository is for persistence and querying. [pause short] It is not, and must never become, a place for business rules. [pause short]
+
+Let's compare what belongs inside a repository versus what belongs elsewhere. [pause short]
+
+Inside the repository, you put data access tasks. [pause short] Fetching one or many entities by ID, criteria, or relationship. [pause short] Adding, updating, or removing entities from the store. [pause short] Shaping queries through filtering, sorting, paging, and eager-loading related data. [pause short] And translating between persistence models and domain shapes if they differ. [pause short]
+
+Outside the repository, you put business logic. [pause short] Validation rules, like checking that an order has at least one line item. [pause short] Business decisions, like applying a discount for a VIP customer. [pause short] Workflow orchestration, like checking stock, charging a credit card, and sending an email. [pause short] And deciding whether an operation should even happen in the first place. [pause short]
+
+This follows the principle of dependency inversion applied to data access. [pause short] A repository's job is how data gets fetched and saved. [pause short] What should happen, and whether it should happen, are questions for your domain and application layers. [pause short]
+
+A repository method named Get Active Vip Customers Async is fine, [pause short] because it's just a query shape. [pause short] But a repository method that decides who counts as a VIP by encoding business logic inside the query [pause short] has smuggled a business rule into data access where nobody will think to look for it. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at how to build both repository shapes, step by step. [pause short]
+
+First, building a generic repository. [pause short]
+
+Step one is defining the generic contract, constrained to entity types. [pause short] You create an interface called I Repository of T, [pause short] constrained so T must be a class. [pause short] It defines methods like Get By Id Async, Get All Async, Add Async, Update, and Delete. [pause short]
+
+Step two is writing one E F Core backed implementation to serve every entity type. [pause short] You create a class named E f Repository of T, [pause short] accepting your Shop Db Context in its primary constructor. [pause short] Inside, it uses context dot Set of T, [pause short] which is E F Core's generic escape hatch to get a D b Set for any type. [pause short] For example, Get By Id Async calls context dot Set of T dot Find Async. [pause short] This single class works unchanged for Product, Category, or any other simple entity. [pause short]
+
+Step three is registering it once as an open-generic in your dependency injection container. [pause short] You register typeof I Repository of blank alongside typeof E f Repository of blank. [pause short] Now I Repository of Category, I Repository of Tag, and others all resolve automatically. [pause short]
+
+Now, building a specific repository. [pause short]
+
+Step one is starting from what the domain actually needs to ask, [pause short] rather than generic C R U D. [pause short] You create an interface named I Order Repository. [pause short] It defines Get With Lines Async, Get Overdue Orders Async, and Add Async. [pause short] Notice there's no Get All Async method, [pause short] because nobody in this domain needs every order ever placed in a single list. [pause short] Every method earned its place because a caller needs it. [pause short]
+
+Step two is building the implementation using E F Core features freely. [pause short] You create E f Order Repository, taking Shop Db Context. [pause short] Inside Get With Lines Async, it uses context dot Orders dot Include [pause short] to load order lines before finding the order. [pause short] Inside Get Overdue Orders Async, it uses As No Tracking, [pause short] filters pending orders past their due date, [pause short] and returns the list. [pause short] This gives you precise Include calls per method, [pause short] and As No Tracking for read-only queries. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's compare how the same codebase handles a simple entity versus a complex entity. [pause short]
+
+A Category entity is simple, [pause short] with just a name and description and no special queries. [pause short] Category Service uses I Repository of Category. [pause short] Its Get Async method calls repository dot Get By Id Async, [pause short] and Create Async calls repository dot Add Async. [pause short] Category loses nothing by using the generic repository. [pause short]
+
+An Order entity has real domain-specific query needs. [pause short] Order Service uses I Order Repository. [pause short] Its Get Order With Lines Async method calls repository dot Get With Lines Async, [pause short] and Get Overdue Async calls repository dot Get Overdue Orders Async. [pause short]
+
+If you forced Order through the generic repository, [pause short] you'd have to bolt order-specific methods onto a generic interface, [pause short] or expose I Queryable of Order and push E F Core specific L I N Q queries back to the caller. [pause short] Choosing the right shape per entity is the real skill here. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let me show you an order-cancellation workflow [pause short] to see the exact line between a repository and an application service. [pause short]
+
+The repository handles persistence and querying only. [pause short] The I Order Repository interface declares Get With Lines Async and Update Async. [pause short] The E f Order Repository implementation fetches the order with its lines, [pause short] and handles updating and saving changes to the database. [pause short]
+
+The application service holds the business rules. [pause short] Cancel Order Service receives I Order Repository. [pause short] Its Cancel Async method calls the repository to fetch the order. [pause short] If the order isn't found, it returns a not found result. [pause short]
+
+Then comes the business rule check: [pause short] if the order status is Shipped, it returns a result saying it's too late to cancel. [pause short] Only if that check passes does it set the status to Cancelled and call repository dot Update Async. [pause short]
+
+Notice that E f Order Repository never asks if an order is allowed to be cancelled. [pause short] It only knows how to fetch and save. [pause short] The rule that shipped orders can't be cancelled lives in Cancel Order Service, [pause short] where anyone reading business logic will find it, [pause short] and where you can unit test it using a fake repository without touching a database. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a repository as a filing clerk, [pause short] not a manager. [pause short]
+
+You hand the clerk a request, [pause short] such as fetch me every overdue order, file this new order, or pull up order forty-four seventy-one with its line items. [pause short] The clerk knows exactly where everything is stored and how to retrieve or file it efficiently. [pause short]
+
+What the clerk doesn't do is decide whether an order should be approved, [pause short] whether a customer qualifies for a refund, [pause short] or whether cancelling an order is allowed. [pause short] Those are management decisions, [pause short] made by someone who understands the business, [pause short] using facts the clerk fetched for them. [pause short]
+
+A generic clerk with a universal filing system works fine for simple paperwork. [pause short] A specialized clerk who understands how your order department files things serves that department far better. [pause short] But neither clerk should ever decide company policy. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at where the generic shape genuinely strains. [pause short]
+
+First, eager loading doesn't generalize. [pause short] Get By Id Async on a generic repository has no way to express loading related lines this time [pause short] without either always loading the same fixed relationships [pause short] or accepting expression trees of includes. [pause short] Accepting includes pushes E F Core specific expression trees into what was supposed to be a database-agnostic interface. [pause short]
+
+Second, filtering needs a specification pattern or leaks I Queryable. [pause short] A generic repository can't have a Get Overdue Orders Async method, [pause short] because overdue means nothing for a Category. [pause short] Generic repositories either stick strictly to basic C R U D, [pause short] or add a Find Async method taking a LINQ expression, [pause short] which is really just E F Core's Where method wearing a thin disguise. [pause short]
+
+Third, specific repositories avoid these strains by never promising to be generic. [pause short] I Order Repository was never meant to work for every entity. [pause short] It doesn't need a one-size-fits-all shape for Include or filtering, [pause short] so each method is free to fit its exact query. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common mix-ups. [pause short]
+
+First, choosing between generic and specific is not a matter of right versus wrong. [pause short] It's a choice made per entity, not per codebase. [pause short] It's completely normal for one codebase to use generic repositories for simple lookup entities like Category and Tag, [pause short] while using specific repositories for complex aggregates like Order and Customer. [pause short] Matching the tool to the actual requirement per entity is good design. [pause short]
+
+Second, saying business logic doesn't belong in a repository [pause short] doesn't mean repository methods can't sound like business concepts. [pause short] A method named Get Overdue Orders Async is fine, [pause short] because it's a query shaped around what the domain cares about. [pause short] The line is that the repository fetches the facts, [pause short] like finding orders where Due Date is earlier than the current date. [pause short] It doesn't decide what overdue means for business outcomes or what action to take. [pause short] That decision belongs to the caller. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forcing every entity in the domain through one generic I Repository of T, regardless of fit. [pause short] When Order needs a query the generic interface can't express, developers end up bolting order-specific methods onto the generic interface, [pause short] or exposing I Queryable of T so callers can write whatever L I N Q they want. [pause short] The fix is to introduce a specific I Order Repository for entities with complex query needs, [pause short] while keeping generic repositories for simple entities. [pause short]
+
+The second mistake is putting a validation rule or business decision inside a repository method. [pause short] For example, checking if an order has line items inside Add Async and throwing an exception if it doesn't. [pause short] That hides business rules inside data access classes. [pause short] The fix is to validate in the domain entity itself or in the application service before calling the repository. [pause short]
+
+The third mistake is building a specific repository per entity before any real query need appears. [pause short] Writing a custom I Category Repository with five methods for an entity that only needs get by ID and add is over-engineering. [pause short] The fix is to start simple entities on a generic repository, [pause short] and promote an entity to a specific repository only when real query needs arrive. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's recap when to use each approach. [pause short]
+
+Use a generic repository for simple, lookup-style entities with an ID, a few properties, and no special queries. [pause short]
+
+Use a specific, purpose-built repository for aggregate roots with real, recurring, domain-specific queries like Order. [pause short]
+
+Graduate an entity from a generic repository to a specific repository [pause short] when generic methods start growing extra parameters or expression overloads to handle that entity's special needs. [pause short]
+
+Move logic out of a repository and into a domain entity or application service [pause short] whenever you're tempted to add validation checks or business decisions inside repository methods. [pause short]
+
+If your team hasn't yet decided whether a repository is warranted at all, [pause short] review the trade-offs discussed in earlier lessons first, [pause short] because this lesson assumes that decision was already made. [pause short]
+
+For simple applications with few entities and no architectural mandate, [pause short] building a repository layer for every entity can be unnecessary ceremony. [pause short] Injecting DbContext directly remains a valid choice in those projects. [pause short]
+
+As a rule of thumb, [pause short] default simple entities to a generic repository. [pause short] Promote an entity to a specific repository only when its real query needs strain the generic shape. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A generic repository is one filing system for everything, [pause short] fast to set up, but awkward for unusual requests. [pause short] A specific repository is a custom filing system per department, [pause short] requiring more setup, but fitting exact needs. [pause short]
+
+Inside a repository: fetch, filter, save, and shape queries. [pause short] Never inside a repository: validate, decide, or orchestrate. [pause short]
+
+And remember that repositories rarely work alone. [pause short] The next lesson, Unit of Work, covers how to coordinate multiple repositories in a single atomic operation. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Here are the key takeaways from this lesson. [pause short]
+
+First, this lesson assumes the decision to build a repository has already been made for real reasons, [pause short] and focuses on building one well. [pause short]
+
+Second, generic repositories minimize boilerplate code, [pause short] but can become restrictive or leak E F Core details when handling complex queries. [pause short]
+
+Third, specific repositories take more effort to write, [pause short] but expose exactly the queries an entity needs. [pause short]
+
+Fourth, mixing generic and specific repositories in one codebase is normal and often the best design. [pause short]
+
+Fifth, repositories belong to persistence and querying. [pause short] Validation rules, business decisions, and workflow orchestration belong in domain or application layers. [pause short]
+
+And sixth, repositories are almost always paired with Unit of Work, [pause short] which coordinates multiple repositories in an atomic transaction. [pause short]
+
+That's the end of this lesson on the repository pattern. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

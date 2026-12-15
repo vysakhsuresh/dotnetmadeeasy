@@ -1,0 +1,137 @@
+Health checks. [pause short] In this lesson, you'll learn how to give your application an automated way to tell infrastructure whether it's working properly, [pause short] so load balancers and orchestrators can handle problems without a human ever having to wake up at three in the morning. [pause short]
+
+Nobody's watching a dashboard at three in the morning. [pause short] An orchestrator has to know your app is broken before a human ever would. [pause short]
+
+Picture your web A P I running as ten copies behind a load balancer. [pause short] One of those copies hits a bug, and its thread gets stuck. [pause short] The process is technically still running in memory, [pause short] but it'll never successfully answer another request again. [pause short] Meanwhile, another copy just started up, [pause short] and it's still connecting to the database. [pause short] For two seconds, it's alive, [pause short] but it isn't ready to do real work yet. [pause short] If the load balancer keeps sending traffic to either of those copies, [pause short] real users get real errors, [pause short] even though the system could detect and route around those problems automatically. [pause short]
+
+Health checks give infrastructure like load balancers and container orchestrators like Kubernetes an automated answer to one question: [pause short] is this specific copy okay to take traffic right now? [pause short]
+
+In this lesson, you'll learn about A S P dot net Core's built-in health checks middleware, [pause short] the vital difference between liveness and readiness checks, [pause short] and how to write and register your own custom health check. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A health check is an H T T P endpoint exposed by your app that answers one question: are you okay? [pause short] Automated systems ping this endpoint regularly, [pause short] and react based on the answer, [pause short] without any human looking at a screen. [pause short]
+
+Now for the technical definition. [pause short] A S P dot net Core includes health checks middleware in the Microsoft dot Extensions dot Diagnostics dot HealthChecks namespace. [pause short] You register it with builder dot Services dot Add Health Checks, [pause short] and expose it as an H T T P endpoint with app dot Map Health Checks at slash health. [pause short] Each registered check is a small, single piece of code that reports one of three statuses: [pause short] Healthy, Degraded, or Unhealthy. [pause short] The middleware collects all of those individual checks and combines them into one overall response. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem. [pause short] Automated systems can't just look at your application to see if it works. [pause short]
+
+A load balancer sharing traffic across ten copies of your app, [pause short] or an orchestrator like Kubernetes deciding whether to restart a container, [pause short] has no way to know your app's internal status unless your app tells it in a clear format. [pause short] The fact that a process is still running doesn't mean it can serve requests properly. [pause short] A process can be alive in memory, [pause short] yet completely useless because it's deadlocked, [pause short] out of database connections, [pause short] or still starting up. [pause short] Without a standard automated signal, [pause short] unhealthy copies keep receiving traffic until a human notices high error rates or customer complaints. [pause short]
+
+Here's how health checks solve this problem. [pause short] They give infrastructure a standard H T T P contract to check on a schedule. [pause short] The infrastructure hits an endpoint, looks at the response status code, [pause short] and takes action automatically. [pause short] It can remove an instance from traffic, restart it, or leave it alone. [pause short] This turns detecting and fixing broken copies from a manual, late-night human task into an automated, instant response. [pause short]
+
+[pause long] The big picture. [pause short]
+
+There are two very different questions infrastructure needs to ask, [pause short] called liveness and readiness. [pause short]
+
+First, liveness asks: is this process still alive and functioning? [pause short] It detects hung, deadlocked, or crashed processes. [pause short] If a liveness check fails, [pause short] the orchestrator's usual response is to restart the copy, [pause short] because a deadlocked process is broken beyond recovery. [pause short]
+
+Second, readiness asks: can this specific copy serve traffic right now? [pause short] It detects an instance that's still warming up, [pause short] like establishing a database connection, [pause short] or an instance where a needed system downstream is currently unreachable. [pause short] If a readiness check fails, [pause short] the orchestrator temporarily removes the copy from taking user traffic. [pause short] It doesn't restart it, [pause short] because the process itself isn't broken, [pause short] it's just not ready for traffic this instant. [pause short]
+
+This distinction is crucial. [pause short] If you mix them up, [pause short] an instance that's merely warming up might get restarted over and over again, [pause short] or a frozen process might be skipped for traffic forever without ever being restarted. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how health checks go from setup to automated action in three steps. [pause short]
+
+Step one is registering your health checks at startup. [pause short] You call builder dot Services dot Add Health Checks, [pause short] and chain calls like Add Check of Database Health Check, [pause short] giving it a name like database and optional tags like ready. [pause short] Tags let you separate liveness checks from readiness checks later on. [pause short]
+
+Step two is mapping your endpoints in Program dot C S. [pause short] You can map multiple endpoints using app dot Map Health Checks. [pause short] For example, you can map slash health slash live with options using a Predicate that skips checks tagged with ready. [pause short] Then you map slash health slash ready with a Predicate that only runs checks tagged with ready. [pause short] A Predicate acts as a filter, [pause short] allowing one endpoint to run only a specific subset of registered checks. [pause short]
+
+Step three is the orchestrator polling those endpoints. [pause short] Kubernetes or your load balancer hits these endpoints regularly. [pause short] A failed response from slash health slash live triggers a process restart, [pause short] while a failed response from slash health slash ready temporarily removes the instance from traffic without restarting it. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let me show you the simplest possible health check setup. [pause short]
+
+In Program dot C S, you create your web application builder, [pause short] call builder dot Services dot Add Health Checks, [pause short] build the app, [pause short] and call app dot Map Health Checks at slash health, [pause short] then run the app. [pause short]
+
+Now, sending a G E T request to slash health returns a two hundred O K status code with the text Healthy, [pause short] as long as the application is running and able to respond. [pause short] That's a helpful start, [pause short] but it doesn't yet check if the app can actually talk to its database. [pause short] For that, you write a custom health check. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Here's how to build a real-world custom health check for a database. [pause short]
+
+You create a class named Database Health Check that receives your App Data Context in its constructor [pause short] and implements the I Health Check interface. [pause short] Inside its Check Health Async method, [pause short] you run a fast connectivity check using await db dot Database dot Can Connect Async. [pause short] You keep this check very cheap and quick, [pause short] just proving you can connect rather than running heavy queries. [pause short]
+
+If Can Connect Async returns true, [pause short] you return Health Check Result dot Healthy with a message saying database connection is healthy. [pause short] If it returns false, [pause short] you return Health Check Result dot Unhealthy with a message saying cannot connect to the database. [pause short] If an exception is caught, [pause short] you return Health Check Result dot Unhealthy with the exception details. [pause short]
+
+Over in Program dot C S, [pause short] you register this check with builder dot Services dot Add Health Checks, [pause short] calling Add Check of Database Health Check with the name database and the tag ready. [pause short]
+
+Then you map two endpoints. [pause short]
+
+For liveness at slash health slash live, [pause short] you supply Health Check Options with a Predicate that returns false for every check. [pause short] That means no underlying check runs on liveness, [pause short] so a two hundred O K means the app process is alive and responding. [pause short] A slow database won't trigger a process restart. [pause short]
+
+For readiness at slash health slash ready, [pause short] you supply Health Check Options with a Predicate that checks if the tag contains ready. [pause short] This runs the database check, [pause short] so traffic is stopped if the database goes down, [pause short] but the process itself isn't needlessly restarted. [pause short]
+
+[pause long] An analogy. [pause short]
+
+To make this clear, think of a restaurant kitchen. [pause short]
+
+Liveness is asking: is the kitchen on fire, or has the chef collapsed? [pause short] That's a real emergency. [pause short] You shut the kitchen down and bring in a replacement, [pause short] which is like restarting a container. [pause short]
+
+Readiness is asking: is the kitchen able to plate a dish right now? [pause short] Maybe cooks are still prepping, [pause short] or an ingredient delivery is late. [pause short] Neither means the kitchen is destroyed. [pause short] It just means don't seat new customers expecting food right this minute. [pause short] You pause seating for a few minutes, [pause short] which is like temporary removal from load balancing, [pause short] rather than tearing the whole building down over a late delivery. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let me explain what happens inside A S P dot net Core when the orchestrator hits slash health. [pause short]
+
+Step one: the middleware runs matching checks. [pause short] For every request, the middleware calls Check Health Async on every registered I Health Check whose tags match the endpoint's Predicate. [pause short] It runs them at the same time, with optional timeouts per check. [pause short]
+
+Step two: results are aggregated. [pause short] The middleware combines all individual statuses, [pause short] whether Healthy, Degraded, or Unhealthy, [pause short] into one single worst-case status. [pause short] If even one check is Unhealthy among several Healthy ones, [pause short] the whole endpoint reports Unhealthy by default. [pause short]
+
+Step three: status maps to an H T T P status code. [pause short] Healthy and Degraded map to a two hundred O K status code by default. [pause short] Unhealthy maps to a five hundred and three Service Unavailable status code. [pause short] Every load balancer and orchestrator already understands five hundred and three, [pause short] so it can react instantly without needing custom response parsing. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First is thinking one single slash health endpoint checking everything is good enough. [pause short] It often isn't, and can actively hurt you. [pause short] If a single endpoint runs database checks and is used for both liveness and readiness, [pause short] a temporary database outage will cause the orchestrator to restart all copies of your app at the exact same time. [pause short] Restarting doesn't fix the database, [pause short] and now you have a total app outage on top of the database issue. [pause short] That's why liveness and readiness should be split into separate endpoints with different checks. [pause short]
+
+Second is assuming unhealthy always means restart. [pause short] The word unhealthy doesn't dictate the cure. [pause short] The action depends entirely on which probe reported it. [pause short] A liveness probe failing triggers a restart, [pause short] while a readiness probe failing only removes traffic. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three mistakes developers frequently make with health checks. [pause short]
+
+Mistake one is putting downstream dependency checks on the liveness endpoint. [pause short] Checking a database or an external A P I inside liveness means a temporary outage of that service triggers constant app restarts that fix nothing. [pause short] Keep liveness focused purely on whether the app process itself is responsive, [pause short] and put dependency checks on readiness instead. [pause short]
+
+Mistake two is writing health checks that perform heavy, expensive work. [pause short] A health check that runs heavyweight queries or complex business logic creates heavy database load under frequent polling. [pause short] Keep checks fast and cheap, [pause short] like calling Can Connect Async rather than querying production tables. [pause short]
+
+Mistake three is having no health checks at all and relying purely on manual monitoring. [pause short] If you deploy to an orchestrator without health checks, [pause short] it can only detect when a process completely crashes. [pause short] It misses stuck threads or app startup delay. [pause short] Always expose at least a basic liveness endpoint, [pause short] and add readiness checks as your dependencies grow. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+When should you add health checks to your project? [pause short]
+
+You should use health checks in any application deployed behind a load balancer or run under a container orchestrator like Kubernetes. [pause short] In those environments, health checks are practically mandatory for production. [pause short] You should split liveness and readiness as soon as your app relies on external dependencies like databases, caches, or external A P I s. [pause short]
+
+On the flip side, simple local console apps or standalone scripts with no orchestrators monitoring them don't need health checks. [pause short] Health checks exist specifically to talk to automated infrastructure. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Here's a mental model to keep it straight. [pause short]
+
+Liveness asks: are you still alive? [pause short] If the answer is no, restart me. [pause short]
+
+Readiness asks: can you serve traffic right now? [pause short] If the answer is no, skip me for now, but don't restart me. [pause short]
+
+Remember, a process can be perfectly alive while still not being ready for traffic. [pause short] They are two distinct questions. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Health checks give load balancers and orchestrators a standard, automated way to monitor instance health without a human watching. [pause short]
+
+You register checks using Add Health Checks and expose them with Map Health Checks. [pause short]
+
+Liveness checks answer whether the process itself is functioning, and failure triggers a process restart. [pause short]
+
+Readiness checks answer whether the instance can serve traffic right now, and failure removes the instance from load balancing without a restart. [pause short]
+
+Custom health checks implement I Health Check and return Healthy, Degraded, or Unhealthy, keeping logic fast and lightweight. [pause short]
+
+Use tags and Predicates to separate liveness checks from readiness checks across different endpoints. [pause short]
+
+That's the end of this lesson on health checks. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

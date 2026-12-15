@@ -1,0 +1,165 @@
+Advanced E F Core. [pause short] By the end of this lesson, [pause short] you'll understand four powerful features for building production-scale applications with E F Core, [pause short] and you'll see how this lesson sets the stage for the rest of enterprise data access. [pause short]
+
+Let's take stock of what you already know how to do. [pause short] You can define entities and relationships, [pause short] generate and apply migrations, [pause short] query with link, [pause short] tell tracked queries apart from no-tracking ones, [pause short] wrap a save in an implicit transaction, [pause short] and use the repository pattern when it earns its keep. [pause short] That's a solid, working command of E F Core, [pause short] enough to build a correct application. [pause short]
+
+But building a correct application isn't the same as building one that's ready for real production scale. [pause short] A query might be correct, [pause short] but accidentally pull back a giant, inefficient result set under the hood. [pause short] A save might work fine on your machine, [pause short] but silently overwrite another user's changes in a busy system. [pause short] A D B Context might be correctly configured, [pause short] but quietly starve your database connection pool under heavy traffic. [pause short] None of those issues show up in a small demo, [pause short] but they all appear when real users hit your database. [pause short]
+
+This lesson opens our series on Enterprise Data. [pause short] We'll start with a tour of where we're headed, [pause short] and then we'll learn four new E F Core tools: [pause short] global query filters, [pause short] owned entity types, [pause short] shadow properties, [pause short] and interceptors. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Enterprise Data is where your database skills move to production depth. [pause short] It's about writing faster queries, [pause short] handling transactions and concurrent changes safely, [pause short] understanding database connection behavior, [pause short] and knowing when E F Core is the right tool versus when raw sequel or stored procedures serve you better. [pause short]
+
+Now for a little more detail. [pause short] This part of the course covers query optimization, [pause short] split queries, [pause short] compiled queries, [pause short] transactions spanning multiple saves, [pause short] isolation levels, [pause short] optimistic and pessimistic concurrency control, [pause short] connection pooling, [pause short] stored procedures, [pause short] bulk operations, [pause short] caching strategies, [pause short] and troubleshooting real database performance problems. [pause short] In this lesson, we're focusing on four key E F Core features that support all of these topics: [pause short] global query filters, [pause short] owned entity types, [pause short] shadow properties, [pause short] and interceptors. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why we need these advanced features, [pause short] let's look back at earlier lessons. [pause short] In intermediate lessons, [pause short] transactions were explained with simple examples, [pause short] without covering advanced concepts like isolation levels. [pause short] Concurrency was shown using a basic row version token, [pause short] without demonstrating how to write full conflict-resolution code. [pause short] Database connections were treated as something the pool handles automatically, [pause short] without explaining pool sizing or special context pooling tools. [pause short]
+
+That introductory focus was intentional, [pause short] to keep intermediate lessons clear and manageable. [pause short] Now that you've got solid fundamentals in querying, [pause short] change tracking, [pause short] and transactions, [pause short] we can dive into the depth and advanced mechanisms needed for enterprise-grade apps. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let me outline the road ahead across this series. [pause short]
+
+We begin right here with four fundamental features: [pause short] global query filters, [pause short] owned entity types, [pause short] shadow properties, [pause short] and interceptors. [pause short]
+
+Next, we'll move into query optimization. [pause short] You'll learn about split queries, [pause short] using link projections for speed, [pause short] and E F Core's compiled query mechanism. [pause short]
+
+After that, we'll cover transactions and concurrency. [pause short] You'll see how to manage explicit transactions across multiple calls to Save Changes Async, [pause short] set isolation levels, [pause short] use Transaction Scope, [pause short] handle optimistic save conflicts, [pause short] and use pessimistic database locks. [pause short]
+
+Then, we'll focus on database connection management. [pause short] You'll learn how connection pools are sized, [pause short] how D B Context lifetimes work alongside physical connections, [pause short] and how to use Add D B Context Pool to boost performance. [pause short]
+
+Finally, we'll explore specialized tools and performance troubleshooting. [pause short] This includes executing stored procedures from E F Core, [pause short] doing bulk inserts, updates, and deletes, [pause short] using data-access caching strategies, [pause short] choosing fairly between raw sequel and E F Core, [pause short] and diagnosing real slow-downs in a capstone project. [pause short] Every lesson ahead builds on the core D B Context and link knowledge you've already built. [pause short]
+
+[pause long] How it works. [pause short]
+
+Now let's explore our four new E F Core mechanisms, [pause short] one by one. [pause short]
+
+The first mechanism is global query filters. [pause short] A global query filter is a Where condition you attach once inside On Model Creating on your D B Context. [pause short] E F Core silently adds that filter to every query against that entity type, [pause short] across your entire application, [pause short] without you needing to write it out in your link code each time. [pause short]
+
+In the code on the page, [pause short] inside On Model Creating, [pause short] we call Has Query Filter on the Product entity, [pause short] passing p arrow not p dot Is Deleted. [pause short] This automatically filters out deleted items. [pause short]
+
+The classic use case for this is soft delete. [pause short] Instead of physically removing a database row, [pause short] which destroys historical records or breaks foreign keys, [pause short] you set an Is Deleted true or false flag. [pause short] Without a global filter, [pause short] every single query in your app would need to remember to add Where p arrow not p dot Is Deleted. [pause short] If someone forgets it on a single report page, [pause short] deleted items show up by mistake. [pause short] A global query filter prevents that bug at the source. [pause short]
+
+When you query context dot Products dot To List Async, [pause short] deleted items are left out automatically. [pause short] If you ever genuinely need to see deleted rows, [pause short] such as on an admin restore screen, [pause short] you call context dot Products dot Ignore Query Filters dot To List Async. [pause short] Requiring an explicit opt-out keeps your data safe by default. [pause short]
+
+The second mechanism is owned entity types. [pause short] In domain-driven design, [pause short] a Value Object, [pause short] like an Address or Money, [pause short] doesn't have its own database identity. [pause short] It's defined entirely by its properties. [pause short] E F Core's owned entity type lets you store a Value Object's properties directly as extra columns inside its owner's database table, [pause short] instead of creating a whole separate table with a foreign key. [pause short]
+
+On the page, [pause short] an Order entity has an Id and a Shipping Address property of type Address. [pause short] The Address class has Street, City, and Postal Code properties, [pause short] but no Id property of its own. [pause short] Inside On Model Creating, [pause short] we configure this by calling modelBuilder dot Entity of Order dot Owns One, [pause short] passing o arrow o dot Shipping Address. [pause short]
+
+This tells E F Core to flatten Street, City, and Postal Code directly into the Orders table as columns like Shipping Address underscore Street. [pause short] There's no separate Addresses table and no database join required. [pause short] When you load an Order, [pause short] its address comes back in the exact same row. [pause short]
+
+The third mechanism is shadow properties. [pause short] A shadow property is a column that exists in your database table, [pause short] and is tracked by E F Core's model, [pause short] but has no corresponding C sharp property on your entity class. [pause short]
+
+Inside On Model Creating, [pause short] we can add a shadow property by writing modelBuilder dot Entity of Order dot Property of Date Time, [pause short] passing the string Last Modified Ut C. [pause short] Order itself doesn't have a Last Modified Ut C property. [pause short] To read or write it, [pause short] you use the change tracker API by writing context dot Entry of order dot Property of Last Modified Ut C dot Current Value equals Date Time dot Utc Now. [pause short]
+
+This is great for audit fields like creation dates or technical foreign keys that you don't want cluttering your clean C sharp domain model. [pause short] The trade-off is that shadow property values can't be read like standard C sharp properties, [pause short] you must access them through the change tracker API. [pause short]
+
+The fourth mechanism is interceptors. [pause short] An interceptor is a class that implements I Interceptor, [pause short] usually by inheriting from D B Command Interceptor. [pause short] It gives you a hook to inspect, [pause short] log, [pause short] or modify raw database commands right before E F Core executes them. [pause short]
+
+On the page, [pause short] a class called Slow Query Logging Interceptor overrides Reader Executing Async. [pause short] Before the query runs, [pause short] it prints command dot Command Text to the console, [pause short] then lets execution continue normally. [pause short] You register it when configuring your context options by calling options dot Add Interceptors. [pause short] Interceptors give you a clean, [pause short] official way to plug custom diagnostics directly into E F Core's database command pipeline. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at an end-to-end example of soft delete using a global query filter. [pause short]
+
+We have a Product class with an Id, a Name, and an Is Deleted boolean flag. [pause short] In On Model Creating, [pause short] we set up the filter by calling modelBuilder dot Entity of Product dot Has Query Filter, [pause short] passing p arrow not p dot Is Deleted. [pause short]
+
+When a user deletes a product in our app, [pause short] we don't issue a database DELETE command. [pause short] Instead, [pause short] we load the product using Find Async, [pause short] set product dot Is Deleted to true, [pause short] and call Save Changes Async. [pause short]
+
+From then on, [pause short] whenever anyone calls context dot Products dot To List Async anywhere in the application, [pause short] E F Core automatically excludes that deleted product. [pause short] Developers writing future queries don't need to know soft delete even exists, [pause short] the rule is enforced structurally by the database model. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's examine a realistic e-commerce Order entity that combines several of these features at once. [pause short]
+
+The Order class has an Id, an Is Deleted flag, a Money object called Total, [pause short] and an Address object called Shipping Address. [pause short] Money is defined as a small record struct containing an Amount decimal and a Currency string. [pause short]
+
+Inside On Model Creating, [pause short] we configure the Order entity with four distinct settings. [pause short] First, [pause short] we add a soft-delete filter with Has Query Filter. [pause short] Second, [pause short] we call Owns One for the Total property to flatten Money onto Orders. [pause short] Third, [pause short] we call Owns One for Shipping Address to flatten Address onto Orders. [pause short] Fourth, [pause short] we define a shadow property called Last Modified Ut C to record modification times. [pause short]
+
+In your C sharp domain code, [pause short] you access properties cleanly, [pause short] writing order dot Total dot Amount or order dot Shipping Address dot City. [pause short] Underneath, [pause short] the Orders database table contains columns named Total underscore Amount, [pause short] Total underscore Currency, [pause short] Shipping Address underscore Street, [pause short] and Last Modified Ut C. [pause short] If an interceptor is registered on the context, [pause short] it can log every database UPDATE to this table without touching any business logic. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Let's think about a large office building and its hidden infrastructure. [pause short]
+
+A global query filter is like a standing front-desk rule. [pause short] The rule says nobody gets in without showing ID. [pause short] It applies automatically to every visitor, [pause short] every day, [pause short] without the receptionist having to remember a special rule each time. [pause short] It's built into how the building operates. [pause short]
+
+An owned entity type is like a room's built-in fixtures. [pause short] A sink and counter aren't separate rooms with their own room numbers, [pause short] they're just part of the room they sit in, [pause short] described together on the floor plan. [pause short]
+
+A shadow property is like electrical wiring behind the walls. [pause short] It's genuinely there and doing real work, [pause short] but it isn't visible furniture that people touch directly. [pause short] To inspect it, [pause short] you have to open an access panel, [pause short] which is like using the change tracker API. [pause short]
+
+And an interceptor is like a security camera at the loading dock. [pause short] It doesn't alter what gets delivered, [pause short] but it records every package as it arrives, [pause short] giving you clear visibility into everything entering the building. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how the model builder converts these features into sequel behind the scenes. [pause short]
+
+First, [pause short] global query filters are woven directly into link expression trees before translation happens. [pause short] E F Core doesn't just append a string to SQL. [pause short] It merges your filter predicate into the query expression tree during compilation, [pause short] so it translates into a standard AND condition in the SQL WHERE clause. [pause short]
+
+Second, [pause short] owned types share their owner's database table by default. [pause short] E F Core automatically prefixes each owned property name with the navigation name. [pause short] Everything lives in one table row, [pause short] so reading the owner loads the owned data instantly without any database joins. [pause short]
+
+Third, [pause short] shadow properties live in E F Core's metadata model. [pause short] E F Core's internal model doesn't require a C sharp property for every column. [pause short] The change tracker reads and writes shadow values directly against this metadata using string keys. [pause short]
+
+Fourth, [pause short] interceptors sit directly inside the execution pipeline. [pause short] Every command generated by Save Changes or link execution must pass through registered interceptors before reaching A D O dot net, [pause short] making interceptors completely reliable for logging and diagnostics. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's address two common points of confusion. [pause short]
+
+The first is confusing owned entity types with regular relationships. [pause short] A regular one-to-one relationship links two independent entities, [pause short] each with its own identity, [pause short] primary key, [pause short] and usually its own database table. [pause short] An owned type has no independent identity, [pause short] has no separate table by default, [pause short] and cannot exist on its own without its owner. [pause short] You can't query an Address independently, [pause short] it only exists attached to an Order. [pause short]
+
+The second is thinking a global query filter is the same as adding a Where call inside a shared repository method. [pause short] A repository method only protects code that calls through that specific method. [pause short] A global query filter is enforced by the database model itself. [pause short] Every query across your entire app, [pause short] through any D B Set access, [pause short] gets the filter automatically. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to avoid. [pause short]
+
+The first mistake is forgetting a global filter exists and wondering why rows disappeared. [pause short] If you add a soft-delete filter, [pause short] then months later try to debug why a row isn't returning in a link query, [pause short] you might waste time if you forget the filter is active. [pause short] Document global filters clearly, [pause short] and use Ignore Query Filters explicitly when you need to see all records. [pause short]
+
+The second mistake is modeling a real entity as an owned type just to avoid a join. [pause short] For example, [pause short] making Customer an owned type of Order to skip foreign keys is a mistake if Customer has its own identity and is shared across many orders. [pause short] Reserve owned types strictly for true Value Objects. [pause short]
+
+The third mistake is using shadow properties for ordinary business data. [pause short] Hiding important domain properties like an order's status as a shadow property makes your code confusing and hard to read. [pause short] Use shadow properties only for technical infrastructure like audit timestamps. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's a quick guide for choosing the right tool. [pause short]
+
+Use a global query filter when you need a rule, [pause short] like soft delete or multi-tenant isolation, [pause short] applied to every query against an entity. [pause short]
+
+Use an owned entity type for concepts with no independent identity, [pause short] defined entirely by their values, [pause short] like Money, [pause short] Address, [pause short] or Date Range. [pause short]
+
+Use a shadow property for audit or technical columns that your domain code never needs to inspect directly. [pause short]
+
+Use an interceptor when you want to observe or log every command E F Core sends to the database. [pause short]
+
+And use a normal entity with a standard relationship whenever a concept has its own independent identity. [pause short]
+
+As a rule of thumb, [pause short] each of these four tools solves a specific, narrow problem. [pause short] Reach for them when you face that exact problem, [pause short] not as a default style for every entity. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A global query filter is a rule baked into the model, [pause short] not remembered by every caller. [pause short]
+
+An owned entity type is a Value Object stored directly in its owner's row. [pause short]
+
+A shadow property is a real database column with no C sharp property on the class. [pause short]
+
+An interceptor is a hook that sees every database command right before it runs. [pause short]
+
+Remember, [pause short] this enterprise series deepens concepts from earlier lessons. [pause short] Nothing here replaces your fundamentals, [pause short] it builds directly on top of them. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Enterprise Data deepens your knowledge of E F Core, [pause short] transactions, [pause short] concurrency, [pause short] and connections beyond intermediate basics, [pause short] adding bulk operations, [pause short] caching, [pause short] stored procedures, [pause short] and performance troubleshooting. [pause short]
+
+Global query filters apply a filter to every query against an entity automatically, [pause short] serving as the standard mechanism for soft deletes. [pause short]
+
+Owned entity types map domain Value Objects onto their owner's database table without needing a separate table or key. [pause short]
+
+Shadow properties represent real database columns managed by E F Core without exposing C sharp properties on entity classes, [pause short] perfect for audit timestamps. [pause short]
+
+Interceptors hook into E F Core's command pipeline to observe or modify commands before execution, [pause short] laying the groundwork for diagnostics and logging. [pause short]
+
+That's the end of this lesson on Advanced E F Core. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

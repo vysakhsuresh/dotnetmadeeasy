@@ -1,0 +1,131 @@
+Query optimization in E F Core. [pause short] By the end of this lesson, you'll know how to make your queries genuinely fast by changing the shape of the data you ask for. [pause short]
+
+Let's start with a scenario. [pause short] Imagine a screen that lists blog posts, and for each post, it shows its comments and its tags. [pause short] The most natural way to write this using link is a single line of code. [pause short] You'd create a list of posts from the context, use Include p arrow p dot Comments, then use Include p arrow p dot Tags, and finally call To List Async. [pause short]
+
+Now, you might think this is perfectly optimized. [pause short] You've avoided the N plus one problem, which is when you accidentally run a new query for every single row. [pause short] But if a post has forty comments and six tags, this single query can be slower and heavier than you'd expect. [pause short] That's not because Include is wrong, [pause short] but because when you use two Includes on different collections in one SQL query, the database doesn't just add the rows together. [pause short] It multiplies them. [pause short]
+
+In this lesson, we'll do a quick recap of avoiding N plus one, [pause short] take a deep look at As Split Query and the cartesian product problem it solves, [pause short] explore how using Select projection is a first-class way to boost performance, [pause short] and see what E F Core caches for you automatically. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Query optimization in E F Core is about choosing a query shape that gets you the data you need in the fewest trips to the database and with the smallest amount of data transferred. [pause short] It's rarely about using clever SQL tricks. [pause short] Instead, it's about recognizing when your query has accidentally taken a slow shape, [pause short] like the N plus one pattern or a cartesian product join, [pause short] and then reshaping it. [pause short]
+
+To do this, we use three main tools. [pause short] First is As Split Query, [pause short] which tells E F Core to turn a query with multiple included collections into several separate SQL queries instead of one giant joined query. [pause short] Second is Select projection, [pause short] which tells E F Core to fetch only the specific columns your code actually reads, rather than every single column on every entity. [pause short] And third is E F Core's own internal query shape cache. [pause short] This is an automatic system that stops the engine from having to translate the same link expression into SQL every single time it's called. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+First, a quick recap. [pause short] We've already covered N plus one in depth. [pause short] That's the failure where a loop reads a related property for every row, turning one query into dozens or hundreds. [pause short] The fix is to eager load using Include, [pause short] or to use a Select projection to get exactly what you need in one trip. [pause short] We're assuming you've got that down, [pause short] so let's move to the next layer of the problem. [pause short]
+
+Here's the part that N plus one warnings don't usually mention. [pause short] If you use Include for just one collection, like comments, it's usually fine. [pause short] E F Core creates one query with a join, and you get one row per comment. [pause short] But when you include both comments and tags together in one query, the database joins posts to comments and to tags at the same time. [pause short] This creates what's called a cartesian product. [pause short]
+
+A cartesian product means the results multiply. [pause short] A post with forty comments and six tags doesn't return forty six rows. [pause short] It returns four hundred times six, which is two hundred and forty rows. [pause short] Every single one of those rows repeats all the columns from the original post. [pause short] If you add a third collection, the multiplication gets even worse. [pause short] The result set becomes wastefully large, [pause short] not because you have more data, [pause short] but because of how a single joined query has to represent multiple independent relationships. [pause short]
+
+The solution is to split those collections into separate queries. [pause short] By using As Split Query, you're telling E F Core to issue one query for the main entity, and then one additional query for each included collection. [pause short] Then, E F Core stitches the results back together in your computer's memory. [pause short] This stops the multiplication, [pause short] and each collection is fetched in its own right-sized query. [pause short]
+
+The trade-off is that it's no longer a single atomic trip to the database. [pause short] Theoretically, a new comment could be added between the first and second query. [pause short] For most read scenarios, that's not an issue. [pause short] If it really matters, you can use a transaction, [pause short] but that's not a reason to avoid split queries entirely. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the two approaches. [pause short]
+
+If you use a single query with two collections included, you get one SQL query with two joins. [pause short] For one post with forty comments and six tags, you're sending two hundred and forty rows over the wire. [pause short] The post's own columns are repeated two hundred and forty times. [pause short] It's one round trip, but it's a bloated one. [pause short]
+
+Now, look at As Split Query. [pause short] You get three SQL queries, one for posts, one for comments, and one for tags. [pause short] In total, you only transfer forty seven rows. [pause short] There are no repeated post columns. [pause short] You've made three round trips, but each one is the right size. [pause short]
+
+Either way, your code ends up with the same data in the same object graph. [pause short] The only difference is how much data physically crossed the network and how much work the database and E F Core had to do. [pause short]
+
+[pause long] How it works. [pause short]
+
+Here's a step by step guide to deciding how to shape your query. [pause short]
+
+Step one. [pause short] Do you need related data at all, or just a few fields? [pause short] If you only need two or three fields, don't use Include. [pause short] Use a Select projection instead and skip straight to step four. [pause short]
+
+Step two. [pause short] Are you including exactly one collection? [pause short] A single Include is fine as one joined query. [pause short] There's no second collection to multiply against, so there's no cartesian problem. [pause short]
+
+Step three. [pause short] Are you including two or more collections together? [pause short] Add As Split Query to the end of your query. [pause short] This ensures E F Core issues one query per collection. [pause short]
+
+Step four. [pause short] Are you only reading a handful of fields and never the whole entity? [pause short] Use Select to project exactly those fields. [pause short] This is even narrower than Include, [pause short] and it avoids the split versus single decision entirely because you aren't creating tracked entities. [pause short]
+
+[pause long] As Split Query in practice. [pause short]
+
+Let's look at the code. [pause short]
+
+First, we have a single query. [pause short] It creates a list of posts, includes comments, includes tags, and calls To List Async. [pause short] This is the one that's shaped like a cartesian product. [pause short]
+
+Next, we have the split query. [pause short] It's almost the same, [pause short] but we add As Split Query before calling To List Async. [pause short] This changes how the data is fetched, but the final list of posts looks exactly the same in your code. [pause short]
+
+You can also make this the default for everything. [pause short] In your D B Context, you can override On Configuring. [pause short] Inside, you use Use Sql Server and set the query splitting behavior to Split Query. [pause short]
+
+If you do that, but you have one specific query where you deliberately want a single trip, you can override it by calling As Single Query. [pause short]
+
+[pause long] A real world example. [pause short]
+
+Think about an e-commerce order detail screen. [pause short] You need the order's line items, shipment tracking events, and payment attempts. [pause short] These are three independent collections. [pause short] Joined together, an order with eight line items, five tracking events, and three payment attempts returns eight times five times three, which is one hundred and twenty rows. [pause short] Every row repeats the order's columns. [pause short]
+
+Using As Split Query, you get three right-sized queries returning eight, five, and three rows, plus one row for the order. [pause short] That's only seventeen rows total. [pause short]
+
+The code for this would be a query for the order, with three Includes for line items, tracking events, and payment attempts, followed by As Split Query and First Or Default Async. [pause short]
+
+Now, consider the order list screen. [pause short] Here, you only show the customer's name and the item count. [pause short] In this case, reshaping with Select is better than any Include. [pause short]
+
+The code would use Select to create a new anonymous object. [pause short] It would take the order's Id, the customer's name, and the count of the line items. [pause short] This is one query. [pause short] There's no Include, and no tracked entities are created at all. [pause short]
+
+This is the same projection technique we've seen before. [pause short] By fetching only the shape the screen needs, you skip the overhead of change tracking. [pause short] A read only, narrowly shaped, untracked query is usually the fastest thing E F Core can do. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Imagine a store where you tried on a jacket in three sizes and two colors. [pause short] If the store prints one combined receipt listing every size and color combination, you get six lines, even though you only bought one jacket. [pause short] That's a single joined query across two collections. [pause short] It's one piece of paper, but it's bloated. [pause short]
+
+As Split Query is like the store giving you three separate, short receipts. [pause short] One for the jacket, one for the sizes, and one for the colors. [pause short] It's three pieces of paper instead of one, but it uses a fraction of the ink. [pause short]
+
+Select projection, on the other hand, is like asking the register to just print the total. [pause short] You never see the sizes or colors because you didn't need them. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how E F Core translates and caches these shapes. [pause short]
+
+Step one. [pause short] Multiple Includes translate to left joins. [pause short] A non split query with two included collections generates SQL with two left joins off the root table. [pause short] The cartesian product is just a property of how joins work in relational databases. [pause short]
+
+Step two. [pause short] As Split Query replaces those joins with independent queries. [pause short] Each split query uses the same filter. [pause short] Then, the materialization layer in E F Core, not the database, stitches the rows onto the correct parent entity in memory using the keys it already knows. [pause short]
+
+Step three. [pause short] E F Core caches the translated query shape automatically. [pause short] It doesn't translate the link expression into SQL from scratch every time. [pause short] The first time a query shape runs, E F Core compiles it and caches it. [pause short] If you call the same query again, even with a different order Id, it reuses the cached shape and skips straight to execution. [pause short] This happens automatically. [pause short]
+
+Step four. [pause short] Even with caching, there's a tiny cost. [pause short] Every call still pays a small price to find the cached shape and build the link expression tree. [pause short] For most queries, this is negligible. [pause short] But for extremely hot, simple queries that run constantly, E F Core has a tool called E F dot Compile Query to shave off that last bit of cost. [pause short] That's what we'll cover in the next lesson. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think As Split Query is just another way to fix N plus one. [pause short] They're not the same. [pause short] N plus one is the failure to load related data at all. [pause short] As Split Query assumes you've already used Include correctly, [pause short] but you're loading too many collections in one join. [pause short]
+
+Second, there's a common belief that more round trips are always worse. [pause short] That's the intuition As Split Query overturns. [pause short] One round trip sounds better, but if that trip carries a massive, multiplied payload, three small trips can be much faster. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is chaining several Includes together and not noticing the row count explosion. [pause short] If you include two or more collection navigations, you should default to As Split Query. [pause short] When in doubt, use query logging to check the actual row count. [pause short]
+
+The second mistake is using As Split Query on a single collection. [pause short] If there's only one Include, there's nothing to multiply against. [pause short] Splitting just adds an unnecessary extra trip for no reason. [pause short]
+
+The third mistake is using Include when a projection would work. [pause short] Don't load a whole entity graph just to read two fields. [pause short] If you aren't saving the data back, use Select. [pause short] It's narrower than any Include, whether single or split. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's a rule of thumb. [pause short]
+
+If you have a loop reading a property per row with no eager loading, [pause short] fix the N plus one first using Include or a projection. [pause short]
+
+If you have one collection eager loaded, [pause short] a plain Include is fine. [pause short]
+
+If you have two or more collections eager loaded together, [pause short] use As Split Query. [pause short]
+
+If you only need a handful of fields and won't modify the data, [pause short] use a Select projection and skip Include entirely. [pause short]
+
+And if you have a very simple query called extremely often on a hot path, [pause short] use explicit compiled queries. [pause short]
+
+[pause long] A mental model. [pause short]
+
+N plus one means forgetting to eager load. [pause short] Cartesian explosion means eager loading too many collections into one join. [pause short] As Split Query means one query per collection. [pause short] Select projection means fetching only the fields you read. [pause short] And remember, E F Core already caches query shapes automatically. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+N plus one avoidance and query optimization are related, but different. [pause short] Including multiple collections in one query multiplies the rows. [pause short] As Split Query avoids this multiplication by issuing separate queries, though it's no longer a single atomic trip. [pause short] Select projection is a powerful performance tool that fetches only the columns you need and skips tracked entity overhead. [pause short] And finally, E F Core caches translated query shapes automatically, which sets the stage for compiled queries. [pause short]
+
+That's the end of this lesson on query optimization. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

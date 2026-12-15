@@ -1,0 +1,129 @@
+Dependency injection at scale. [pause short] In this lesson, you'll learn what changes when your application grows from five classes to five hundred, [pause short] and how to keep your dependency wiring clean, honest, and maintainable. [pause short]
+
+In earlier lessons, you learned how to register a service, [pause short] resolve it from the container, [pause short] and pick the right lifetime, whether that's Transient, Scoped, or Singleton. [pause short] That's the basic mechanics. [pause short] In a small app, mechanics are pretty much the whole story. [pause short] You have one Program dot C S file, [pause short] a dozen lines registering your services, [pause short] and you're done. [pause short]
+
+Now picture a real production application. [pause short] You have two hundred registered services, [pause short] forty feature areas, [pause short] and a dozen developers who've never met each other, [pause short] all editing that exact same Program dot C S file. [pause short] At that scale, two big problems tend to show up, [pause short] and neither one is a lifetime bug. [pause short]
+
+The first problem is a Program dot C S file that's eight hundred lines long, [pause short] where nobody dares touch anything. [pause short] You see lines registering an order repository, [pause short] a payment gateway, [pause short] an email sender, [pause short] and then two hundred more lines with no structure, [pause short] leaving no way to tell what belongs to which feature. [pause short]
+
+The second problem is a class that looks like dependency injection, [pause short] but actually isn't. [pause short] Imagine a report controller that asks for I Service Provider in its constructor. [pause short] It's injecting the entire container. [pause short] Then, deep inside a method called Generate, [pause short] it calls Get Service on that provider to fetch a report generator on demand. [pause short] That dependency was completely hidden from the constructor. [pause short]
+
+Neither of these is a beginner mistake. [pause short] They creep in gradually, [pause short] one hasty decision at a time, [pause short] in a codebase that started out clean. [pause short] In this lesson, you'll learn how to recognize and fix both problems. [pause short] You'll discover the composition root, [pause short] which is the single place where your objects should be wired together. [pause short] You'll see why the Service Locator pattern defeats the purpose of dependency injection, [pause short] how to organize registrations using grouped extension methods, [pause short] and how honest constructor parameters keep testing manageable as your system grows. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Doing dependency injection at scale doesn't require a different technology. [pause short] It's still the same constructor injection and the same container you already know. [pause short] What changes is that you need a few extra rules of discipline once your team and your codebase grow large. [pause short] You need clear rules about where wiring is allowed to happen, [pause short] how registration code stays organized, [pause short] and what counts as genuinely receiving a dependency instead of just pretending to. [pause short]
+
+Now for the technical definition. [pause short] The composition root is the single, specific location in an application where the entire graph of objects is assembled. [pause short] In A S P dot net Core, that's Program dot C S and the helper extension methods it calls. [pause short] That's where every registration call and every lifetime choice lives, [pause short] in one traceable place. [pause short] Everywhere else in your application should receive already-built dependencies through constructors, [pause short] and should never talk to the container directly. [pause short]
+
+The Service Locator anti-pattern happens when a class is given the container itself, [pause short] like I Service Provider, as a constructor parameter. [pause short] Then, inside its methods, [pause short] the class calls Get Service whenever it needs something. [pause short] It looks like dependency injection on the surface, [pause short] but it's really the exact opposite. [pause short] The class's real dependencies are hidden away inside method bodies, [pause short] instead of being declared honestly up front in its constructor. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Small-app habits don't scale. [pause short] In a tiny five-class project, [pause short] it doesn't matter much where you register a service, [pause short] or if one class reaches directly into the container. [pause short] The whole application easily fits in your head. [pause short]
+
+At two hundred services and a dozen contributors, [pause short] that completely breaks down. [pause short] Registration code sprawls without any structure. [pause short] Nobody can find where a service was wired, [pause short] or even be sure it's registered at all without running the app. [pause short] And once one developer starts pulling dependencies out of an injected container on demand, [pause short] that shortcut spreads like wildfire. [pause short] It's the path of least resistance when you just need one more thing real quick. [pause short] Before long, constructor signatures across the whole codebase stop telling the truth about what classes actually need. [pause short]
+
+The solution is a disciplined composition root, [pause short] along with a strict rule against Service Locator. [pause short] By concentrating all wiring into one composition root, [pause short] and breaking it into clean, feature-grouped extension methods, [pause short] your setup stays easy to navigate. [pause short] And by forcing every class to ask for its real dependencies in its constructor, [pause short] you preserve high cohesion and low coupling across the entire application. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at who is allowed to touch the container. [pause short]
+
+At the top sits the composition root. [pause short] That's Program dot C S, [pause short] along with methods like Add Payment Services. [pause short] This is the one and only place that registers services. [pause short] Container access here is allowed. [pause short]
+
+Everywhere else in your app sits below that. [pause short] That includes your order service, [pause short] your report controller, [pause short] and all your business logic. [pause short] These classes receive their dependencies through their constructors only. [pause short] Direct access to the container is never allowed. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's compare the Service Locator anti-pattern with honest constructor injection side by side. [pause short]
+
+First, here's the anti-pattern. [pause short] Imagine an Order Service whose constructor takes only I Service Provider. [pause short] Inside its Place Order Async method, [pause short] it calls Get Required Service to fetch an order repository, [pause short] and calls it again to fetch a payment gateway. [pause short] It charges the card and saves the order. [pause short] Then, if the order total is over one thousand dollars, [pause short] it calls Get Required Service a third time to fetch a fraud checker, [pause short] and flags the order for review. [pause short]
+
+Why does this look like dependency injection while failing to be dependency injection? [pause short] Order Service technically received something in its constructor. [pause short] But that something was the entire container, [pause short] not a real dependency. [pause short] From the outside, you have no idea what Order Service actually needs to work. [pause short] You'd have to read every single line of code, [pause short] and check every conditional branch, [pause short] to discover that it secretly requires a repository, [pause short] a gateway, [pause short] and occasionally a fraud checker. [pause short]
+
+Now look at the clean fix. [pause short] In the honest version, [pause short] the Order Service constructor explicitly asks for all three items: [pause short] an I Order Repository, [pause short] an I Payment Gateway, [pause short] and an I Fraud Checker. [pause short] Inside the method, it just uses those fields directly. [pause short] Now, the constructor signature is a complete, truthful contract. [pause short] You don't have to read through method bodies to know what the class needs. [pause short] That honesty is the whole point of dependency injection, [pause short] and it's exactly what Service Locator throws away. [pause short]
+
+Now let's see what a composition root looks like in practice. [pause short] In A S P dot net Core, [pause short] Program dot C S creates the web application builder. [pause short] Then, instead of hundreds of individual registrations, [pause short] it chains high-level methods: [pause short] Add Payment Services, [pause short] Add Notification Services, [pause short] Add Ordering Services, [pause short] and Add Persistence Services. [pause short] Finally, it builds and runs the app. [pause short] Nothing outside this startup flow ever touches the service collection or resolves items on demand. [pause short] Everything downstream just receives what it needs through constructors. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's see how grouped registration extension methods work. [pause short]
+
+Instead of packing everything into one huge file, [pause short] each feature area owns its own registration method. [pause short] For payments, you create a static class called Payment Service Collection Extensions, [pause short] living right next to the payment feature code. [pause short] It defines an extension method called Add Payment Services on I Service Collection. [pause short] Inside, it registers the Stripe gateway as the payment gateway, [pause short] registers the default fraud checker, [pause short] configures Stripe options from the settings, [pause short] and returns the services collection. [pause short]
+
+You do the exact same thing for notifications. [pause short] In Notification Service Collection Extensions, [pause short] you define an extension method called Add Notification Services. [pause short] It registers an email sender using SendGrid, [pause short] registers an S M S sender using Twilio, [pause short] and returns the collection. [pause short]
+
+Notice how clean this is. [pause short] Each registration method lives right beside the code it sets up. [pause short] A developer working on payments finds the registration right next to the payment code, [pause short] not buried deep in an unrelated file. [pause short] And Program dot C S shrinks down to a short, readable table of contents. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at why honest constructor injection makes testing so much easier. [pause short]
+
+Picture writing a unit test for the Service Locator version of Order Service. [pause short] Your test has to build a fake service provider capable of resolving every single type Order Service might ask for. [pause short] That means registering mocks for the repository, [pause short] the payment gateway, [pause short] and that hidden fraud checker that only runs on orders over one thousand dollars. [pause short] If you didn't read the whole method carefully, [pause short] you wouldn't even know you needed the fraud checker until your test blew up at runtime. [pause short]
+
+Now compare that to testing the honest constructor version. [pause short] In your test, you write new Order Service, [pause short] and pass in your mock repository, [pause short] mock gateway, [pause short] and mock fraud checker. [pause short] You don't need a container at all. [pause short] The constructor signature serves as your exact checklist for the test. [pause short] If you forget a dependency, [pause short] the code won't even compile. [pause short]
+
+That difference between a compiler error and a mysterious runtime surprise is huge. [pause short] When you have hundreds of services and thousands of tests, [pause short] honest constructors are what keep your test suite fast and reliable. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a kitchen pantry compared to a grocery store membership card. [pause short]
+
+Honest constructor injection is like handing a chef the exact ingredients a recipe calls for, [pause short] laid out on the counter before cooking starts. [pause short] You have the flour, the eggs, and the butter, [pause short] all clearly listed on the recipe card. [pause short] Anyone glancing at the card knows exactly what's required. [pause short]
+
+Service Locator is like handing that chef a grocery store membership card instead, [pause short] and telling them to run down to the store whenever they need something mid-recipe. [pause short] Technically, they can still make the meal. [pause short] But nobody reading the recipe card can tell what ingredients are needed. [pause short] You'd have to watch the chef cook the whole dinner live to find out. [pause short] And if the store is out of butter that day, [pause short] you don't find out until the chef is already halfway through baking. [pause short]
+
+The composition root is the single grocery run done once in advance. [pause short] All the ingredients for the whole kitchen get gathered, [pause short] sorted into labeled bins by category, like produce, dairy, and spices, [pause short] just like our grouped registration methods. [pause short] Every recipe after that picks up its ingredients from the counter. [pause short] Nobody working in the kitchen ever needs that grocery card again. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why confining the container to one place really matters under the hood. [pause short]
+
+First is the visibility of your dependencies. [pause short] Constructor injection makes your dependency graph statically visible. [pause short] It can be checked by the C sharp compiler, [pause short] read directly from the method signature, [pause short] and traced by tools like Find Usages. [pause short] Service Locator hides all of that inside method bodies, [pause short] so the information only exists when the program is running. [pause short]
+
+Second is the timing of failures. [pause short] If you miss a constructor dependency, [pause short] your project either fails to compile, [pause short] or fails immediately when the container validates its setup at startup. [pause short] But if you miss a Service Locator registration, [pause short] it only fails when that exact line of code runs. [pause short] That could happen in production, [pause short] on a rarely used code path, [pause short] months after you deployed. [pause short]
+
+Third is why we want one composition root rather than many. [pause short] If your wiring is scattered all over the application, [pause short] there's no single place to answer the question: what does the full object graph look like? [pause short] Having a single root, [pause short] even when broken into grouped extension methods, [pause short] keeps that question answerable in one traceable path no matter how large the app becomes. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First, people often think that because the container was injected, it must be dependency injection. [pause short] The mechanism looks similar, [pause short] but the effect is the exact opposite. [pause short] The whole point of dependency injection is that a class's needs are declared, [pause short] visible, [pause short] and supplied from the outside. [pause short] Injecting the container and calling Get Service keeps them hidden and resolves them on demand. [pause short] It uses a container, [pause short] but it's not practicing dependency injection. [pause short]
+
+Second, having one composition root doesn't mean shoving everything into one giant file. [pause short] The composition root is a architectural concept. [pause short] It means there's one logical place responsible for all wiring. [pause short] Using grouped extension methods called from Program dot C S keeps that single root while organizing the code into clean, readable pieces. [pause short]
+
+Third, factory delegates and options patterns are not Service Locator. [pause short] If you inject a specific factory function that produces a payment gateway, [pause short] or an I Options object containing your settings, [pause short] those are still honest, declared dependencies. [pause short] Service Locator is specifically when you inject the generic container and pull arbitrary services out of it at will. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is injecting I Service Provider just to save time under deadline pressure. [pause short] It genuinely feels faster in the moment to type one parameter instead of three or four. [pause short] But that short-term shortcut is exactly how codebases rot. [pause short] Take the extra thirty seconds to declare the real dependencies in the constructor. [pause short] You pay that cost once when writing the code, [pause short] whereas Service Locator charges you back with interest every time you debug or write a test. [pause short]
+
+The second mistake is scattering registration code across random files without any organizing plan. [pause short] You might see some services registered in Program dot C S, [pause short] others in a Startup two file, [pause short] and others inside static constructors. [pause short] That leaves you guessing where things are wired. [pause short] Always group by feature area using clear extension methods, [pause short] like Add Payment Services, [pause short] all called directly from your composition root. [pause short]
+
+The third mistake is creating a static helper class that wraps the container. [pause short] On the page, you'll see a class called Service Locator Helper with a static Provider property, [pause short] and a static Resolve method. [pause short] Any class in the entire system can call Service Locator Helper dot Resolve to grab a logger or a database context. [pause short] That's just Service Locator wearing a static disguise, [pause short] and it's even worse because any code can reach into it silently without taking any dependencies at all. [pause short] The only fix is to delete that helper completely, [pause short] and pass real dependencies through constructors. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should enforce a clean composition root and grouped extension methods from day one, [pause short] even in a small app. [pause short] It costs almost nothing to set up early, [pause short] and it prevents messy sprawl before it starts. [pause short]
+
+There are a few narrow exceptions where resolving directly from the container is acceptable. [pause short] These are low-level framework hooks, [pause short] like middleware factories or custom extensibility points designed specifically around dynamic type resolution. [pause short] Those are deliberate framework mechanisms, [pause short] not an excuse for ordinary application code to do the same thing. [pause short]
+
+For a tiny console script with just a couple of classes, [pause short] creating separate extension methods might be more ceremony than you need. [pause short] Registering a few services directly in Program dot C S is totally fine there. [pause short] But regardless of your app's size, [pause short] you should always avoid Service Locator inside your classes. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The composition root is the one place the object graph gets built. [pause short] Everywhere else: receive, don't reach. [pause short] Service Locator is a dependency hidden inside a method, [pause short] instead of being declared in the constructor. [pause short] Ask yourself this one test question: [pause short] can you list everything this class needs just by reading its constructor signature, [pause short] without looking at a single method body? [pause short] If not, something is hiding. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The composition root is the single location near startup where your object graph is wired together. [pause short] Everywhere else receives already-built dependencies through constructors. [pause short]
+
+Service Locator looks like dependency injection, [pause short] but defeats its purpose by hiding real dependencies, [pause short] delaying errors to runtime, [pause short] and making unit testing painful. [pause short]
+
+Organize large applications with grouped extension methods, [pause short] such as Add Payment Services and Add Notification Services, [pause short] instead of letting Program dot C S grow into an unreadable mess. [pause short]
+
+Honest, visible constructor parameters let the compiler verify your setup, [pause short] giving you a rock-solid foundation for testing large systems. [pause short]
+
+That's the end of this lesson on dependency injection at scale. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,141 @@
+Performance benchmarking. [pause short] In this lesson, you'll learn how to measure the speed and memory use of your code accurately, [pause short] without getting fooled by background noise. [pause short]
+
+Putting a stopwatch around a loop doesn't just measure your code. [pause short] It measures your code, plus the time it takes the runtime to warm up, [pause short] plus garbage collector pauses, [pause short] plus whatever else your operating system decided to do that second. [pause short]
+
+Earlier lessons warned you to measure, not guess. [pause short] When you learned about link performance, [pause short] you saw that struct enumerator boxing matters most on proven hot paths, [pause short] and this lesson is where you get the tool to prove it. [pause short] The lesson on zero allocation techniques gave the same warning: [pause short] only optimize when real measurement tells you to. [pause short]
+
+Almost every developer falls into this trap at least once. [pause short] You wrap a stopwatch around a loop, run it once, and trust the number. [pause short] But that number is almost always lying to you. [pause short] That's not because your code is bad, [pause short] but because of how dot net executes code the first few times. [pause short]
+
+Today you'll see why naive timing is unreliable, [pause short] meet Benchmark Dot Net, [pause short] which is the standard tool the dot net community uses, [pause short] and learn how to read its results, [pause short] including memory allocations. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple idea behind microbenchmarking. [pause short]
+
+Microbenchmarking is the careful practice of measuring how long a small, isolated piece of code takes to run. [pause short] You measure it carefully enough that the number reflects your code, [pause short] rather than all the noise around it. [pause short] Benchmark Dot Net is the open source library the community relies on, [pause short] because doing this by hand is much harder than it looks. [pause short]
+
+Now for the technical definition. [pause short] Benchmark Dot Net is a new get package. [pause short] You create a class, [pause short] mark your test methods with a Benchmark attribute, [pause short] and the library generates an isolated console app for each test. [pause short] It warms up the code, runs many iterations, performs statistical analysis, [pause short] and prints a clean table of results. [pause short] When you enable memory tracking, [pause short] it also tells you the exact number of bytes allocated on each run. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why we need this tool, [pause short] look at the three big sources of noise that ruin naive timing. [pause short]
+
+The first source of noise is jit warmup, [pause short] specifically Tier zero versus Tier one compilation. [pause short] In dot net, every method starts at Tier zero, [pause short] which compiles quickly with minimal optimization. [pause short] A cold stopwatch measurement, especially over just a few calls, [pause short] mostly measures that un-optimized Tier zero code. [pause short] Full Tier one optimization only kicks in after enough calls accumulate, [pause short] so a single run never even sees the fast path. [pause short]
+
+The second source of noise is garbage collection pauses. [pause short] A garbage collection can happen at any moment during your loop, [pause short] often caused by work elsewhere in the program. [pause short] If an unlucky Generation one or Generation two pause hits during your single timed run, [pause short] that pause can completely dominate your final number. [pause short]
+
+The third source of noise comes from your operating system. [pause short] Thread scheduling, background apps competing for the C P U, [pause short] processor power throttling, [pause short] and disk or network activity all introduce random variations. [pause short] A single stopwatch number can't tell you how much the time varies from run to run, [pause short] so you can't tell whether a difference is real or just background noise. [pause short]
+
+Here's how Benchmark Dot Net solves these problems. [pause short] It runs an unrecorded warmup phase until your code reaches steady state Tier one performance. [pause short] Then it runs many iterations and calculates the statistical spread. [pause short] It also runs benchmarks in separate processes to prevent interference. [pause short] That turns an unreliable claim like, it took forty milliseconds once, [pause short] into a scientifically solid statement. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare naive timing with Benchmark Dot Net side by side. [pause short]
+
+With a stopwatch around a loop run once, [pause short] you measure un-warmed Tier zero code. [pause short] You're vulnerable to random garbage collection pauses and system hiccups. [pause short] You get a single number with zero sense of variance, [pause short] and you learn nothing about memory allocation. [pause short]
+
+Benchmark Dot Net takes the opposite path. [pause short] It warms up the code to Tier one first. [pause short] It records many iterations and gives you statistical metrics like Mean, Error, and Standard Deviation. [pause short] It isolates the run to reduce system noise. [pause short] And with the Memory Diagnoser attribute turned on, [pause short] it tells you the exact bytes allocated per operation. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at a complete worked example comparing two ways to build strings: [pause short] naive string concatenation using plus equals, [pause short] versus using a String Builder. [pause short]
+
+At the top of the file, we import the Benchmark Dot Net namespaces. [pause short] Above our benchmark class, called String Building Benchmarks, [pause short] we attach the Memory Diagnoser attribute. [pause short]
+
+Inside the class, we declare a public integer field called Count, [pause short] marked with a Params attribute containing one hundred and one thousand. [pause short] This tells Benchmark Dot Net to test our methods with both sizes automatically. [pause short]
+
+Next is the first benchmark method, called Naive Concatenation. [pause short] It's marked with a Benchmark attribute that sets Baseline to true, [pause short] making it the standard comparison point. [pause short] Inside, it loops from zero up to Count, [pause short] appending numbers to an ordinary string with plus equals, [pause short] and returns the final string. [pause short]
+
+The second method is called String Builder Concatenation, [pause short] also marked with a Benchmark attribute. [pause short] It creates a String Builder, [pause short] loops up to Count calling Append, [pause short] and returns the result of To String. [pause short]
+
+Finally, in the Program class, [pause short] the Main method calls Benchmark Runner dot Run, [pause short] passing in our benchmark class. [pause short]
+
+You must run this as a Release build in your console. [pause short] In fact, Benchmark Dot Net will refuse to run a Debug build, [pause short] because Debug builds turn off compiler optimizations, [pause short] making the numbers useless. [pause short]
+
+When you run it, the library warms up each method, [pause short] runs the measured iterations, [pause short] and prints a summary table. [pause short]
+
+Here's how to read the columns in that results table. [pause short]
+
+The Mean column shows the average time taken per operation. [pause short] This is the headline number, but don't read it alone. [pause short]
+
+The Error column represents the confidence interval. [pause short] Think of it as how much the true average might differ from the reported mean. [pause short] A large Error relative to the Mean means your measurement was noisy. [pause short]
+
+The StdDev column is the standard deviation. [pause short] It shows how much individual runs bounced around. [pause short] A small standard deviation means the runs were consistent and reliable. [pause short]
+
+The Allocated column comes from the Memory Diagnoser attribute. [pause short] It tells you the exact number of heap bytes allocated for a single operation. [pause short] This directly proves whether an optimization cut down on heap memory. [pause short]
+
+When you run this benchmark, [pause short] the String Builder version has a dramatically lower Mean time and dramatically lower memory allocation than naive concatenation. [pause short] As Count grows from one hundred to one thousand, [pause short] that gap widens massively. [pause short] That happens because strings can't be changed after creation. [pause short] Every plus equals operation allocates a brand new string and copies everything over, [pause short] while String Builder expands an internal buffer and allocates far less often. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at how to verify the log line parser rewrite from our previous lesson. [pause short]
+
+On the page, we have a benchmark class called Log Parsing Benchmarks, [pause short] marked with the Memory Diagnoser attribute. [pause short] It holds a sample log line string containing a timestamp, [pause short] a log level, [pause short] a service name, [pause short] and a message. [pause short]
+
+We define two benchmark methods. [pause short] The first is Parse With Split, [pause short] marked as the baseline. [pause short] It calls the traditional parsing method that splits the string into arrays. [pause short]
+
+The second method is Parse With Spans, [pause short] which calls the optimized version using memory spans. [pause short]
+
+When you run this, [pause short] the Allocated column gives you honest, undeniable proof. [pause short] Instead of guessing whether using spans saved memory, [pause short] you can see the exact drop in allocated bytes. [pause short] That's how you avoid the trap of assuming complex code is faster without checking. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of timing a runner. [pause short] Using a cold stopwatch is like timing a sprinter's very first sprint right out of bed on a cold morning. [pause short] You aren't measuring their top running speed. [pause short] You're measuring how stiff their muscles were. [pause short]
+
+Benchmark Dot Net acts like an experienced track coach. [pause short] The coach makes the runner do warm up laps first, [pause short] which is like warming up the jit into Tier one. [pause short] Then the coach times dozens of laps once the runner is in full stride. [pause short] Finally, the coach reports not just the average lap time, [pause short] but also how steady and consistent those laps were. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's trace what Benchmark Dot Net does behind the scenes, [pause short] phase by phase. [pause short]
+
+First is the Pilot Phase. [pause short] It runs your method a few times to get a rough idea of how fast it is. [pause short] That helps it decide how many iterations are needed to get accurate results. [pause short]
+
+Second is the Warmup Phase. [pause short] It executes the code repeatedly without recording anything. [pause short] This forces dot net's tiered jit to promote your code to fully optimized Tier one before any clock starts ticking. [pause short]
+
+Third is the Measurement Phase. [pause short] It runs many recorded iterations in batches, [pause short] minimizing timer overhead on fast methods, [pause short] and applies statistical formulas to detect outliers and calculate averages. [pause short]
+
+Fourth is Memory Diagnosis. [pause short] By tracking garbage collection counters right before and after each run, [pause short] it calculates the exact bytes allocated per operation. [pause short]
+
+Fifth is Process Isolation. [pause short] It spins up a dedicated process for each benchmark class, [pause short] so memory allocations from one test don't pollute the measurements of another. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common misunderstandings. [pause short]
+
+First, you might wonder if running a loop many times inside a single stopwatch block is good enough. [pause short] While looping does give the jit time to warm up, [pause short] you still end up with one blended number. [pause short] You get no information on variance, [pause short] no protection from a garbage collection pause in the middle, [pause short] and zero allocation data. [pause short] It's better than a single cold call, [pause short] but it lacks the rigor you need to make confident decisions. [pause short]
+
+Second, don't assume the Mean is the only number that matters. [pause short] If a benchmark shows a fast average time but has a huge standard deviation or error, [pause short] don't trust it immediately. [pause short] A wide spread means the environment was noisy, [pause short] or your code behaves inconsistently. [pause short] Always check the spread alongside the average. [pause short]
+
+Third, don't confuse benchmarking with profiling. [pause short] Benchmarking compares two specific, isolated pieces of code head to head. [pause short] It won't tell you where your running program is getting stuck in the wild. [pause short] Finding real bottlenecks in a running app is the job of a profiler, [pause short] which we'll cover in the next lesson. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is benchmarking a Debug build. [pause short] Debug builds turn off compiler optimizations so you can inspect variables while debugging. [pause short] Measuring a Debug build means testing code that will never run in production. [pause short] Always compile and run benchmarks in Release mode. [pause short]
+
+The second mistake is letting the jit optimize away the work you're measuring. [pause short] If your benchmark method calculates a value but never returns it or uses it, [pause short] an aggressive compiler might delete the calculation entirely. [pause short] You'd end up measuring an empty loop. [pause short] Always return your computed result from the benchmark method, [pause short] so Benchmark Dot Net can consume it safely. [pause short]
+
+The third mistake is treating benchmark numbers as absolute universal truths. [pause short] Saying a method takes forty microseconds doesn't mean it'll take forty microseconds on every laptop, [pause short] build server, [pause short] or cloud machine. [pause short] Use benchmarks for relative comparisons: [pause short] knowing that approach B is three times faster than approach A on this machine right now is what really matters. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for Benchmark Dot Net when you have two or three candidate approaches for a hot path, [pause short] and need to know which is faster or uses less memory. [pause short] Use it to confirm that a zero allocation rewrite genuinely removed allocations. [pause short] And use it when choosing between standard library approaches on critical paths, [pause short] such as picking between a link query and a concrete collection loop. [pause short]
+
+On the other hand, don't use it if you don't know where your application is slow yet. [pause short] Find your bottlenecks with a profiler first. [pause short] Don't use it to measure network calls, database queries, or heavy file operations, [pause short] because network and disk variability overwhelm microbenchmarks. [pause short] And don't waste time benchmarking code that isn't on a hot path. [pause short]
+
+Remember the general rule of thumb: [pause short] use Benchmark Dot Net to ask which specific approach is faster, [pause short] not to ask where your entire application is slow. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Naive stopwatch timing measures a cold, noisy sample and hopes for the best. [pause short] Benchmark Dot Net warms up to steady Tier one code first, [pause short] measures many times, [pause short] reports the statistical spread honestly, [pause short] and reveals exact heap allocations. [pause short] Read the Mean alongside the standard deviation, [pause short] and use the Allocated column to verify your memory claims. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Single run stopwatch timing is unreliable because of cold Tier zero jit compilation, [pause short] unpredictable garbage collection pauses, [pause short] and operating system noise. [pause short]
+
+Benchmark Dot Net is the standard microbenchmarking library for dot net. [pause short] It provides proper warmup, runs many iterations, [pause short] and calculates sound statistics. [pause short]
+
+By using the Memory Diagnoser attribute on your benchmark class, [pause short] you can inspect the Allocated column to see exact heap bytes per operation. [pause short]
+
+Always run benchmarks in Release configuration, [pause short] return computed values to prevent dead code elimination, [pause short] and compare results relatively rather than as absolute constants. [pause short]
+
+That's the end of this lesson on performance benchmarking. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

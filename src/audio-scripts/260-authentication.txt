@@ -1,0 +1,119 @@
+Authentication. [pause short] By the end of this lesson, you'll understand how your app figures out who's making a request, [pause short] and why that's a completely different job from deciding what that person's allowed to do. [pause short]
+
+Authentication answers exactly one question: who's making this request? [pause short] That's it. [pause short] In a real app, two different questions get asked back to back on almost every request. [pause short] First, who are you? [pause short] Is this really Priya, or a stranger, or someone using stolen credentials? [pause short] Second, what are you allowed to do? [pause short] Now that we know it's Priya, can she delete this invoice, or only view it? [pause short]
+
+Beginners often mix these up, [pause short] but they're two separate concerns solved by two separate mechanisms. [pause short] This lesson is all about the first question: authentication, [pause short] which is about establishing identity. [pause short] The next lesson will cover authorization, [pause short] which is about deciding what that identity can do. [pause short] Getting this distinction right is one of the most valuable things you can learn here. [pause short] If you confuse them, you might end up with security bugs, [pause short] like checking if a user's logged in when you should've been checking if they're actually allowed to do a specific thing. [pause short]
+
+In this lesson, we'll look at what authentication establishes, [pause short] the A S P dot net Core authentication middleware model, [pause short] including schemes and methods like AddAuthentication, AddCookie, and AddJwtBearer. [pause short] We'll see how the Authorize attribute triggers a challenge, [pause short] and the difference between cookie-based and token-based authentication. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Authentication is the process of proving who's making a request, [pause short] and the server confirming it. [pause short] When it works, you get an established identity. [pause short] That's just a set of facts the server now trusts about the caller, [pause short] like a user I D, a name, an email, or a list of roles. [pause short] Authentication doesn't decide what that person's permitted to do, [pause short] it only decides who they are. [pause short]
+
+Now for the technical definition. [pause short] In A S P dot net Core, authentication is handled by middleware. [pause short] These are pieces of the request pipeline that look at incoming requests for credentials, [pause short] like a cookie, a header, or a token. [pause short] If the credentials are valid, the middleware builds a Claims Principal. [pause short] This is an object that represents the currently authenticated user. [pause short] It carries a collection of claims, [pause short] which are just individual facts about that identity, [pause short] like their name or email. [pause short] That Claims Principal is then attached to HttpContext dot User, [pause short] so that the rest of the pipeline, [pause short] including the authorization step that runs afterward, [pause short] can read it. [pause short]
+
+Let's compare the two. [pause short] Authentication, which we're covering now, [pause short] answers who is this? [pause short] It produces an identity, [pause short] it runs first in the pipeline, [pause short] and if it fails, it returns a four zero one Unauthorized response. [pause short]
+
+Authorization, which is the next lesson, [pause short] answers what can this identity do? [pause short] It produces an allow or deny decision, [pause short] it runs after authentication using the identity it found, [pause short] and if it fails, it returns a four zero three Forbidden response. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that H T T P has no idea who's asking. [pause short] H T T P is stateless, [pause short] meaning by default, it's completely anonymous. [pause short] A server doesn't automatically know that a request came from the same person who logged in five minutes ago. [pause short] Every request arrives as a blank slate. [pause short] Without a way to establish identity, [pause short] your code has nothing reliable to ask when it needs to know whose data it's dealing with. [pause short]
+
+That's why we need a standard, pluggable place in the pipeline to check the proof of identity once. [pause short] It shouldn't matter if that proof is a cookie, a bearer token, or an A P I key. [pause short] The goal is to produce one trusted representation of the caller's identity that the rest of the app can just read. [pause short]
+
+The solution is A S P dot net Core's authentication middleware, [pause short] which uses named authentication schemes. [pause short] A scheme is a self-contained configuration that explains exactly how to authenticate a request using one particular method, [pause short] like Cookies or Bearer. [pause short] You register these at startup, [pause short] and the same model works whether you're using a signed cookie, a J S O N Web Token, or something else entirely. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at where authentication sits in the request pipeline. [pause short] First, an H T T P request comes in, [pause short] perhaps with a cookie or an Authorization header. [pause short] Then, the authentication middleware reads the credential [pause short] and verifies it against the registered scheme. [pause short] If it succeeds, it builds a Claims Principal and attaches it to HttpContext dot User. [pause short] If it fails, HttpContext dot User stays anonymous. [pause short] Next, the authorization middleware reads HttpContext dot User [pause short] and decides whether to allow or deny the request. [pause short] Finally, your endpoint or controller action runs, [pause short] already knowing exactly who called it, [pause short] or knowing that no one did. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's go through schemes, registration, and the Authorize challenge step by step. [pause short]
+
+Step one is to register authentication services and one or more schemes. [pause short] In the code, you'll see builder dot Services dot AddAuthentication. [pause short] Inside the options, the default authenticate and challenge schemes are set to Bearer. [pause short] Then, the code adds a Jwt Bearer scheme called Bearer, [pause short] and a Cookie scheme called Cookies. [pause short] A scheme is just a name, [pause short] like Bearer or Cookies, [pause short] plus a handler that knows how to use that specific mechanism. [pause short] Your app can have more than one, [pause short] like an A P I that accepts both browser cookies and bearer tokens. [pause short]
+
+Step two is adding the authentication middleware to the pipeline. [pause short] The code calls app dot UseAuthentication, [pause short] and then app dot UseAuthorization. [pause short] The order is very important here. [pause short] Authentication must run first, [pause short] so that the user's identity is already there by the time authorization starts. [pause short]
+
+Step three is marking an endpoint as requiring authentication. [pause short] You do this by adding the Authorize attribute. [pause short] For example, a Get method called GetMyProfile might have the Authorize attribute, [pause short] and then return the name from the user's identity. [pause short] While Authorize is technically an authorization attribute, [pause short] if there's no identity present, it triggers the authentication process. [pause short]
+
+Step four is what happens when there's no valid identity. [pause short] This is called an authentication challenge. [pause short] If a request hits an Authorize protected endpoint without credentials, [pause short] the framework issues a challenge based on the scheme. [pause short] A cookie scheme usually redirects the user to a login page. [pause short] A bearer scheme usually just returns a four zero one Unauthorized response. [pause short] This is different from being logged in but not having permission, [pause short] which is a four zero three Forbidden response. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at cookie-based authentication for a traditional website. [pause short] Here, the browser holds a signed cookie, [pause short] and the server reads it on every request. [pause short]
+
+In the code, builder dot Services dot AddAuthentication is called using the cookie defaults. [pause short] Then AddCookie is used to set a login path and an eight hour expiry time. [pause short] When a user logs in with valid credentials, the app creates a list of claims, [pause short] such as the user's I D and name. [pause short] These claims are put into a Claims Identity, [pause short] and then the app calls HttpContext dot SignInAsync with a new Claims Principal. [pause short]
+
+This tells the framework to write a signed authentication cookie to the response. [pause short] After this, the browser sends that cookie automatically with every future request. [pause short] The middleware verifies the signature and rebuilds the Claims Principal, [pause short] so the server never has to ask who you are again for the life of that cookie. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's look at token-based authentication for an A P I. [pause short] This is the most common setup for modern A S P dot net Core A P I s. [pause short]
+
+In the code, builder dot Services dot AddAuthentication is called using the Jwt Bearer defaults. [pause short] Then AddJwtBearer is used to set up token validation parameters. [pause short] This includes checking that the issuer and audience are correct, [pause short] verifying the signing key, [pause short] and making sure the token hasn't expired. [pause short]
+
+In this case, the client logs in once and receives a token. [pause short] They send this token back on every request in an Authorization header, [pause short] using the word Bearer followed by the token. [pause short] The server doesn't need to store a session in a database, [pause short] because the Bearer handler can verify the token itself. [pause short]
+
+Let's compare the two. [pause short] With cookie-based authentication, [pause short] the identity is in a signed cookie that the browser sends automatically. [pause short] This is typical for traditional web apps and often uses server-side session state. [pause short]
+
+With token-based authentication, [pause short] the identity is in a token, usually a J W T. [pause short] The client must explicitly attach it to the header. [pause short] This is typical for A P I s, single page apps, and mobile clients, [pause short] and it can be verified without a session lookup. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of authentication as showing a photo I D at a building's front desk. [pause short] The security guard is only answering one question: does this I D actually belong to you, [pause short] and does it prove who you say you are? [pause short] The guard isn't deciding if you're allowed into the server room on the twelfth floor. [pause short] That's a separate check against a separate list that happens later. [pause short]
+
+A cookie-based login is like a stamped hand pass you get at the door. [pause short] It gets scanned automatically every time you walk through a gate. [pause short] A bearer token is like a badge you have to actively hold up to every scanner yourself. [pause short] Different methods, [pause short] but the same question at the front desk: who are you? [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see how a scheme actually becomes a Claims Principal. [pause short] Each registered scheme has an I Authentication Handler. [pause short] The cookie handler knows how to read cookies, [pause short] and the J W T handler knows how to read the Authorization header. [pause short]
+
+On every request, the authentication middleware asks the handler to authenticate. [pause short] If it succeeds, the handler returns an Authentication Ticket that wraps a Claims Principal. [pause short] The middleware then assigns this to HttpContext dot User. [pause short]
+
+If authentication fails, [pause short] HttpContext dot User still gets a Claims Principal, [pause short] but it's an anonymous one. [pause short] The property User dot Identity dot IsAuthenticated will be false. [pause short] This is great because your code can always read the User object without worrying about a null check. [pause short]
+
+An authentication challenge, [pause short] which is triggered when the Authorize attribute finds no identity, [pause short] is the handler's way of saying you need to authenticate. [pause short] For cookies, that's usually a redirect to a login page. [pause short] For J W T tokens, it's a four zero one Unauthorized status, [pause short] because an A P I client can't be redirected to a login page. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+The first and most important confusion is thinking that authentication and authorization are the same thing. [pause short] They are not. [pause short] Authentication establishes who. [pause short] Authorization decides what they're allowed to do. [pause short] They run as two distinct steps in the pipeline. [pause short]
+
+A failed authentication is a four zero one Unauthorized, [pause short] which means I don't know who you are. [pause short] A failed authorization is a four zero three Forbidden, [pause short] which means I know exactly who you are, [pause short] but you're not allowed to do this. [pause short] If you only check if a user is logged in when you should be checking their permissions, [pause short] you've collapsed authorization into authentication, [pause short] and that's how security bugs happen. [pause short]
+
+The second confusion is thinking the Authorize attribute is only about authorization. [pause short] While it conceptually belongs there, [pause short] when there's no identity at all, [pause short] the resulting challenge, [pause short] like a redirect or a four zero one, [pause short] is actually authentication's job. [pause short] The Authorize attribute is just the trigger that makes both systems work together. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is calling UseAuthorization before UseAuthentication in the pipeline. [pause short] If you do this, [pause short] HttpContext dot User won't be populated yet. [pause short] Authorization checks will run against an anonymous user, [pause short] even if the request had valid credentials. [pause short] Always call UseAuthentication first. [pause short]
+
+The second mistake is treating authenticated as equivalent to allowed. [pause short] Using a bare Authorize attribute only requires that some valid identity exists. [pause short] If you're protecting something sensitive, [pause short] like deleting another user's account, [pause short] you need role or policy based authorization. [pause short]
+
+The third mistake is mixing up four zero one and four zero three. [pause short] Remember, [pause short] four zero one means authentication failed or is missing. [pause short] Four zero three means authentication succeeded, [pause short] but authorization didn't. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use cookie-based authentication for traditional browser apps, [pause short] where the browser manages the credentials and a login page makes sense. [pause short] Use token-based authentication, [pause short] usually J W T bearer tokens, [pause short] for A P I s, single page apps, or mobile clients. [pause short]
+
+Your app can use more than one scheme at once. [pause short] For example, an A P I that serves both a web front end using cookies [pause short] and third party consumers using bearer tokens is perfectly normal. [pause short]
+
+And remember, [pause short] you don't need authentication for public endpoints. [pause short] A good rule of thumb is that every time you write a permission check, [pause short] ask yourself: am I checking who this is, [pause short] or what they're allowed to do? [pause short]
+
+[pause long] A mental model. [pause short]
+
+Authentication is the question: Who is this? [pause short] A scheme is the recipe for how to answer that. [pause short] The Claims Principal is the answer, [pause short] and it's attached to every request as HttpContext dot User. [pause short] A challenge is what happens when there's no answer, [pause short] like a redirect or a four zero one. [pause short] Just remember, [pause short] authentication never asks if you're allowed to do something. [pause short] That's for the next lesson. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Authentication establishes identity, [pause short] while authorization decides what that identity can do. [pause short] Keep this distinction precise. [pause short]
+
+A S P dot net Core authentication uses named schemes, [pause short] registered with AddAuthentication and configured with methods like AddCookie and AddJwtBearer. [pause short]
+
+The Authorize attribute triggers an authentication challenge when no identity is found, [pause short] resulting in a redirect for cookies or a four zero one for bearer tokens. [pause short]
+
+Cookie-based authentication is for browser apps, [pause short] and token-based is for A P I s and mobile clients. [pause short]
+
+Finally, remember the difference in failures. [pause short] A four zero one means authentication failed. [pause short] A four zero three means authentication worked, [pause short] but authorization failed. [pause short]
+
+That's the end of this lesson on authentication. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

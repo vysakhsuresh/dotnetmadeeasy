@@ -1,0 +1,115 @@
+Zero allocation programming. [pause short] In this lesson, you'll see how all the memory tools we've explored come together into a single, high-performance style of writing C sharp, [pause short] and you'll learn exactly when that style is worth the extra effort, [pause short] and when it isn't. [pause short]
+
+Up to this point, each tool we've looked at solved one specific problem. [pause short] You saw Span of T and Read Only Span of T for slicing data without copying it. [pause short] You met Memory of T for carrying views across async boundaries. [pause short] You used Array Pool of T and Memory Pool of T to rent and reuse buffers instead of creating new ones. [pause short] You used ref and in parameters to avoid copying large structs. [pause short] You marked structs as readonly struct to avoid defensive copies, [pause short] and used ref struct to guarantee everything stays safely on the stack. [pause short] And you used stackalloc for small buffers that bypass the heap completely. [pause short]
+
+Each piece had its own job, [pause short] but together, they form a unified way of writing code. [pause short] That approach is called zero allocation programming. [pause short] In this lesson, you'll see what zero allocation, or more realistically low allocation, looks like in practice. [pause short] We'll walk through a realistic rewrite of a busy log parser, [pause short] and we'll look at the trade-offs so you know when to use it, [pause short] and when to steer clear. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple idea. [pause short] Zero allocation programming means deliberately writing one specific, heavily used piece of code, [pause short] like a single method or a tight loop, [pause short] so that it creates little or no new data on the managed heap while it runs. [pause short] You'd never try to write an entire application this way. [pause short] In fact, a more honest term is low allocation programming, [pause short] which means dramatically cutting down on allocations on paths where that savings actually makes a difference. [pause short]
+
+Now for the technical side. [pause short] It means cutting out heap allocations on a specific hot path, [pause short] things like calling new on a reference type, [pause short] boxing a value type, [pause short] creating temporary strings, [pause short] allocating link iterator objects, [pause short] or capturing variables in closures. [pause short] The goal is to shrink the amount of work the garbage collector has to do because of that code. [pause short] When fewer objects enter Generation zero, [pause short] Generation zero takes longer to fill up. [pause short] That leads to fewer collections overall, [pause short] and it stops surviving objects from getting pushed into the much more expensive Generation one and Generation two collections. [pause short] This isn't a brand new concept, [pause short] it's just the direct, practical payoff of everything you've learned about the garbage collector. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why we need this, let's look at the problem it solves. [pause short]
+
+The dot net generational garbage collector is fantastic at handling everyday code. [pause short] Generation zero cleanups are very fast, [pause short] and for most parts of an app, you never need to worry about them. [pause short] But when code runs millions of times, [pause short] like inside a per-request loop in a web service, [pause short] a per-frame update in a game engine, [pause short] or a message processor in a trading system, [pause short] even tiny allocations pile up fast. [pause short] They trigger frequent garbage collections, [pause short] push temporary data into older generations, [pause short] and create unexpected pauses that hurt responsiveness. [pause short]
+
+The solution is the toolkit you've been assembling. [pause short] Every tool we've covered lets you slice text, pass data, and manage buffers without relying on the default habit of creating a fresh heap object every time. [pause short] These tools don't let you do anything that was impossible before. [pause short] Instead, they let you do the exact same work using a much more deliberate memory strategy, [pause short] reserved specifically for the places where ordinary allocations create a real bottleneck. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how all these pieces fit together into a complete toolkit, [pause short] and what each one replaces. [pause short]
+
+Read Only Span of char and Span of T replace calling Substring, slicing arrays, or running link over strings. [pause short] They give you a view into memory that already exists instead of making a new copy. [pause short]
+
+Memory of T steps in when you need to hold onto a view across an await or inside a field on a class, [pause short] where the strict rules of a ref struct won't let you use a span. [pause short]
+
+Array Pool of T and Memory Pool of T replace creating brand new arrays for temporary buffers that are too big for the stack. [pause short] You rent a buffer, use it, return it, and reuse it later. [pause short]
+
+The ref and in parameters replace copying large structs by value when you pass them into methods. [pause short]
+
+A readonly struct replaces the defensive copies that the compiler would otherwise make when accessing a struct passed with in, [pause short] by proving upfront that the struct can never be modified. [pause short]
+
+And stackalloc replaces small, short-lived heap buffers entirely, [pause short] giving you scratch space on the stack that never touches the garbage collector at all. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at a concrete before-and-after comparison, [pause short] using a log parser that extracts fields from a text line. [pause short] Imagine a service parsing thousands of lines every second, [pause short] formatted with four parts separated by vertical bars: [pause short] a timestamp, a log level, a source name, and a message. [pause short]
+
+First, here's the natural, everyday version. [pause short] It defines a record called Log Entry, with four string properties. [pause short] The parse method takes an incoming string, [pause short] calls string dot Split on the vertical bar character, [pause short] and returns a new Log Entry holding the four parts. [pause short] It looks clean, [pause short] but every single call allocates a string array, [pause short] four brand new substring objects, [pause short] and the Log Entry record itself. [pause short] When you process tens of thousands of lines every second, [pause short] that produces a relentless stream of Generation zero garbage. [pause short]
+
+Now, let's look at the low allocation rewrite. [pause short]
+
+First, we replace the record with a readonly ref struct called Log Entry View. [pause short] Instead of holding strings, its four properties are all Read Only Span of char. [pause short] Its constructor accepts those four spans and sets them. [pause short]
+
+Next, the new parse method takes a Read Only Span of char representing the line. [pause short] Inside, it uses stackalloc to create a tiny scratch buffer of four Range structs on the stack, [pause short] wrapped in a Span of Range. [pause short] Because the number of fields is known and small, this is completely safe. [pause short] The code loops through the characters in the span, [pause short] spots the vertical bars, [pause short] records the start and end range for each field in the stack buffer, [pause short] and grabs the final field after the last bar. [pause short] Finally, it returns a new Log Entry View by slicing the original span using those ranges. [pause short]
+
+Notice what changed. [pause short] By passing spans in and out, slicing produces views into the original memory, [pause short] without creating any new strings on the heap. [pause short] The stackalloc buffer replaces the heap array that Split used to allocate. [pause short] Log Entry View is a readonly ref struct, [pause short] which means its properties can never change, [pause short] and it lives entirely on the stack. [pause short] The parse operation itself allocates absolutely zero bytes on the managed heap. [pause short]
+
+There's a real trade-off here. [pause short] Because Log Entry View is a ref struct, it can't be stored in a field on a class, [pause short] placed inside a List of Log Entry View, [pause short] or held across an await. [pause short] If caller code truly needs to hold onto a field for later, [pause short] it can call dot To String on just that one specific span, [pause short] creating one string only when necessary, [pause short] rather than forcing four heap allocations on every single line. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+This isn't just an exercise for class, [pause short] it's the exact architecture behind dot net's fastest libraries. [pause short]
+
+Inside the System dot Text dot Jason library, [pause short] the Utf eight Jason Reader is built as a ref struct that walks through text as spans, [pause short] reading tokens without allocating strings unless you ask for them. [pause short]
+
+In A S P dot net Core, the Kestrel web server uses Read Only Span of byte to parse incoming H T T P headers. [pause short] A web server handling tens of thousands of requests per second can't afford to create fresh strings for every header on every single request. [pause short] The log parser rewrite we just walked through uses the exact same strategy that Kestrel relies on at massive scale. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between sticky notes and a photocopier. [pause short]
+
+The naive parser is like photocopying every page of a book just so you can highlight four sentences. [pause short] You get your own pages to write on, [pause short] but you wasted paper, time, and toner, [pause short] and you have to throw the copies away when you're done. [pause short]
+
+The zero allocation version is like placing four small sticky notes directly onto the original pages. [pause short] You point right to the text you want, [pause short] you never touch the copy machine, [pause short] and when you finish reading, you just remove the notes. [pause short] There's no waste, and nothing for the recycling bin. [pause short]
+
+The catch is obvious. [pause short] The sticky notes only work while the original book is open in front of you. [pause short] If you close the book and leave the room, the notes don't help you anymore. [pause short] That's exactly how the ref struct rules work in C sharp. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's trace how avoiding allocations actually prevents garbage collector pauses, [pause short] generation by generation. [pause short]
+
+First, fewer objects enter Generation zero. [pause short] Every allocation you avoid means one less item for the allocator to place, [pause short] and one less object for the garbage collector to inspect during a scan. [pause short]
+
+Second, Generation zero fills up much more slowly, [pause short] which means fewer collections happen overall. [pause short] Because collections are triggered when Generation zero runs out of room, [pause short] allocating less frequently means fewer pauses across the lifetime of the application. [pause short]
+
+Third, fewer objects survive to reach Generation one and Generation two. [pause short] An object that was never allocated on the heap can never survive a collection, [pause short] so it can never get promoted into the older, more expensive generations. [pause short]
+
+And fourth, the net result is smoother, much more predictable response times. [pause short] For systems where every millisecond counts, [pause short] this isn't just about saving C P U cycles. [pause short] It's about preventing the garbage collector from pausing your code right when a critical request is being processed. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common misconceptions. [pause short]
+
+First, zero allocation doesn't mean writing your entire application without allocations. [pause short] It means targeting one specific, heavily measured path. [pause short] Ordinary code, like starting up your app, reading configuration files, or handling an admin request once an hour, [pause short] has no reason to use this style. [pause short]
+
+Second, this isn't an isolated set of tricks unrelated to the rest of dot net. [pause short] It's the practical application of what you already know about how the garbage collector works. [pause short] Once you understand why Generation zero pressure matters, [pause short] these tools are how you relieve that pressure. [pause short]
+
+Third, having these tools available doesn't mean you should always use them. [pause short] Reaching for them everywhere makes your code harder to read and harder to maintain, [pause short] for benefits you won't even notice. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using this style on code that isn't on a hot path. [pause short] Rewriting a configuration loader that runs once at startup into spans and stackalloc because it feels faster is a complete waste of effort. [pause short] Keep these tools for code that runs often enough for memory allocations to matter. [pause short]
+
+The second mistake is rewriting code for zero allocations without measuring before and after. [pause short] Never assume that your rewrite made things faster just because it should have. [pause short] You might still have hidden boxing, [pause short] or the allocation you eliminated might have been tiny compared to a slow database call nearby. [pause short] Always measure your memory usage to prove the benefit. [pause short]
+
+The third mistake is letting low allocation types leak out into your wider public A P I. [pause short] If you return a ref struct view like Log Entry View from a public method, [pause short] every caller is forced to deal with ref struct limitations, [pause short] even if they just wanted a simple object to put in a list. [pause short] Keep zero allocation types hidden as internal implementation details, [pause short] and convert them into standard objects at the boundary where the data needs to be stored. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for this style when your code runs on a genuinely hot path, [pause short] such as a high-throughput loop or a latency-sensitive operation where pauses hurt performance. [pause short] Use it when you've measured the code and confirmed that allocations are causing a real problem, [pause short] and when the added complexity can be cleanly kept inside a small, isolated area. [pause short]
+
+Skip it, and stick with clear, standard C sharp, [pause short] when the code runs infrequently, [pause short] when it isn't part of any performance-critical workflow, [pause short] or when you haven't measured to verify an issue. [pause short] Don't trade away simple, readable code for performance gains that your application will never notice. [pause short] Premature optimization adds complexity you don't need, [pause short] to solve a problem you don't have. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Zero allocation programming means carefully tuning one specific hot path so it works without creating heap objects. [pause short] Spans replace copying, [pause short] pools replace new buffers, [pause short] ref and readonly struct avoid copying large structs, [pause short] and stackalloc skips the heap entirely for small, bounded memory. [pause short] It's a deliberate trade-off, [pause short] accepting more rules and complexity in exchange for less garbage collection pressure, [pause short] only where measurement proves it's worth it. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Low allocation programming minimizes heap allocations on critical paths to give you fewer and shorter garbage collections. [pause short] The tools in this section fit together naturally, [pause short] using spans for slicing, Memory of T for async code, pools for reusable memory, and stackalloc for stack-only buffers. [pause short] As you saw in the log parser rewrite, [pause short] combining spans with a stack-allocated buffer can completely remove intermediate strings and arrays. [pause short] But keep in mind that most everyday code should stick to standard C sharp, [pause short] saving this style for paths where measurements prove it makes a real difference. [pause short]
+
+That's the end of this lesson on zero allocation programming. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

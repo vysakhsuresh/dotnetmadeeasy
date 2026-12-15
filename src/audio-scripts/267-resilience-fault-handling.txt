@@ -1,0 +1,99 @@
+Resilience and fault handling. [pause short] By the end of this lesson, you'll know how to stop your app from crashing when external services fail, [pause short] and how to handle those failures without making the problem worse for everyone. [pause short]
+
+Let's start with a warning. [pause short] Imagine your app calls a third-party shipping service every time a customer checks out. [pause short] One afternoon, that service has a tiny hiccup for four seconds. [pause short] For a well-behaved app, this is just a blip you can retry and move past. [pause short] But if every one of your active requests notices the failure at once, [pause short] and they all retry after the exact same one-second delay you hardcoded, [pause short] you've just created a wall of retries. [pause short] This wave of simultaneous requests hits the shipping service right as it's trying to recover, [pause short] which can knock it back down or keep it offline longer. [pause short] You didn't just fail to handle a glitch, [pause short] you actually made it worse. [pause short]
+
+In this lesson, we'll look at the three pillars of resilient calls. [pause short] Those are retries, [pause short] circuit breakers, [pause short] and timeouts. [pause short] We'll see how to wire them into the I Http Client Factory using a package called Microsoft dot Extensions dot Resilience. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Resilience is the practice of assuming, right from the start, [pause short] that the things your code depends on, [pause short] like other A P Is, databases, or third-party services, [pause short] will occasionally fail, slow down, or vanish. [pause short] You write your code so that when this happens, [pause short] it degrades gracefully instead of falling over or piling on the problem. [pause short]
+
+Now for the technical side. [pause short] Modern dot net builds this resilience on top of a well-known library called Polly. [pause short] It does this through the Microsoft dot Extensions dot Resilience package. [pause short] Since dot net eight, this integrates directly into the I Http Client Factory. [pause short] You can use a method called Add Resilience Handler to attach a named pipeline of strategies, [pause short] like retries and timeouts, [pause short] to any Http Client with just a few lines of configuration. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that networks and dependencies fail constantly and briefly. [pause short] Once your app makes real network calls, [pause short] it inherits every possible way a call can go wrong. [pause short] You might have a momentary D N S hiccup, [pause short] a server that's briefly overloaded, [pause short] or a dropped packet. [pause short] Most of these are transient, [pause short] meaning they're gone in milliseconds or seconds. [pause short] If your code treats every failure as fatal, [pause short] you're throwing away situations that could've been easily recovered. [pause short] On the other hand, if you retry naively with the same delay every time, [pause short] you create that thundering herd effect we talked about, [pause short] turning a five-second blip into a five-minute outage. [pause short]
+
+The solution is to assume failure and handle it deliberately. [pause short] Resilience isn't just one trick, [pause short] it's a set of strategies that solve different problems. [pause short] Retries recover from brief blips. [pause short] Circuit breakers stop you from hammering a service that's clearly down. [pause short] And timeouts stop you from waiting forever on an answer that's never coming. [pause short] Together, they let your app survive the normal chaos of network dependencies. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how these wrap around a single outbound call. [pause short] Your code sits at the top. [pause short] First, it hits a timeout, [pause short] which ensures you never wait forever. [pause short] Then comes the retry strategy, [pause short] which handles brief blips by trying again, [pause short] but spacing those attempts out sensibly. [pause short] After that is the circuit breaker, [pause short] which asks, if this thing's been failing repeatedly, [pause short] should I even bother trying right now? [pause short] If everything is okay, the request finally reaches the external dependency, [pause short] like your A P I or database. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's dive into retries and the thundering herd problem. [pause short] A fixed retry delay is dangerous at scale. [pause short] Imagine a service fails for two seconds. [pause short] Hundreds of concurrent requests all see the failure at once. [pause short] If every client is told to wait exactly one second and then retry, [pause short] they'll all hit the service again in one synchronized spike. [pause short] This is the thundering herd, [pause short] and it can re-trigger the failure. [pause short]
+
+The fix is exponential backoff with jitter. [pause short] Exponential backoff means each successive retry waits longer than the last. [pause short] So instead of one second every time, [pause short] you might wait one second, [pause short] then two, [pause short] then four. [pause short] This gives the service real breathing room. [pause short] Jitter adds a small, random amount of variation to that wait. [pause short] Instead of everyone retrying at exactly two seconds, [pause short] one might retry at one point eight seconds, [pause short] and another at two point three. [pause short] This spreads the load across a window instead of a single spike. [pause short]
+
+Next, let's talk about circuit breakers, [pause short] which let you fail fast instead of piling up. [pause short] A circuit breaker has three states. [pause short] First is closed. [pause short] This is normal operation. [pause short] Requests flow through, [pause short] and the breaker quietly counts failures. [pause short] Second is open. [pause short] Once failures hit a certain threshold, [pause short] the circuit opens. [pause short] For a set period, [pause short] calls fail immediately without even trying the network. [pause short] This is failing fast, [pause short] which protects the struggling service from more doomed requests. [pause short] Third is half-open. [pause short] After the open period ends, [pause short] the breaker lets a few test requests through. [pause short] If they succeed, [pause short] the circuit closes and goes back to normal. [pause short] If they fail, [pause short] it opens again and waits. [pause short]
+
+Finally, we have timeouts. [pause short] A call with no timeout can hang indefinitely. [pause short] This ties up a thread and a connection, [pause short] making your own app less responsive. [pause short] A timeout guarantees the call gives up after a known amount of time, [pause short] turning a hang into a handleable failure. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at how to add a single retry strategy to a named Http Client. [pause short] You'll use the Add Http Client method for a client called Shipping A P I, [pause short] and then call Add Resilience Handler with a name like shipping-retry. [pause short] Inside that handler, you'll add a retry strategy. [pause short] You'll set the maximum retry attempts to three, [pause short] use an exponential backoff type, [pause short] set use jitter to true to avoid that thundering herd, [pause short] and set the base delay to one second. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real production app, you'll often combine all three strategies. [pause short] Let's imagine a payment gateway client. [pause short] First, there's a class called Payment Gateway Client that takes an Http Client. [pause short] It has a method called Charge Async that creates a jason string with a card token and an amount, [pause short] sends it as a post request, [pause short] and returns whether the status code was a success. [pause short]
+
+Then, in the configuration, you register this client. [pause short] You add a resilience handler called payment-pipeline. [pause short] First, you add a retry strategy with three attempts, [pause short] exponential backoff, [pause short] and jitter. [pause short] Next, you add a circuit breaker. [pause short] You'll set the failure ratio to zero point five, [pause short] meaning it opens if fifty percent of recent calls fail. [pause short] You'll set the sampling duration to thirty seconds, [pause short] the minimum throughput to ten, [pause short] and the break duration to fifteen seconds. [pause short] Finally, you add a timeout of five seconds. [pause short]
+
+The order here is important. [pause short] A single attempt is bounded by the timeout. [pause short] If it fails, [pause short] the retry strategy decides if and how to try again. [pause short] And across many calls, [pause short] the circuit breaker watches the overall failure rate. [pause short] If the gateway is clearly down, [pause short] it stops all attempts, [pause short] including retries, [pause short] until the break duration passes. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of this like calling a busy friend. [pause short] If you call back immediately, [pause short] over and over, [pause short] at the exact same interval, [pause short] you're just being annoying. [pause short] And if a hundred people do that, [pause short] your friend's phone is overwhelmed the instant it's free. [pause short] Waiting a bit longer each time, [pause short] with a bit of randomness, [pause short] means you're less likely to call at the same moment as everyone else. [pause short] That's exponential backoff with jitter. [pause short]
+
+If you've called forty times with no answer, [pause short] the sensible thing is to stop for a while and try again in twenty minutes. [pause short] That's the circuit breaker. [pause short] And you'd never let a single call ring forever without hanging up eventually. [pause short] That's your timeout. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see how this actually works. [pause short] First, Add Resilience Handler registers a Delegating Handler. [pause short] This wires the pipeline into the Http Client's message handler chain. [pause short] Every request passes through this pipeline before the network call happens. [pause short]
+
+Second, the Microsoft dot Extensions dot Resilience layer uses Polly's engine to execute each strategy in order. [pause short] It's very similar to how middleware wraps a request in an A S P dot net Core pipeline. [pause short]
+
+Third, those retry delays don't block your code. [pause short] They use an asynchronous wait, [pause short] not a blocking Thread dot Sleep. [pause short] This means the calling thread is free to do other work while a retry is pending, [pause short] which is exactly how async and await should work for I O bound tasks. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One common mix-up is thinking that more retries are always safer. [pause short] It's often the opposite. [pause short] Ten retries instead of three just throws more load at a struggling service [pause short] and makes the caller wait longer for a final answer. [pause short] A small number of retries with real backoff and jitter is almost always better. [pause short]
+
+Another confusion is thinking a circuit breaker fixes the dependency. [pause short] It doesn't. [pause short] It protects your app and the struggling service from making things worse. [pause short] It trades slow failures for fast, predictable ones, [pause short] but the actual problem still needs to be fixed by whoever owns that service. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using fixed-delay retries with no jitter. [pause short] If you just set a delay of one second, [pause short] your clients will retry in lockstep, [pause short] creating that thundering herd. [pause short] Always use exponential backoff and set use jitter to true. [pause short]
+
+The second mistake is retrying non-idempotent operations blindly. [pause short] An idempotent operation is one that's safe to do multiple times. [pause short] For example, a GET request is usually safe. [pause short] But automatically retrying a POST request that charges a customer's card could result in a double charge [pause short] if the first request actually succeeded but the response was lost. [pause short] Be very deliberate about what's safe to retry. [pause short]
+
+The third mistake is having no timeout at all. [pause short] Letting a call run with an unbounded timeout can tie up threads indefinitely, [pause short] slowing down your app for everyone. [pause short] Always set a reasonable, explicit timeout. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use these strategies for any outbound call to a dependency you don't fully control. [pause short] That includes third-party A P Is, other internal services, [pause short] and sometimes even databases under heavy load. [pause short]
+
+Add a circuit breaker specifically when failures tend to cluster, [pause short] like during an outage, [pause short] so you can fail fast. [pause short]
+
+Skip aggressive retries for calls where retrying could cause harm, [pause short] unless you've designed the system for safe retries. [pause short]
+
+And for quick internal scripts with no real load, [pause short] this machinery is likely overkill. [pause short] It earns its complexity in production systems with real traffic. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Think of it this way. [pause short] Timeout means never wait forever for one answer. [pause short] Retry with backoff and jitter means try again, [pause short] but space it out and stagger it across clients. [pause short] And the circuit breaker means stop trying entirely for a while once it's clearly not working. [pause short] Just remember, [pause short] a fixed retry delay without jitter isn't resilience, [pause short] it's a way to turn a small blip into a synchronized pile-on. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Microsoft dot Extensions dot Resilience, [pause short] built on Polly, [pause short] integrates into I Http Client Factory via Add Resilience Handler. [pause short]
+
+Naive fixed-delay retries can cause a thundering herd, [pause short] which prolongs outages. [pause short] The standard fix is exponential backoff with jitter, [pause short] which spreads retries out. [pause short]
+
+A circuit breaker opens after enough failures, [pause short] failing fast instead of piling up requests, [pause short] and then periodically tests for recovery. [pause short]
+
+Timeouts ensure you never wait indefinitely for a dependency. [pause short]
+
+In a real production pipeline, [pause short] you'll typically combine all three, [pause short] wrapping your Http Client call in a timeout, [pause short] a retry strategy, [pause short] and a circuit breaker. [pause short]
+
+That's the end of this lesson on resilience and fault handling. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

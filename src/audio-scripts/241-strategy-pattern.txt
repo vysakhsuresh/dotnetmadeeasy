@@ -1,0 +1,153 @@
+The Strategy Pattern. [pause short] In this lesson, you'll learn how to take swappable algorithms, [pause short] tuck them behind a shared shape, [pause short] and give a proper name to something you've already been doing for a long time. [pause short]
+
+You might not realize it, [pause short] but you've been using this idea throughout the course. [pause short] Back in Foundations, [pause short] you learned to choose composition over inheritance, [pause short] injecting an I Logger helper instead of inheriting from a giant base class. [pause short] Later on, [pause short] you learned Dependency Inversion by injecting an I Payment Gateway interface instead of hard-coding Stripe directly into your classes. [pause short] And when you learned about higher-order functions, [pause short] you passed a Func parameter into a method so its behavior could change on the fly, [pause short] without rewriting a single line of that method. [pause short]
+
+All three of those techniques are really the exact same concept wearing different clothes. [pause short]
+
+That idea has a name: [pause short] the Strategy Pattern. [pause short] It's a behavioral pattern, [pause short] which is one of the three classic categories from the famous Gang of Four design patterns book. [pause short] Its whole purpose is to make an algorithm completely swappable behind a common interface. [pause short] That way, [pause short] the code that runs the algorithm never has to know or care which specific version is currently running. [pause short]
+
+In this lesson, [pause short] you'll see the textbook Gang of Four shape of Strategy, [pause short] compare it side by side with the lightweight delegate approach in modern C sharp, [pause short] and get honest, practical guidance on which version to pick. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] The Strategy Pattern takes a group of interchangeable algorithms and hides each one behind a common, shared interface. [pause short] The code that actually runs the algorithm is called the context. [pause short] The context holds a reference to a strategy and calls it, [pause short] without having any idea which concrete class or function is sitting on the other end. [pause short] Because of that separation, [pause short] you can choose or swap the algorithm at any time, [pause short] completely independent of the class doing the work. [pause short]
+
+Now for the technical definition. [pause short] Strategy defines a family of algorithms, [pause short] encapsulates each one behind a shared interface, [pause short] and makes them interchangeable. [pause short] It lets the algorithm vary independently from the clients that use it. [pause short] It's a direct application of depending on an abstraction rather than a concrete implementation, [pause short] focused specifically on behavior rather than infrastructure like a database or an email provider. [pause short]
+
+And remember, [pause short] you already know this pattern. [pause short] Composition over inheritance means injecting behavior instead of subclassing. [pause short] Dependency Inversion means the context relies on an interface, [pause short] not a specific class. [pause short] And passing a Func of Order comma decimal into a method is just a single-method strategy, [pause short] written as a delegate instead of an interface. [pause short] All three of those are genuine Strategy patterns. [pause short] Today, [pause short] we're just giving that shape its formal name. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem this pattern solves. [pause short]
+
+Without Strategy, [pause short] code with changing behavior almost always turns into a messy, growing conditional statement inside a single method. [pause short]
+
+Picture a method called Calculate Discount that takes an order and a customer tier string. [pause short] If the tier is gold, [pause short] it returns twenty percent of the order total. [pause short] If the tier is silver, [pause short] it returns ten percent. [pause short] If it's a new customer and the total is over one hundred dollars, [pause short] it knocks off fifteen dollars. [pause short] And if none of those match, [pause short] it returns zero. [pause short]
+
+That might start small, [pause short] but over time it grows endlessly. [pause short] Every single discount rule gets piled into that one method. [pause short] You can't test the gold discount in isolation without running the whole method. [pause short] Worse, [pause short] every time marketing comes up with a new promotional discount, [pause short] you have to edit code that was already working. [pause short] That breaks the Open Closed Principle, [pause short] and it risks breaking existing discounts whenever you touch the file. [pause short]
+
+So here's the flow. [pause short] The problem is a growing conditional that mixes unrelated algorithms together, [pause short] making them hard to test and dangerous to change. [pause short] The need is a clean way to isolate each algorithm into its own testable piece, [pause short] letting callers hand in whichever rule applies without editing shared code. [pause short] And the solution is Strategy: [pause short] a common interface or delegate signature that every algorithm implements, [pause short] injected right into the class that needs it. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Strategy comes in two forms that do the exact same job: [pause short] the classic Gang of Four form, [pause short] and the modern, lightweight C sharp form. [pause short]
+
+In the classic form, [pause short] you define an interface, [pause short] such as I Discount Strategy, [pause short] with a method called Calculate that takes an order and returns a decimal. [pause short] Then you build a class for each rule. [pause short] For example, [pause short] Gold Tier Discount implements that interface, [pause short] and its Calculate method multiplies the total by zero point two zero. [pause short] Then your Order Processor class accepts an I Discount Strategy in its constructor. [pause short] When it calculates the final total, [pause short] it subtracts the result of calling discount dot Calculate on the order. [pause short]
+
+In the lightweight form, [pause short] you skip the interface and the extra classes altogether. [pause short] Order Processor takes a delegate parameter, [pause short] a Func of Order comma decimal, [pause short] right in its constructor. [pause short] To get the final total, [pause short] it calls that function directly. [pause short] When you create the processor, [pause short] you just pass in a short lambda expression, [pause short] like order arrow order dot Total times zero point two zero. [pause short]
+
+Notice how both styles let the Order Processor vary its discount calculation without changing a single line inside the processor itself. [pause short] The interface style uses a separate class for each strategy. [pause short] The delegate style uses a quick lambda. [pause short] Under the hood, [pause short] they're mechanically the same idea: [pause short] a swappable operation that takes an order in, [pause short] and sends a decimal out. [pause short]
+
+[pause long] How it works. [pause short]
+
+When you want to apply the Strategy Pattern, [pause short] you follow four clear steps. [pause short]
+
+Step one: [pause short] identify the varying behavior. [pause short] Look for the part of a method that changes depending on a condition, [pause short] a setting, [pause short] or user input. [pause short] In our example, [pause short] that's deciding how much discount to apply. [pause short]
+
+Step two: [pause short] extract a common signature. [pause short] Notice what every variation has in common. [pause short] Each discount needs an order, [pause short] and each one produces a decimal. [pause short] That shared shape becomes your interface method, [pause short] or your delegate type. [pause short]
+
+Step three: [pause short] move each variant into its own unit. [pause short] Put each algorithm into its own class or lambda. [pause short] That makes each rule easy to read on its own, [pause short] and completely independent to test. [pause short]
+
+Step four: [pause short] inject the chosen strategy into the context. [pause short] Hand the strategy to Order Processor through its constructor, [pause short] exactly like you injected services in earlier lessons. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the classic interface version in code. [pause short]
+
+We have an interface called I Discount Strategy, [pause short] declaring a method called Calculate that accepts an order and returns a decimal. [pause short]
+
+Next, [pause short] we create three small classes that implement it. [pause short] Gold Tier Discount returns twenty percent of the order total. [pause short] Silver Tier Discount returns ten percent. [pause short] And No Discount returns zero. [pause short]
+
+Then we create an Order Processor class. [pause short] Its primary constructor accepts an I Discount Strategy. [pause short] Its Get Final Total method subtracts discount dot Calculate from the order total. [pause short]
+
+When you use it, [pause short] you create a new Order Processor and pass in a new Gold Tier Discount. [pause short] Calling Get Final Total gives you the total minus twenty percent. [pause short]
+
+Notice the beauty here. [pause short] Order Processor never mentions the words gold, [pause short] silver, [pause short] or no discount. [pause short] It only knows the interface. [pause short] If you pass in a Silver Tier Discount instead, [pause short] the entire calculation changes, [pause short] and Order Processor doesn't change by a single character. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's see a real-world scenario where you calculate shipping costs across different carriers, [pause short] shown both ways so you can compare the tradeoffs directly. [pause short]
+
+First, [pause short] the full interface style. [pause short] This version earns its extra code because each shipping carrier has real configuration and state. [pause short] We define an interface called I Shipping Strategy. [pause short] It has a method called Calculate Cost that takes a shipment and returns a decimal, [pause short] plus a property called Carrier Name that returns a string. [pause short]
+
+The Fed Ex Strategy takes a Fed Ex Rate Table through its constructor. [pause short] Its Carrier Name is Fed Ex, [pause short] and its Calculate Cost method looks up shipping rates using the shipment's weight and destination. [pause short]
+
+The U P S Strategy takes a U P S Account Settings object. [pause short] Its Carrier Name is U P S, [pause short] and it calculates costs by multiplying the account's negotiated rate by the shipment's weight. [pause short]
+
+Our Shipping Calculator takes an I Shipping Strategy in its constructor. [pause short] Its Quote method returns a new Shipping Quote containing the carrier name and the calculated cost. [pause short]
+
+In your application startup, [pause short] you register each strategy into your dependency injection container using keyed services: [pause short] one keyed to the string fedex, [pause short] and one keyed to the string ups. [pause short]
+
+Now compare that with the lightweight delegate style. [pause short] Imagine a Flat Rate Calculator that just needs a flat pricing formula. [pause short] Its constructor takes a Func of Shipment comma decimal, [pause short] named cost Formula. [pause short] Its Quote method just runs that formula on the shipment. [pause short] When you use it for domestic shipping, [pause short] you pass in a simple lambda: [pause short] if the shipment weight is five pounds or less, [pause short] return four ninety-nine, [pause short] otherwise, [pause short] return nine ninety-nine. [pause short]
+
+The interface version was worth the ceremony for Fed Ex and U P S because each one had constructor dependencies, [pause short] multiple members, [pause short] and needed to be resolved from a dependency injection container. [pause short] But for a quick, [pause short] stateless flat-rate rule, [pause short] the delegate version is far cleaner. [pause short] There's no state, [pause short] only one operation, [pause short] and no need to invent a brand new class. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a G P S navigation app on your phone. [pause short]
+
+The app doesn't hard-code one single route rule like always take the highway. [pause short] Instead, [pause short] it lets you choose a strategy: [pause short] fastest route, [pause short] avoid tolls, [pause short] or shortest distance. [pause short]
+
+Whichever button you tap, [pause short] the app plugs that strategy into its trip-planning engine. [pause short] The planning engine is the context. [pause short] It doesn't know the exact math each route calculation uses, [pause short] it just calls calculate route on the strategy you picked. [pause short] If you switch from fastest route to avoid tolls in the middle of your trip, [pause short] the main planning logic never changes. [pause short] Only the algorithm answering the question changes. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what a Func strategy actually is inside the dot net runtime. [pause short]
+
+A delegate is essentially a one-method interface generated automatically by the compiler. [pause short] A Func of Order comma decimal is structurally identical to I Discount Strategy. [pause short] Both describe something callable that takes an order and returns a decimal. [pause short] Under the hood, [pause short] the C sharp compiler turns that delegate into a tiny class with an Invoke method matching that signature. [pause short]
+
+If your lambda captures an outside variable, [pause short] like a local discount rate, [pause short] the compiler builds a small class called a closure to hold that variable. [pause short] That is spiritually identical to a strategy class holding an injected field in its constructor. [pause short]
+
+The real difference between the two styles isn't what they can do, [pause short] it's discoverability. [pause short] A class implementing an interface has an official name, [pause short] shows up when you search for references in your editor, [pause short] can be registered in dependency injection, [pause short] and can hold multiple related methods. [pause short] A Func delegate, [pause short] by contrast, [pause short] is anonymous, [pause short] ad hoc, [pause short] and strictly limited to one single operation. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First: [pause short] if you don't write an I Strategy interface, [pause short] are you still using the pattern? [pause short]
+
+Yes, [pause short] absolutely. [pause short] When the Gang of Four wrote their book back in nineteen ninety-four, [pause short] languages like C plus plus didn't have modern lambdas and convenient delegates. [pause short] Back then, [pause short] the only tool available to swap an algorithm was an inheritance hierarchy with classes. [pause short] But what makes something the Strategy Pattern is its intent: [pause short] swapping an algorithm without coupling it to the caller. [pause short] It's not about whether you used an interface or a delegate. [pause short] In modern C sharp, [pause short] passing a Func parameter is a completely valid, [pause short] idiomatic Strategy implementation. [pause short]
+
+Second: [pause short] don't confuse Strategy with Factory. [pause short]
+
+Factory, [pause short] which we covered in the previous lesson, [pause short] decides which object to create. [pause short] Strategy decides which algorithm to execute once the object is already there. [pause short] They often work as partners: [pause short] a factory might construct the right strategy for you. [pause short] But remember their different questions: [pause short] Factory asks, [pause short] what do I build? [pause short] Strategy asks, [pause short] what do I do? [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is building a full interface hierarchy for a tiny, [pause short] one-line rule. [pause short] If a rule is just multiplying an order total by zero point one, [pause short] has no state, [pause short] and won't ever be reused anywhere else, [pause short] don't write an interface, [pause short] three classes, [pause short] and a factory. [pause short] A one-line lambda passed into a Func parameter says the exact same thing without cluttering your project with extra files. [pause short]
+
+The second mistake is the opposite extreme: [pause short] forcing a complex, [pause short] stateful strategy into a delegate. [pause short] If your strategy needs to calculate cost, [pause short] provide a carrier name, [pause short] and estimate a delivery date, [pause short] don't pass three separate Func delegates into a constructor. [pause short] When an algorithm holds state like an A P I client or needs multiple related methods, [pause short] an interface keeps everything neatly grouped together. [pause short]
+
+The third mistake is reintroducing the conditional you were trying to eliminate. [pause short] If you take your switch statement or if statements and scatter them across every place in your app where you create a strategy, [pause short] you haven't solved the coupling problem, [pause short] you just pushed it somewhere else. [pause short] Keep that selection logic in one centralized spot, [pause short] like a factory or your dependency injection setup. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's how to decide between the two styles. [pause short]
+
+Reach for the full interface version when the strategy holds real state or dependencies, [pause short] like rate tables or A P I clients. [pause short] Use it when the strategy exposes more than one related method or property, [pause short] when it needs to be registered and resolved by key in your dependency injection container, [pause short] or when multiple unrelated classes will share the exact same strategy implementations. [pause short]
+
+Reach for the plain Func delegate version when the behavior is a single, [pause short] stateless operation. [pause short] Use it when the rule is defined right near where it gets used, [pause short] when registering it in dependency injection adds no real value, [pause short] or when a quick lambda reads much more clearly than creating another file. [pause short]
+
+A good rule of thumb is to start with a Func delegate. [pause short] The moment that strategy needs outside dependencies, [pause short] grows a second method, [pause short] or needs to be resolved by your container, [pause short] promote it to a full interface. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Strategy means a swappable algorithm tucked behind a common shape, [pause short] injected into whatever needs to run it. [pause short]
+
+The interface form is for strategies that carry state, [pause short] need multiple methods, [pause short] or get registered in dependency injection. [pause short]
+
+The Func form is for a quick, [pause short] stateless operation: [pause short] the exact same idea, [pause short] with none of the ceremony. [pause short]
+
+Remember, [pause short] you've been using this since learning composition, [pause short] dependency inversion, [pause short] and delegates. [pause short] Strategy is just the official design pattern name for what you already know. [pause short] Under the hood, [pause short] a delegate is a one-method interface generated by the compiler. [pause short] And make sure you don't rebuild the messy conditional switch at the call sites where you pick which strategy to run. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The Strategy Pattern encapsulates interchangeable algorithms behind a common shape, [pause short] letting the behavior vary independently of the code that uses it. [pause short]
+
+Composition over inheritance, [pause short] Dependency Inversion, [pause short] and passing Func parameters are all real-world forms of Strategy you've already met. [pause short]
+
+The classic Gang of Four approach uses an interface and a class per algorithm. [pause short] The modern C sharp approach uses a delegate parameter directly. [pause short]
+
+And finally, [pause short] start with a delegate for simple rules, [pause short] and promote it to an interface when you need state, [pause short] extra methods, [pause short] or container registration. [pause short]
+
+That's the end of this lesson on the Strategy Pattern. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

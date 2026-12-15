@@ -1,0 +1,85 @@
+Model binding. [pause short] By the end of this lesson, you'll know how values from a web request find their way into your code, [pause short] and you'll understand the machinery that makes it happen. [pause short]
+
+Every lesson in this part of the course has quietly leaned on one thing without fully explaining it. [pause short] A handler parameter just gets its value. [pause short] An integer I D shows up populated from the U R L. [pause short] A Create Order Request shows up populated from a jason body. [pause short] This isn't magic, and it isn't guesswork. [pause short] It's a specific mechanism called model binding. [pause short] Understanding it precisely is what separates a developer who says my endpoint usually works from one who knows exactly why their parameters get the values they get. [pause short]
+
+This also ties back to something you already know. [pause short] In earlier lessons, you learned how System dot Text dot jason turns a jason string into a C sharp object on the client side. [pause short] Model binding is largely that same machinery running on the server side of the conversation. [pause short] It turns an incoming jason request body into your own parameter. [pause short] In this lesson, you'll learn the explicit labels you can use, [pause short] the general rules for how dot net guesses where data comes from, [pause short] and the honest differences between Controllers and Minimal A P Is. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's a simple explanation of what's happening. [pause short] Model binding is the process A S P dot net Core uses to take pieces of an incoming H T T P request and use them to fill in your code. [pause short] It looks at the U R L, the query string, the headers, and the request body to populate your parameters. [pause short]
+
+Now for the technical definition. [pause short] Model binding maps data from defined sources in a request into strongly typed dot net parameters or objects. [pause short] It uses binder components where each one is responsible for a different kind of source. [pause short] Which source a parameter uses is either stated explicitly with an attribute or determined by inference rules. [pause short] For request bodies, the binder relies on System dot Text dot jason to deserialize the incoming jason into your target type. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why we need this, let's look at the problem of scattered data. [pause short] An H T T P request puts its data in different places. [pause short] An I D might be in the U R L path, [pause short] a filter might be in the query string, [pause short] an A P I version might be in a header, [pause short] and the actual data is in a jason body. [pause short] Without model binding, you'd have to manually reach into the request, [pause short] pull out raw strings, [pause short] and parse them yourself for every single parameter. [pause short] That would be exhausting. [pause short]
+
+The solution is to declare the shape you want and let the framework do the extraction. [pause short] Model binding turns that repetitive work into a declaration. [pause short] You describe the parameters or classes you need, [pause short] and the framework figures out how to fill them in from the raw request. [pause short] You just write int I D, [pause short] and you don't have to write the parsing code yourself. [pause short]
+
+[pause long] The big picture [pause short]
+
+Imagine four different sources all leading to one destination. [pause short] A route value like forty-two, [pause short] a query value like true, [pause short] a header value, [pause short] and a jason body all go into the model binding process. [pause short] Even though they start in different physical parts of the request, [pause short] they all end up as ordinary, strongly typed C sharp values in your parameter list. [pause short] That convergence is exactly what model binding does. [pause short]
+
+[pause long] How it works [pause short]
+
+Let's look at the explicit attributes you can use to tell dot net where to look. [pause short]
+
+First, there's From Route, which pulls a value from a U R L segment. [pause short] You'll see this used with an I D in the route template. [pause short]
+
+Next is From Query, which looks at the query string after the question mark in the U R L. [pause short] This is great for optional filters like a boolean to include items. [pause short]
+
+Then we have From Body, which pulls data from the request body and turns it into an object using jason. [pause short] There's an important rule here: only one parameter per handler can be bound from the body, [pause short] because the body is a single stream that's read once. [pause short]
+
+There's also From Header, which pulls from an H T T P header. [pause short] You can specify the exact name, like X dash Correlation dash I D. [pause short]
+
+Finally, there's From Services. [pause short] This isn't from the request at all. [pause short] It's a request to get the parameter from the D I container, [pause short] which is the same dependency injection mechanism we've used before. [pause short]
+
+When you don't use these attributes, A S P dot net Core tries to guess for you. [pause short] This is called inference. [pause short] Usually, if a name matches the U R L route, it comes from the route. [pause short] Simple types like strings and integers that aren't in the route usually come from the query string. [pause short] Complex types like classes usually come from the body as jason. [pause short] And service types are resolved from the container. [pause short] These rules are a reliable starting point, [pause short] but Controllers and Minimal A P Is have their own separate ways of doing this. [pause short] If your code isn't simple, it's better to use an explicit attribute so there's no doubt. [pause short]
+
+[pause long] A simple example [pause short]
+
+Let's look at a controller action that uses all four data sources. [pause short] It's an Orders Controller with an I Order Service. [pause short] The method is called Update Note and it uses a patch request. [pause short] It has an int I D from the route, [pause short] a boolean called notify from the query string, [pause short] a string called correlation I D from a header, [pause short] and an Update Note Request from the body. [pause short] Inside the method, it updates the note and notifies the customer if the flag is set. [pause short] The request object is created by turning the raw jason body into a C sharp record using System dot Text dot jason. [pause short]
+
+[pause long] A real-world example [pause short]
+
+Now let's see the same thing in a Minimal A P I handler. [pause short] The sources are the same, but the syntax is a bit different. [pause short] We map a patch request to a U R L with an I D. [pause short] The handler takes an int I D, a bool notify, a correlation I D from a header, an Update Note Request, and the order service. [pause short] You'll notice we didn't need From Route or From Query here because the inference rules handle these simple cases. [pause short] But if the code gets more complex, [pause short] like if you had two complex types, [pause short] that's when you should use explicit attributes to be safe. [pause short]
+
+[pause long] Under the hood [pause short]
+
+Let's see where model binding sits in the pipeline. [pause short]
+
+First, it happens after routing has matched an endpoint. [pause short] Binding only runs once dot net knows which specific handler is going to run. [pause short]
+
+Second, for Controllers, it happens between resource filters and action filters. [pause short] This is why action filters can see the data after it's been bound, [pause short] but earlier filters cannot. [pause short]
+
+Third, for body binding, the request stream is read and deserialized once. [pause short] The framework hands the body to the jason serializer to create your target type. [pause short]
+
+Fourth, validation runs after binding, not as part of it. [pause short] Binding's job is just to fill in the values. [pause short] Checking if those values are acceptable is a separate step that happens right after. [pause short]
+
+[pause long] Common confusion [pause short]
+
+The first thing to clear up is that model binding is not the same as model validation. [pause short] Binding asks what value the parameter has, [pause short] while validation asks if that value is okay. [pause short] A parameter can bind perfectly and still fail validation. [pause short] Don't confuse a binding failure, like broken jason, with a validation failure, like a missing required field. [pause short]
+
+Another point of confusion is the idea that Controllers and Minimal A P Is bind identically. [pause short] They're close, but they aren't guaranteed to be the same. [pause short] They are separate systems with their own logic. [pause short] For simple code, they act the same, [pause short] but you should be explicit when it matters. [pause short]
+
+[pause long] Common mistakes [pause short]
+
+One mistake is trying to use two From Body parameters on the same action. [pause short] The body is a single stream that can only be read once, [pause short] so only one parameter can come from it. [pause short] If you need more data, combine it into one object. [pause short]
+
+Another mistake is assuming a complex query parameter will just work. [pause short] If you use a class for search options in a query string, [pause short] be explicit and test it to make sure it binds correctly. [pause short]
+
+A third mistake is confusing a binding error with a validation error while debugging. [pause short] If you're getting a four hundred error, [pause short] check the response details. [pause short] Adding validation attributes won't fix a problem if the jason itself is malformed and can't be read. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+You're using model binding any time your handler has parameters. [pause short] The choice is really about using inference versus being explicit. [pause short] For small, obvious code, inference is fine and keeps things clean. [pause short] But for anything mixed or ambiguous, [pause short] use the explicit From attributes. [pause short] They make your code easier to read and remove any guesswork. [pause short]
+
+[pause long] A simple way to remember it [pause short]
+
+Model binding answers where a parameter's value comes from and how it gets there. [pause short] Remember the five sources: route, query, body, header, and services. [pause short] Remember that the body is read only once. [pause short] And remember that binding fills the values while validation checks them. [pause short] Inference is great for simple code, [pause short] but be explicit when things get complicated. [pause short]
+
+[pause long] Key takeaways [pause short]
+
+Model binding maps U R L values, query strings, headers, and the request body onto your parameters. [pause short] You can use explicit attributes like From Route and From Body to state the source. [pause short] Body binding uses the same System dot Text dot jason machinery you've seen before. [pause short] While dot net can often guess the source for simple types, [pause short] Controllers and Minimal A P Is work differently, so being explicit is safer for complex code. [pause short] Finally, binding and validation are two separate steps. [pause short] A value can be read successfully and still be invalid. [pause short]
+
+That's the end of this lesson on model binding. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.
