@@ -1,0 +1,183 @@
+Concurrency conflict resolution. [pause short] By the end of this lesson, [pause short] you'll know how to handle what happens after a database conflict is detected, [pause short] using three real conflict resolution strategies in E F Core. [pause short]
+
+Catching a Db Update Concurrency Exception is the easy part. [pause short] Deciding what your application actually does next is where real conflict resolution design lives. [pause short]
+
+Earlier, [pause short] in the lesson on transactions and concurrency, [pause short] you saw the setup for this problem. [pause short] Two support agents edit the same account at the same time. [pause short] E F Core spots the collision using a Row Version token, [pause short] and it throws a Db Update Concurrency Exception, [pause short] instead of quietly letting one person overwrite the other. [pause short]
+
+That solved the detection half of the problem. [pause short] But detection was never the hard part. [pause short] Catching that exception is just three lines of ceremony. [pause short] The genuinely hard question is this: [pause short] once you've detected the conflict, [pause short] what does your application actually do? [pause short]
+
+Do you reject Agent B outright? [pause short] Do you let Agent A's changes win just because they clicked save first? [pause short] Or do you try to merge both edits field by field? [pause short] Each answer is a real design decision with real trade-offs. [pause short] In this lesson, [pause short] you'll learn how to write the code for three real optimistic concurrency strategies: [pause short] database wins, [pause short] client wins, [pause short] and field-by-field merge. [pause short] Then, [pause short] we'll take an honest look at pessimistic concurrency, [pause short] which is the alternative approach that E F Core doesn't give you first-class support for. [pause short]
+
+[pause long] What is it? [pause short]
+
+Conflict resolution is the specific code your application runs once E F Core tells you two operations touched the same row. [pause short] There's no single universal answer. [pause short] It's a deliberate choice you make for each entity, [pause short] or even for each individual operation. [pause short] You're deciding whose version of the truth wins, [pause short] or whether both versions can be combined into something that respects both people's work. [pause short]
+
+When a conflict happens, [pause short] the Db Update Concurrency Exception gives you an Entries collection. [pause short] That's a list containing one Entity Entry for each conflicted entity. [pause short] Each entry gives you three distinct sets of property values to work with. [pause short]
+
+First, [pause short] there's entry dot Original Values. [pause short] This represents what your code believed the row looked like when it was first read from the database. [pause short] It's the baseline version that the failed update's WHERE clause was checking against. [pause short]
+
+Second, [pause short] there's entry dot Current Values. [pause short] This is what your in-memory entity looks like right now, [pause short] including whatever changes your code made before you called save. [pause short]
+
+Third, [pause short] there's await entry dot Get Database Values Async. [pause short] This goes to the database right now and fetches what the row actually looks like at this very moment. [pause short] That's the version that won the race and caused your conflict in the first place. [pause short]
+
+Every conflict resolution strategy in this lesson is really just a different, [pause short] deliberate way of combining these three sets of values into what gets saved. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Detecting a conflict and resolving it are two completely separate jobs. [pause short]
+
+E F Core's Row Version mechanism does one job, [pause short] and it does it well. [pause short] It reliably tells you that a conflict happened. [pause short] But it has no opinion at all about what should happen next. [pause short] And it shouldn't have an opinion, [pause short] because the right answer depends entirely on your business domain. [pause short]
+
+Think about it. [pause short] If an administrator overwrites a customer's shipping address after a phone call, [pause short] that change probably should win outright. [pause short] But if two warehouse workers are both adjusting the stock count for the same product, [pause short] their adjustments need to be combined, [pause short] not thrown away. [pause short] And for a financial ledger entry, [pause short] neither side should ever win without review. [pause short] A human needs to look at that conflict. [pause short]
+
+If you don't make this choice deliberately, [pause short] catching the exception without doing anything meaningful just turns a silent data-loss bug into an unhandled crash. [pause short]
+
+Three well-established strategies cover almost every real situation. [pause short] Database wins means you throw away your in-memory changes, [pause short] reload the current data from the database, [pause short] and tell the user to look at the fresh data and try again. [pause short] Client wins means you force your in-memory changes through, [pause short] no matter what changed underneath you. [pause short] And merge means you apply your changes only to the specific fields you actually edited, [pause short] while leaving every other field from the database intact. [pause short] None of these is a universal default. [pause short] You have to pick the one that fits what the data actually means. [pause short]
+
+[pause long] The big picture. [pause short]
+
+All three strategies share the exact same starting point. [pause short]
+
+Your code calls Save Changes Async, [pause short] and E F Core throws a Db Update Concurrency Exception. [pause short] That happens because another transaction already committed a change to that row, [pause short] so your entity's Row Version token no longer matches what's in the database. [pause short]
+
+From there, [pause short] you branch into your chosen strategy. [pause short]
+
+In Strategy One, [pause short] database wins, [pause short] you discard your in-memory changes entirely. [pause short] You reload the row's current state from the database, [pause short] and you tell the caller to review that current data before deciding to try again. [pause short]
+
+In Strategy Two, [pause short] client wins, [pause short] you force your in-memory values through as they are. [pause short] You do this by updating the token E F Core checks against, [pause short] and then retrying the save. [pause short]
+
+In Strategy Three, [pause short] field-by-field merge, [pause short] you inspect every property one by one. [pause short] You keep your change only where you actually modified a field. [pause short] For every field you didn't touch, [pause short] you keep the database's current value. [pause short] Then you save the combined result. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at the actual code for all three strategies. [pause short]
+
+First, [pause short] Strategy One: database wins. [pause short]
+
+Inside a try block, [pause short] you call await context dot Save Changes Async. [pause short] You catch Db Update Concurrency Exception. [pause short] Inside the catch block, [pause short] you loop through each Entity Entry in ex dot Entries. [pause short] For each entry, [pause short] you call await entry dot Reload Async. [pause short] That reloads the fresh row from the database and wipes out your in-memory edits. [pause short] Then, [pause short] you throw a new Invalid Operation Exception with a clear message: [pause short] This record was changed by someone else. [pause short] Please review the current data and try again. [pause short] The caller now sees the real, [pause short] current state of the record. [pause short]
+
+Next, [pause short] Strategy Two: client wins. [pause short]
+
+Again, [pause short] you wrap Save Changes Async in a try block and catch Db Update Concurrency Exception. [pause short] Inside the catch block, [pause short] you loop through each entry in ex dot Entries. [pause short] First, [pause short] you call await entry dot Get Database Values Async. [pause short] If that returns null, [pause short] it means someone deleted the record, [pause short] so you throw an exception explaining that. [pause short]
+
+If the record still exists, [pause short] you run the key line of code: [pause short] entry dot Original Values dot Set Values, [pause short] passing in those database values. [pause short] Finally, [pause short] outside the loop, [pause short] you call await context dot Save Changes Async a second time. [pause short]
+
+Setting original values to match the database values is the secret here. [pause short] It updates what E F Core believes the row's starting state was, [pause short] including the fresh Row Version token, [pause short] without touching your Current Values at all. [pause short] When you retry the save, [pause short] the update's WHERE clause matches the database's current token, [pause short] and your in-memory values get written to the row. [pause short]
+
+Now, [pause short] Strategy Three: field-by-field merge. [pause short]
+
+Inside your catch block, [pause short] you loop through each entry. [pause short] You fetch the database values with Get Database Values Async, [pause short] checking for null just like before. [pause short] Then you grab entry dot Current Values and entry dot Original Values. [pause short]
+
+Next, [pause short] you loop through every property in current values dot Properties. [pause short] For each property, [pause short] you pull out three things: [pause short] the proposed value from current values, [pause short] the original value from original values, [pause short] and the current database value. [pause short]
+
+Then comes the merge logic. [pause short] You compare the proposed value against the original value. [pause short] If they aren't equal, [pause short] that means your code explicitly changed this field, [pause short] so you keep your proposed value. [pause short] But if they are equal, [pause short] your code never touched this field. [pause short] So you set current values for that property to match the database value. [pause short]
+
+Once you've checked every property, [pause short] you update entry dot Original Values with the database values to advance the concurrency token, [pause short] and then you call Save Changes Async. [pause short]
+
+This strategy respects what both transactions tried to do. [pause short] But it takes noticeably more code, [pause short] and it assumes that merging fields independently makes sense for your entity, [pause short] which isn't always true. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at why merging helps in the real world. [pause short]
+
+Imagine a product row with a Name, [pause short] a Price, [pause short] and a Stock Count. [pause short] Agent A changes only the Price. [pause short] At the same time, [pause short] Agent B updates only the Stock Count. [pause short] Notice that neither agent touched the field the other person was editing. [pause short]
+
+If you use database wins or client wins, [pause short] whoever saves second will either lose their entire update, [pause short] or silently overwrite the other person's work. [pause short] That happens even though their edits didn't actually conflict at the field level. [pause short]
+
+With a field-by-field merge, [pause short] Agent B's retry keeps their own Stock Count change, [pause short] and pulls in Agent A's new Price for the field they never touched. [pause short] Both agents' true intent survives intact. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A real application rarely uses just one strategy everywhere. [pause short] The right choice is a design decision you make per entity. [pause short]
+
+Take an article's body text in a content management system, [pause short] edited by one author at a time. [pause short] Here, [pause short] database wins is the best strategy. [pause short] Trying to merge prose automatically doesn't make any sense. [pause short] A human needs to look at the differences and decide what to keep. [pause short]
+
+Now consider an administrator updating a customer's address after a phone call. [pause short] Client wins makes total sense here. [pause short] The administrator's action is intentional and authoritative. [pause short] It should take effect, [pause short] even if a background job touched the row a second earlier. [pause short]
+
+What about an e-commerce product whose price is updated by the finance team while the warehouse team updates stock levels? [pause short] That's a textbook case for field-by-field merge. [pause short] The two systems never touch the same fields, [pause short] so merging preserves both updates without data loss. [pause short]
+
+Finally, [pause short] look at a bank account balance. [pause short] For money, [pause short] neither blind strategy is acceptable. [pause short] You shouldn't blindly overwrite or merge monetary values. [pause short] You must reject the save, [pause short] log an audit trail, [pause short] and require an explicit retry. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of two people editing the same document while offline. [pause short] Both make changes, [pause short] and then both try to sync at the same time. [pause short]
+
+Database wins is like a sync tool that throws your edits away, [pause short] downloads the current version, [pause short] and tells you to type your changes in again. [pause short]
+
+Client wins is like a sync tool that forces your version onto the server, [pause short] wiping out whatever the other person wrote without warning. [pause short]
+
+Merge is what a good version control diff tool does. [pause short] If you edited paragraph three and they edited paragraph seven, [pause short] both changes are kept. [pause short] You only get stopped if both of you tried to change the exact same sentence. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Now let's compare optimistic concurrency with pessimistic concurrency, [pause short] and be honest about how E F Core handles both. [pause short]
+
+These are two fundamentally different ways to solve the same problem. [pause short]
+
+Step one is optimistic concurrency. [pause short] This is what E F Core gives you first-class support for. [pause short] You check late, [pause short] and you don't block other users. [pause short] When you read a row, [pause short] no lock is held in the database. [pause short] The engine assumes conflicts are rare. [pause short] You only check the version token at the moment of the write. [pause short] If there's a conflict, [pause short] it's detected after the fact and resolved in code. [pause short]
+
+Step two is pessimistic concurrency. [pause short] Here, [pause short] you lock up front to stop conflicts from happening in the first place. [pause short] The moment a row is read, [pause short] the database places a lock on it, [pause short] using commands like SELECT FOR UPDATE, [pause short] or specific locking hints in S Q L Server. [pause short] Every other reader or writer has to wait until the first transaction finishes. [pause short] There's no conflict to resolve later, [pause short] because a second writer can't start. [pause short]
+
+Now for an honest truth. [pause short] E F Core does not give pessimistic concurrency the same built-in support it gives optimistic concurrency. [pause short] There's no Pessimistic attribute, [pause short] and there's no built-in method to lock a row during a normal query. [pause short] To do pessimistic locking in E F Core, [pause short] you have to write raw S Q L with custom locking hints, [pause short] and manage transactions yourself. [pause short] That ties your code directly to one specific database engine. [pause short]
+
+The real trade-off between the two is throughput versus blocking. [pause short] Optimistic concurrency scales wonderfully when contention is low, [pause short] because nobody ever waits on locks. [pause short] But under heavy load, [pause short] where many users touch the exact same row, [pause short] it can collapse into repeated save failures, [pause short] which is known as a retry storm. [pause short] Pessimistic concurrency prevents retry storms by forcing everyone into a queue, [pause short] but it lowers your total system throughput because people are constantly waiting on locks. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, [pause short] people often think that using a higher transaction isolation level means they don't need concurrency conflict resolution. [pause short] That's not true. [pause short] Isolation levels control what a transaction can see while it's currently running. [pause short] They don't stop two separate, [pause short] back-to-back transactions from modifying the same row one after the other. [pause short] Even at Serializable isolation, [pause short] if Transaction B updates a row after Transaction A committed, [pause short] Transaction B's token will still be stale, [pause short] and E F Core will still throw an exception. [pause short] Isolation and optimistic concurrency solve different problems, [pause short] and they're often used side by side. [pause short]
+
+Second, [pause short] you might think client wins is just a bug with a nice name. [pause short] It does look alarming at first to deliberately overwrite someone else's work. [pause short] But it's a completely valid strategy when an action is meant to be authoritative, [pause short] like an administrator overriding an address. [pause short] The difference between a bug and a deliberate strategy comes down to whether you made the choice on purpose for your business domain. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using client wins as a lazy blanket default across your whole app. [pause short] It's the easiest retry logic to write, [pause short] so developers sometimes catch the exception and blindly force the save through everywhere. [pause short] That's dangerous. [pause short] Always ask what losing a concurrent edit would mean for that specific data. [pause short] You should almost never use client wins on financial or audited records. [pause short]
+
+The second mistake is retrying without checking if the row was deleted. [pause short] When you call Get Database Values Async, [pause short] it returns null if another user deleted the row. [pause short] If your code assumes it's always an object, [pause short] you'll trigger a confusing Null Reference Exception instead of handling the deletion cleanly. [pause short] Always check for null and handle missing rows separately. [pause short]
+
+The third mistake is jumping straight to pessimistic locking just because it prevents conflicts. [pause short] Adding locking hints everywhere hurts system throughput, [pause short] and actual conflicts in most web apps are very rare. [pause short] Start with optimistic concurrency. [pause short] Only reach for pessimistic locking when you have measured, [pause short] heavy contention on specific rows, [pause short] and you can prove that retry storms are a bigger problem than lock waiting. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's how to choose your approach based on the situation. [pause short]
+
+For human-written content like prose or settings, [pause short] use database wins, [pause short] and let a person review the differences. [pause short]
+
+For authoritative overrides like an administrator correcting data, [pause short] use client wins. [pause short]
+
+When independent systems update different fields on the same record, [pause short] use field-by-field merge. [pause short]
+
+For financial or audit-sensitive data, [pause short] don't use any blind automatic strategy. [pause short] Reject the update and require an explicit, [pause short] audited resolution. [pause short]
+
+For most web applications with low contention, [pause short] optimistic concurrency with Row Version tokens is your best default. [pause short]
+
+And for rare, [pause short] heavily contested records where retry storms happen constantly, [pause short] consider pessimistic locking as a deliberate exception. [pause short]
+
+As a rule of thumb, [pause short] stick to optimistic concurrency for the vast majority of web applications. [pause short] Choose your conflict resolution strategy per entity, [pause short] based on what that data means. [pause short] Never apply one strategy everywhere out of convenience. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Database wins says, [pause short] discard my change, [pause short] show the current truth, [pause short] and let a human decide. [pause short]
+
+Client wins says, [pause short] my change is authoritative, [pause short] so force it through. [pause short]
+
+Merge says, [pause short] keep what I actually changed, [pause short] and take the database values for everything else. [pause short]
+
+Optimistic concurrency detects conflicts late and cheaply at save time, [pause short] which makes it the right default. [pause short] Pessimistic concurrency prevents conflicts up front by holding locks, [pause short] but it requires manual work in E F Core. [pause short]
+
+Remember, [pause short] a Row Version token only spots the conflict. [pause short] Your code has to decide what happens next. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The Db Update Concurrency Exception Entries property gives you Original Values, [pause short] Current Values, [pause short] and the database's live values through Get Database Values Async. [pause short]
+
+Database wins discards in-memory edits. [pause short] Client wins forces edits through by updating the version token before retrying. [pause short] And field-by-field merge keeps your changes only on the fields you actually edited. [pause short]
+
+Always choose your strategy per entity, [pause short] based on what the data represents. [pause short] Never apply one strategy blindly across your whole application. [pause short]
+
+Pessimistic concurrency locks rows up front to stop conflicts before they start, [pause short] but E F Core doesn't provide first-class tools for it, [pause short] so you'll have to write raw S Q L. [pause short]
+
+Optimistic concurrency is the right default for web apps. [pause short] Reserve pessimistic locks for measured, [pause short] high-contention bottlenecks where retry storms cause real damage. [pause short]
+
+That's the end of this lesson on concurrency. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

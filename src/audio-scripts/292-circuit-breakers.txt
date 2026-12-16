@@ -1,0 +1,131 @@
+Circuit breakers. [pause short] Closed, Open, Half-Open, three states standing between one struggling dependency and an outage that spreads to everything that calls it. [pause short] By the end of this lesson, you'll know the complete three-state circuit breaker model, [pause short] exactly why each state transition happens, [pause short] how this stops cascading failures by preventing thread pool starvation, [pause short] and how to configure it in dot net using Microsoft dot Extensions dot Resilience and Polly. [pause short]
+
+In an earlier lesson on resilience, you got an introduction to circuit breakers, [pause short] with a promise of a fuller, deeper look later on. [pause short] This is that lesson. [pause short] You already know the basic shape: Closed, Open, and Half-Open. [pause short] What you're about to learn is exactly what happens in each state, [pause short] what triggers a transition between them, [pause short] and why this state machine is one of the most important resilience patterns in distributed systems. [pause short] Without it, one struggling service can take down every service that depends on it, [pause short] rippling outward through your entire architecture. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple way to think about it. [pause short] A circuit breaker watches the calls your code makes to a service. [pause short] If that service starts failing a lot, [pause short] the breaker stops new calls from even trying to reach it for a while, [pause short] failing them instantly instead. [pause short] After a cooldown period, it cautiously lets a few calls through to check if things have improved. [pause short] From there, it decides whether to resume normal traffic or keep blocking it. [pause short]
+
+Now for the technical definition. [pause short] A circuit breaker is a stateful guard placed around calls to a dependency, [pause short] implemented as a three-state finite state machine: Closed, Open, and Half-Open. [pause short] It's named by direct analogy to an electrical circuit breaker. [pause short] Closed means requests flow normally. [pause short] Open means the circuit is broken and nothing flows through. [pause short] Half-Open is the cautious, testing state in between. [pause short] The breaker tracks recent call outcomes, [pause short] and its internal state decides whether an incoming call is allowed to reach the service at all, [pause short] regardless of any retry or timeout policies on that call. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why this pattern is so essential, [pause short] consider how failures spread through interconnected systems. [pause short]
+
+Picture a system where Service A calls Service B, and Service B calls Service C. [pause short] Service C starts genuinely struggling. [pause short] Its database is overloaded, and every call to it takes ten seconds to time out instead of failing fast. [pause short] Without anything to stop it, Service B keeps sending calls anyway, [pause short] maybe even retrying them, which makes things worse. [pause short] Each call occupies one of Service B's threads for the full ten seconds while waiting. [pause short] If Service B receives normal traffic, its available threads fill up fast. [pause short] This is thread pool starvation: [pause short] too many threads blocked waiting on a slow dependency, [pause short] leaving too few free threads to do anything else. [pause short]
+
+Now Service B itself is slow and unresponsive, [pause short] purely because it's waiting on Service C. [pause short] Service A, calling Service B, experiences the exact same thread starvation one hop further out. [pause short] This is cascading failure. [pause short] One struggling service can degrade every upstream caller, [pause short] rippling outward through an entire system and turning one component's bad afternoon into a total outage. [pause short]
+
+Here's how a circuit breaker solves this problem. [pause short] It interrupts the chain at its source. [pause short] Once it recognizes that a dependency is genuinely struggling, [pause short] it stops sending calls entirely for a bounded period. [pause short] This accomplishes two things at once. [pause short] It protects the struggling service from getting hit with more load while trying to recover, [pause short] and it protects the caller from wasting threads and time on calls doomed to fail. [pause short] Failing fast and predictably breaks the chain before the failure can cascade outward. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look closely at the three states. [pause short]
+
+First is Closed, for normal operation. [pause short] Requests flow straight through to the real dependency, [pause short] and the breaker quietly counts recent successes and failures. [pause short] It stays Closed unless failures cross a configured threshold. [pause short]
+
+Second is Open, where calls fail fast. [pause short] Every call fails immediately without ever contacting the dependency. [pause short] This protects the struggling service from extra load, [pause short] and stops the caller from wasting resources. [pause short] It stays Open for a configured cooldown period. [pause short]
+
+Third is Half-Open, which tests for recovery. [pause short] After the cooldown, a small, limited number of test calls are allowed through. [pause short] If those test calls succeed, the circuit closes and normal traffic resumes. [pause short] If test calls still fail, the circuit re-opens and the cooldown restarts. [pause short]
+
+On the page, there's a diagram showing this state transition cycle. [pause short] Closed transitions to Open when failures cross the threshold. [pause short] Open transitions to Half-Open once the cooldown period elapses. [pause short] Half-Open transitions back to Closed if test calls succeed, [pause short] or back to Open if test calls still fail, which restarts the cooldown. [pause short]
+
+Notice this is a genuine cycle, not a one-way trip. [pause short] A circuit that opens isn't stuck open forever, [pause short] and a circuit that closes isn't permanently cured. [pause short] It continuously re-evaluates the dependency's current health. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at each state and its transitions in depth. [pause short]
+
+State one is Closed, for normal operation. [pause short] Every incoming call goes straight through to the dependency as if there were no breaker. [pause short] Behind the scenes, the breaker tracks outcomes over a configured sampling window. [pause short] It measures a failure ratio, [pause short] looking at what fraction of calls failed over a period like thirty seconds, [pause short] rather than counting isolated failures. [pause short] The circuit transitions to Open once the failure ratio crosses a threshold within that window, [pause short] provided a minimum number of calls have been sampled so a tiny sample doesn't trip it unfairly. [pause short]
+
+State two is Open, where calls fail fast without attempting a network call. [pause short] For the entire duration the circuit is open, [pause short] every call fails immediately, usually by throwing a specific circuit is open exception. [pause short] The dependency is never contacted at all. [pause short] This is the crucial distinction from a standard timeout. [pause short] A timeout spends time waiting to discover a failure. [pause short] An open circuit skips the attempt entirely, because recent history shows the call is doomed. [pause short] After a configured break duration elapses, [pause short] the circuit transitions to Half-Open. [pause short] It never goes straight back to Closed, because it never assumes recovery without testing. [pause short]
+
+State three is Half-Open, a limited, cautious probe. [pause short] A small, deliberately limited number of test requests are allowed through to the dependency, [pause short] while all other traffic is still treated as open. [pause short] Half-Open is not normal traffic with closer monitoring, [pause short] it's almost total blocking, letting through only a couple of test calls. [pause short]
+
+If those test calls succeed, the circuit concludes the service has recovered, [pause short] transitions to Closed, and resumes full traffic. [pause short] If test calls fail, it concludes the service is still down, [pause short] transitions back to Open, and restarts the cooldown timer from the beginning. [pause short] Limiting test calls during Half-Open is vital. [pause short] If all traffic were let through immediately to an unrecovered service, [pause short] you'd cause a full retry storm hitting a struggling dependency. [pause short] The limited probe keeps the recovery check safe. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at configuring a circuit breaker using Microsoft dot Extensions dot Resilience. [pause short]
+
+On the page, code registers an H T T P client for an Inventory Service Client with a base address. [pause short] It adds a resilience handler named inventory dash breaker, using Add Circuit Breaker with four options. [pause short]
+
+First, Failure Ratio is set to zero point five. [pause short] This means the circuit transitions from Closed to Open once fifty percent or more of sampled calls fail. [pause short]
+
+Second, Sampling Duration is set to thirty seconds using Time Span dot From Seconds. [pause short] This is the rolling window over which the failure ratio is measured. [pause short]
+
+Third, Minimum Throughput is set to ten. [pause short] This requires at least ten sampled calls before judging, [pause short] preventing overreactions to a small sample. [pause short]
+
+And fourth, Break Duration is set to fifteen seconds. [pause short] This is how long the circuit stays Open before attempting Half-Open. [pause short]
+
+Failure Ratio and Sampling Duration define when the circuit opens. [pause short] Minimum Throughput prevents false alarms. [pause short] Break Duration sets the cooldown, [pause short] while the resilience library manages the Half-Open test calls automatically. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Consider an order checkout A P I calling a pricing service. [pause short] Under a sudden traffic surge, the pricing service slows down from eighty milliseconds to eight seconds per call. [pause short]
+
+Let's compare what happens without a circuit breaker versus with one. [pause short]
+
+Without a breaker, every checkout request calls pricing and waits up to eight seconds. [pause short] With a breaker, once failures cross the threshold, the circuit opens, [pause short] and checkout calls fail in milliseconds instead of waiting eight seconds. [pause short]
+
+Without a breaker, checkout's thread pool fills up with requests waiting on pricing, [pause short] leading to thread pool starvation. [pause short] With a breaker, checkout's threads are never tied up waiting on doomed calls, [pause short] keeping checkout responsive. [pause short]
+
+Without a breaker, checkout becomes slow and unresponsive to its own callers, [pause short] cascading the failure outward to the storefront or mobile app. [pause short] With a breaker, checkout can return a fast fallback, like cached prices, [pause short] and keep serving other requests normally. [pause short]
+
+Without a breaker, the struggling pricing service keeps getting hit with full traffic. [pause short] With a breaker, the pricing service gets a break from traffic, giving it room to recover. [pause short]
+
+This demonstrates the core purpose of a circuit breaker: [pause short] it prevents thread pool starvation in one service from spreading across your entire system. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an electrical circuit breaker in your house. [pause short]
+
+Under normal conditions, the breaker is Closed, and electricity flows through the wires. [pause short] If a dangerous short circuit happens, the breaker trips to Open. [pause short] It physically breaks the connection so no current flows, [pause short] protecting your wiring and house from damage. [pause short]
+
+When you fix the issue, you don't just turn everything back on at once. [pause short] You reset it carefully to see if it holds. [pause short] That's Half-Open. [pause short] If it trips again immediately, something is still wrong, so you leave it Open. [pause short] If it holds, you go back to using electricity normally in Closed state. [pause short] The software pattern works the exact same way: [pause short] protect first, test cautiously, and only resume when safe. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here's how Polly and Microsoft dot Extensions dot Resilience track breaker state behind the scenes. [pause short]
+
+First, it tracks a rolling window of outcomes rather than a simple counter. [pause short] Outcomes are tracked over the Sampling Duration to calculate a failure ratio. [pause short] An old failure drops off as time moves forward, [pause short] meaning a sudden burst trips the breaker, but a slow trickle spread over time will not. [pause short]
+
+Second, breaker state is shared across calls through the same pipeline instance. [pause short] Because the pipeline is attached when registering the H T T P client, [pause short] every request using that client shares the same breaker state. [pause short] This allows the breaker to detect patterns across many callers. [pause short]
+
+Third, an open circuit short-circuits before the rest of the pipeline even runs. [pause short] When Open, it throws a circuit is open exception immediately, before making any H T T P call. [pause short] Retries and timeouts configured further down the pipeline never run, [pause short] because no network call was attempted. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common mix-ups. [pause short]
+
+The first mistake is thinking Half-Open means traffic resumes normally while being watched. [pause short] That's incorrect. [pause short] Half-Open keeps traffic almost entirely blocked, [pause short] allowing only a few deliberate test calls through. [pause short] Understanding this ensures you don't expect full traffic during recovery testing. [pause short]
+
+The second mistake is thinking you must choose between a circuit breaker and retries. [pause short] They are not competitors, they work together. [pause short] A retry decides whether to try one individual call again. [pause short] A circuit breaker decides whether any call should reach the dependency at all right now. [pause short] Retries handle transient blips on single calls, [pause short] while the circuit breaker steps in when the overall pattern shows the dependency is genuinely down, [pause short] stopping useless retries from even running. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is setting the failure threshold too sensitive. [pause short] Setting Failure Ratio or Minimum Throughput too low trips the breaker on normal, isolated blips. [pause short] Tune the threshold and window to reflect sustained trouble, [pause short] using Minimum Throughput to avoid false alarms on small sample sizes. [pause short]
+
+The second mistake is sharing one circuit breaker instance across unrelated services. [pause short] Guarding two different services with one breaker means a failure pattern in one will trip the circuit for the other. [pause short] Give each distinct service its own circuit breaker instance so health is tracked independently. [pause short]
+
+The third mistake is treating a circuit is open exception like any generic error. [pause short] Letting it bubble up to the user as an unhandled error throws away the benefit of failing fast. [pause short] Catch the exception specifically and provide a fallback, [pause short] like cached data or a clear message that the service is temporarily unavailable. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use a circuit breaker on calls to any dependency where failures cluster into real outages rather than brief blips. [pause short]
+
+It's especially valuable when slow, doomed calls would otherwise tie up resources like threads or connections, [pause short] preventing thread pool starvation. [pause short]
+
+It's most important in systems with multi-step call chains, [pause short] where stopping cascading failure across services is essential. [pause short]
+
+It's less critical for low-traffic internal tools without downstream callers, [pause short] where cascading failure isn't a major risk. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Closed means normal traffic flows while failures are counted. [pause short] Open means every call fails instantly without contacting the dependency during a cooldown. [pause short] Half-Open means a few cautious test calls run, [pause short] closing the circuit if they succeed or re-opening it if they fail. [pause short] Remember, a circuit breaker doesn't fix a struggling service, [pause short] it stops that service from starving the threads of everything calling it. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Closed is normal operation where calls flow and failures are tracked over a rolling window. [pause short] Open fails every call immediately without attempting network calls during a cooldown. [pause short] Half-Open sends a small number of test calls, closing on success and re-opening on failure. [pause short] Circuit breakers prevent cascading failures by keeping thread pool starvation in one downstream service from spreading outward. [pause short] Microsoft dot Extensions dot Resilience and Polly provide production-ready support through Add Circuit Breaker. [pause short]
+
+That's the end of this lesson on circuit breakers. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,135 @@
+Eventual consistency. [pause short] In this lesson, you'll learn about the core idea that holds modern distributed systems together, [pause short] the theorem that explains why it's often the only realistic choice, [pause short] and how every pattern in this part of the course works toward the exact same goal. [pause short]
+
+A single database can promise that every reader sees the latest write instantly. [pause short] A distributed system built from separate services almost never can. [pause short] Over the last eleven lessons, we've shown why that's a trade worth making. [pause short]
+
+Every lesson in this part has been building toward the same underlying question. [pause short] Messaging and event-driven systems let services react without waiting on each other. [pause short] Idempotency and retries accept that a message might arrive more than once. [pause short] The Outbox pattern gives up on doing a database write and sending an event at the exact same instant, [pause short] choosing instead to guarantee that both will genuinely happen over time. [pause short] Every one of those designs makes the same bet: [pause short] accepting a brief moment where parts of the system disagree is a fair price for a system that stays available when things fail. [pause short]
+
+In this lesson, you'll learn what that bet is officially called, [pause short] the theorem behind it, [pause short] and how it brings every pattern we've covered into one clear philosophy. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Eventual consistency means that after data changes, [pause short] every part of the system will eventually agree on the new state, [pause short] but not necessarily the very instant the change happens. [pause short] There's a brief window where one service might still show the old picture while another already has the new one. [pause short]
+
+Now for the technical definition. [pause short] Eventual consistency is a consistency model where, [pause short] if no new updates occur, [pause short] all copies or views of that data will converge to the same value over time. [pause short] There's no fixed limit on how long convergence takes, other than eventually. [pause short]
+
+This stands in direct contrast to strong consistency. [pause short] Let's look at how the two compare. [pause short]
+
+Under strong consistency, every read reflects the latest write immediately. [pause short] That's what a single database transaction gives you. [pause short] It requires strict coordination across every reader and writer, [pause short] which gets expensive and fragile when you try to do it across separate services. [pause short]
+
+Under eventual consistency, all parts converge to the same value over time. [pause short] A brief window of disagreement is allowed, [pause short] so no cross-service coordination is needed when writing data. [pause short] That's the model every messaging and event pattern in this part relies on. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why this model exists, let's look at the problem with forcing strong consistency across services. [pause short]
+
+We saw earlier that forcing A C I D style consistency across multiple services through something like Two-Phase Commit comes at a heavy cost. [pause short] Two-Phase Commit blocks execution, [pause short] scales poorly as more services join in, [pause short] and isn't even supported by many message brokers or databases. [pause short] If every cross-service action had to wait for every service to agree before finishing, [pause short] a distributed system would suffer all the coordination costs of a monolith, [pause short] while losing the independence that made splitting into microservices worthwhile in the first place. [pause short]
+
+The solution is to accept the temporary window of disagreement and engineer around it. [pause short] Eventual consistency doesn't pretend coordination isn't hard. [pause short] Instead of demanding that every part agrees right now no matter the cost, [pause short] it changes the goal to making sure every part will agree soon, [pause short] while keeping the system available and responsive while it catches up. [pause short] The Outbox pattern doesn't publish an event at the exact millisecond of a database write, [pause short] but it guarantees the event gets published soon, [pause short] and idempotent consumers ensure that receiving it more than once is safe. [pause short]
+
+[pause long] Big picture, the C A P theorem. [pause short]
+
+The formal reasoning behind this trade-off is called the C A P theorem. [pause short] It's often misunderstood, so let's state it precisely. [pause short]
+
+The theorem is about three core properties. [pause short]
+
+First, Consistency. [pause short] Every node returns the most recent write or an error, never stale data. [pause short]
+
+Second, Availability. [pause short] Every request to a healthy node receives a response, never a freeze or a refusal. [pause short]
+
+Third, Partition Tolerance. [pause short] The system keeps operating even when network communication between nodes breaks down. [pause short]
+
+Here's the precise claim you need to know. [pause short] C A P does not say you pick any two out of Consistency, Availability, and Partition Tolerance forever. [pause short] Network partitions are an unavoidable reality of distributed systems because links drop and packets get lost, [pause short] so partition tolerance isn't optional. [pause short]
+
+What C A P actually says is narrower. [pause short] During an actual network partition, a system must choose between staying fully consistent, [pause short] which might mean refusing requests until the network heals and sacrificing availability, [pause short] or staying fully available, [pause short] which might mean answering with slightly stale data and sacrificing consistency. [pause short] It describes behavior during a network break, [pause short] not a permanent setting you choose once for all time. [pause short] The moment the network heals, the system can go right back to strong consistency. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's watch convergence happen step by step through a concrete timeline. [pause short]
+
+Step one: an order service updates its own database. [pause short] A customer cancels an order. [pause short] The order service's database updates the status to Cancelled immediately. [pause short] That's strong consistency, but only inside that single service's database. [pause short]
+
+Step two: an Order Cancelled Event is published using the Outbox pattern. [pause short] A background worker picks up the message on its next pass, usually within a second or two. [pause short]
+
+Step three: the inventory service and notification service consume the event independently at their own pace. [pause short] Inventory releases the reserved stock a moment later, [pause short] and the notification service sends the cancellation email right after. [pause short] Neither happens at the exact same instant as the order cancellation. [pause short]
+
+Step four: for a brief window, the system genuinely disagrees with itself. [pause short] For a few seconds, the order service says Cancelled, while the inventory service still shows the stock as reserved. [pause short] Neither service is broken, they just haven't converged yet. [pause short]
+
+Step five: within seconds, every part of the system converges. [pause short] Stock is released, the email is sent, and every service now agrees that the order is cancelled. [pause short] The window closes. [pause short] That's what eventual consistency looks like in practice: seconds, not an indefinite delay. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Eventual consistency isn't just theoretical, you can see it in normal code when a write and a read happen in separate services. [pause short]
+
+On the write side, we have an Order Service with a method called Cancel Order Async. [pause short] It takes an order id, which is a goo id, and a Cancellation Token. [pause short] It finds the order in its database, sets the status to Order Status dot Cancelled, [pause short] adds an Outbox Message for Order Cancelled Event to Outbox Messages, [pause short] and calls Save Changes Async. [pause short] Because the database change and the outbox entry happen in one local transaction, they're completely atomic. [pause short]
+
+On the read side, we have an Inventory Service with a method called Is Stock Reserved Async. [pause short] It checks its own database using Reservations dot Any Async to see if stock is still marked as reserved for that order id. [pause short]
+
+Here's the key takeaway from this code. [pause short] Immediately after Cancel Order Async finishes, calling Is Stock Reserved Async can legitimately still return true for a few seconds. [pause short] That's not a bug. [pause short] It's the expected, visible shape of eventual consistency working as designed. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Products you use every day rely on this trade-off openly. [pause short]
+
+A social media like count might show slightly different numbers on your phone and your laptop for a moment. [pause short] A shopping cart total might take a second to update across tabs after you add an item. [pause short] A shipping tracker might say processing for a few moments after a package is scanned out the door. [pause short]
+
+None of these are system failures. [pause short] They're deliberate choices. [pause short] Refusing to display a page until every backend service across the globe agrees would make an application feel broken far more often than a harmless, two-second disagreement ever does. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a company-wide policy change rather than a live broadcast. [pause short]
+
+Company leaders don't demand that every single employee across every office and time zone drop what they're doing and acknowledge a memo simultaneously before the policy is valid. [pause short] Doing that would freeze the whole company every time a rule changes, [pause short] just like a distributed transaction blocks every database while waiting for agreement. [pause short]
+
+Instead, the memo goes out, and each office updates its local procedures when it gets to it, usually within minutes or hours. [pause short] For a short time, the London office might be working under the new policy while the Tokyo office hasn't read the email yet. [pause short] Nobody thinks the company is broken. [pause short] Leadership trusts that everyone will converge on the new policy soon, [pause short] and work continues normally while convergence happens. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how every lesson in this part of the course answers a question raised by eventual consistency. [pause short]
+
+How do services talk without blocking each other? [pause short] We use message-based and event-driven architecture. [pause short]
+
+What if a message arrives more than once while waiting to converge? [pause short] We use idempotency. [pause short]
+
+What if processing fails partway through? [pause short] We use retries combined with idempotency. [pause short]
+
+What if a downstream service fails completely? [pause short] We use circuit breakers to fail fast so errors don't cascade. [pause short]
+
+How do we update local data and announce changes reliably? [pause short] We use the Outbox pattern instead of Two-Phase Commit. [pause short]
+
+What's the underlying rule that makes all of this necessary? [pause short] The C A P theorem, which we covered in this lesson. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's address two common misunderstandings. [pause short]
+
+First, people often think C A P means you permanently pick two properties out of three. [pause short] That's incorrect. [pause short] A system isn't fixed forever as strictly consistency-focused or availability-focused. [pause short] C A P describes what happens specifically during an active network partition. [pause short] When the network is running normally, a well-designed system delivers both consistency and availability. [pause short] The theorem only forces a choice during the moments when nodes genuinely can't talk to each other. [pause short]
+
+Second, people assume eventual consistency means the system is unreliable. [pause short] The word eventual sounds vague, [pause short] but the patterns in this part make it concrete. [pause short] At-least-once delivery, retries, failing fast, and the Outbox pattern work together to guarantee that the system reliably converges within seconds, [pause short] not that it might never finish. [pause short] It's a different, precise promise, not a weaker one. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is hiding the convergence window from users instead of designing for it. [pause short] Building a user interface that acts like every service instantly updated can confuse users. [pause short] Instead, design the experience around reality: show an optimistic processing state, send a notification when the background work completes, or accept a few seconds of temporary disagreement where it doesn't cause harm. [pause short]
+
+The second mistake is using eventual consistency where strong consistency is strictly required. [pause short] Don't apply these patterns to operations like updating a single account balance, [pause short] where any temporary disagreement is unacceptable. [pause short] Eventual consistency is the default choice between separate services, [pause short] but a single tight operation inside one database still belongs in an ordinary A C I D transaction. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use eventual consistency whenever data flows between independently deployed services. [pause short] It's the standard model for microservices, not an exception. [pause short] Use it when overall system availability matters more than every reader seeing the exact same state at every millisecond. [pause short]
+
+Do not use it as a replacement for standard database transactions. [pause short] Here's a good rule of thumb. [pause short] If an operation stays completely inside one database, use an ordinary transaction for instant strong consistency. [pause short] The moment an operation crosses the boundary between separate services, reach for the tools in this part of the course. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Strong consistency means everyone agrees right now, which is expensive across services. [pause short] Eventual consistency means everyone agrees soon, which is affordable and resilient. [pause short] The C A P theorem says that during a network partition, you must choose between consistency and availability. [pause short] And every pattern we've studied exists to make that soon window as short, safe, and predictable as possible. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Eventual consistency means all parts of a system converge to agreement over time, and temporary disagreement is an expected design trade-off. [pause short]
+
+The C A P theorem specifically forces a choice between Consistency and Availability during a network partition, not as a permanent label. [pause short]
+
+Distributed systems use eventual consistency because forcing strong consistency across services using Two-Phase Commit is slow and fragile. [pause short]
+
+This entire part of the course forms one complete picture. [pause short] Microservices and messaging define how services talk without tight coupling, [pause short] while idempotency, retries, circuit breakers, and the Outbox pattern keep that system safe when failures happen. [pause short]
+
+That's the end of this lesson on eventual consistency. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

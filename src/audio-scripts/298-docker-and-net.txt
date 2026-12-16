@@ -1,0 +1,141 @@
+Docker and dot net. [pause short] In this lesson, you'll learn what a container really is, [pause short] how it differs from a virtual machine, [pause short] and how to write a clean, efficient multi-stage Dockerfile for your dot net apps. [pause short]
+
+A container isn't a tiny virtual machine. [pause short] It's your app, wrapped just tightly enough to carry its own dependencies with it, [pause short] while still sharing the same operating system kernel as everything around it. [pause short]
+
+Every developer has said, it works on my machine. [pause short] And every developer knows the sinking feeling when that app breaks in staging. [pause short] Maybe staging has a slightly different dot net runtime patch, [pause short] or a missing native library, [pause short] or an environment variable nobody remembered to write down. [pause short] Earlier, we talked about keeping configuration separate from your build so that the exact same package runs everywhere. [pause short] But that only works if that package carries the right runtime and dependencies with it, [pause short] wherever it goes. [pause short]
+
+That's the exact problem containers solve. [pause short] Not by creating an entire pretend computer from scratch, [pause short] which is what a virtual machine does, [pause short] but by bundling your app with the exact runtime and files it needs. [pause short] That bundle behaves identically on your laptop, [pause short] in a C I build pipeline, [pause short] and in production. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short version. [pause short] A container is your application, plus everything it needs to run, [pause short] like the dot net runtime, libraries, and default settings, [pause short] packed into one neat bundle that behaves the same way on any computer. [pause short]
+
+Now for the technical details. [pause short] A container is a lightweight, isolated process running on a host machine. [pause short] It gets its own private view of the filesystem, [pause short] its own virtual network card, [pause short] and its own installed dependencies. [pause short] It's isolated from other containers and from the host, [pause short] but it runs as a normal process using the host operating system's own kernel. [pause short]
+
+That last sentence is the single most important, [pause short] and most misunderstood, [pause short] fact about containers. [pause short] A container shares the host's kernel. [pause short] It isn't a separate operating system running its own kernel. [pause short] That's what a virtual machine does. [pause short] This isn't just marketing talk, [pause short] it's a real architectural difference, [pause short] and it's the reason containers are so much lighter than virtual machines. [pause short]
+
+Let's compare them side by side. [pause short]
+
+A virtual machine, or V M, virtualizes an entire computer, [pause short] complete with its own separate kernel. [pause short] A layer of software called a hypervisor sits between the V M and the physical hardware. [pause short] When you start a V M, it has to boot an entire guest operating system, [pause short] which usually takes anywhere from seconds to several minutes. [pause short] Each V M carries the heavy baggage of a full operating system installation, [pause short] but it gives you very strong isolation, with a completely separate kernel for each machine. [pause short]
+
+A container, on the other hand, shares the host machine's kernel. [pause short] There's no extra kernel per container. [pause short] A container tool like Docker manages isolated processes directly on the host operating system. [pause short] Starting a container is as fast as starting any normal program, [pause short] usually taking well under a second. [pause short] It only carries your app and its dependencies, not an entire operating system. [pause short] So it gives you process-level isolation, rather than full hardware virtualization. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Before containers, deploying a dot net app meant hoping the target server already had the right dot net runtime version installed, [pause short] the right operating system updates, [pause short] and no other conflicting programs fighting for resources. [pause short] In practice, a developer's laptop, a build server, and a production server were three completely different machines. [pause short] That meant three chances for things to work in one place and break in another. [pause short]
+
+Containers solve this by packaging the important parts of the machine alongside the app. [pause short] The container image defines the exact runtime, the libraries, and the default settings. [pause short] Because that image travels everywhere, [pause short] your app runs in the exact same environment on your laptop, [pause short] on your build server, [pause short] and in production, [pause short] all while leaning on whatever host kernel is running underneath. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's picture the stack of layers for each approach. [pause short]
+
+In a virtual machine stack, [pause short] you have the physical hardware at the bottom, [pause short] then the host operating system, [pause short] then the hypervisor, [pause short] then a full guest operating system for every single V M, [pause short] and finally your app sitting on top. [pause short]
+
+In a container stack, [pause short] you have the physical hardware, [pause short] then the host operating system with its shared kernel, [pause short] then the container runtime, [pause short] and then your app. [pause short]
+
+Notice what's missing in the container stack. [pause short] There's no guest operating system per container. [pause short] Every container on that machine shares the one host kernel underneath. [pause short] That's where the massive difference in weight comes from. [pause short] A V M's guest operating system must boot up, [pause short] reserve memory for its own background tasks, [pause short] and run its own kernel processes. [pause short] A container just starts up as an isolated process on an operating system that's already running. [pause short]
+
+[pause long] How it works. [pause short]
+
+To build a container image, you write a text file with a list of instructions, called a Dockerfile. [pause short]
+
+For dot net apps, the standard, Microsoft-recommended approach is called a multi-stage build. [pause short] In the first stage, you compile your code using a full dot net S D K image. [pause short] In the second stage, you run the compiled app using a much smaller, lightweight runtime image. [pause short] Only the finished, compiled output crosses the line into the final stage. [pause short]
+
+Let's walk through the four steps of a multi-stage build. [pause short]
+
+Step one is the build stage. [pause short] You start from the full dot net S D K image. [pause short] The Dockerfile instruction says: F R O M mcr dot microsoft dot com slash dotnet slash sdk colon ten dot zero, [pause short] followed by A S build. [pause short] The S D K image contains the compiler, M S Build, and new get tools. [pause short] It has everything needed to compile your code, [pause short] which is far more than you need just to run it. [pause short]
+
+Step two is restoring packages and publishing your app inside that build stage. [pause short] You copy your C S proj file and run dotnet restore. [pause short] Then you copy the rest of your files and run dotnet publish with the Release configuration, [pause short] saving the output into an app publish folder. [pause short] Dotnet publish produces your compiled D L L files and runtime configuration. [pause short] These are the only files your final container will ever need. [pause short]
+
+Step three is the final stage. [pause short] You start completely fresh from a small, runtime-only image. [pause short] The instruction says: F R O M mcr dot microsoft dot com slash dotnet slash aspnet colon ten dot zero, [pause short] followed by A S final. [pause short] This image has no compiler, no M S Build, and no build tools. [pause short] It has just enough software to run a published app. [pause short] You use the aspnet image for web apps, [pause short] or the even smaller dotnet slash runtime image for worker services and console apps that don't need web features. [pause short]
+
+Step four is copying only the published output from the build stage. [pause short] You write C O P Y with the flag dash dash from equals build, [pause short] pointing to the published files from stage one, [pause short] and copying them into the current folder. [pause short] Then you set the entry point to dotnet MyApp dot D L L. [pause short] That dash dash from equals build flag is the magic here. [pause short] It pulls only your published files into the fresh image. [pause short] Everything else from the build stage, [pause short] including the entire S D K and intermediate build files, [pause short] is thrown away and never makes it into your final container. [pause short]
+
+Why does this matter so much? [pause short] The dot net S D K image is huge compared to the A S P dot net runtime image, [pause short] because it carries the full compiler toolchain. [pause short] Shipping that full S D K into production wastes disk space and bandwidth. [pause short] Worse, it creates a much bigger attack surface, [pause short] leaving compilers and development tools sitting inside a live production server where they have no business being. [pause short] Your final image should contain only what's strictly necessary to run your code. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a complete, eighteen-line Dockerfile for a web A P I called OrderApi. [pause short]
+
+Stage one begins by pulling the dot net ten S D K image and naming this stage build. [pause short] It sets the working folder to slash src. [pause short] Then, it copies only the project file, OrderApi dot C S proj, [pause short] and runs dotnet restore on that project file alone. [pause short] Right after that, it copies the rest of the source code, [pause short] and runs dotnet publish in Release mode, [pause short] writing the published output to slash app slash publish, [pause short] adding the dash dash no dash restore flag because dependencies were already restored. [pause short]
+
+Stage two starts fresh from the dot net ten aspnet runtime image, [pause short] naming this stage final. [pause short] It sets the working directory to slash app. [pause short] Then it uses C O P Y with dash dash from equals build to grab the published files from slash app slash publish. [pause short] Finally, it sets the entry point to run dotnet OrderApi dot D L L. [pause short]
+
+When Docker builds this file, it produces a single, compact image based on the lightweight aspnet runtime. [pause short] The entire S D K from stage one completely vanishes from the final image. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Imagine a team building an order-processing web A P I. [pause short] Every time someone commits code to the main branch, their automated build pipeline runs docker build using this exact multi-stage pattern. [pause short]
+
+The pipeline builds the image once and tags it with the commit ID. [pause short] That image gets pushed to a central container registry. [pause short] From there, that exact same image is deployed to the staging environment. [pause short] Once testing passes, that identical image is promoted straight into production, [pause short] without rebuilding a single line. [pause short]
+
+Because the image only contains the A S P dot net runtime and the app's own compiled files, [pause short] it downloads quickly whenever a server starts up. [pause short] And if an attacker ever managed to get command-line access into that container, [pause short] there are no compilers or build tools available for them to abuse. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a virtual machine like a detached, standalone house. [pause short] It has its own foundation, its own plumbing system, and its own electrical supply, completely separate from the house next door. [pause short] Building a detached house takes a long time and costs a lot, [pause short] and much of that infrastructure is duplicated between houses that sit right next to each other. [pause short]
+
+A container is like an apartment in a modern building. [pause short] Each apartment has its own front door, its own private rooms, and its own secure space. [pause short] You can't just walk into your neighbor's living room. [pause short] But underneath, the whole building shares the same concrete foundation, the same water mains, and the same electrical grid. [pause short]
+
+That shared foundation is the host operating system kernel. [pause short] Preparing a new apartment is fast, [pause short] because the heavy infrastructure is already in place. [pause short] You don't have to pour a whole new concrete foundation every time someone moves in. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Inside Docker, an image isn't just one big file. [pause short] It's a stack of read-only layers. [pause short] Every instruction in your Dockerfile that changes the filesystem, [pause short] like C O P Y or R U N, [pause short] creates a new layer. [pause short]
+
+Docker caches each layer as it builds. [pause short] If an instruction and all the steps before it haven't changed since the last build, [pause short] Docker skips that work entirely and reuses the cached layer. [pause short]
+
+This brings us to a crucial trick: [pause short] why we copied the C S proj file and restored dependencies before copying the rest of our code. [pause short]
+
+Think about how you work day to day. [pause short] You change your C sharp source code on almost every commit. [pause short] That's normal development. [pause short] But your project dependencies, the new get packages listed in your C S proj file, [pause short] change much less often. [pause short]
+
+When you copy only the C S proj file first and run dotnet restore, [pause short] Docker caches that entire restore step. [pause short] On your next build, as long as your project file didn't change, [pause short] Docker reuses that cached layer. [pause short] It skips downloading new get packages completely, [pause short] even though you modified your C sharp files! [pause short]
+
+Now imagine what happens if you do it the careless way, [pause short] copying everything with C O P Y dot dot first, and then running dotnet restore. [pause short] The moment you change even a single character in a C sharp file, [pause short] that copy layer changes. [pause short] That invalidates the cache for every step that follows, [pause short] forcing Docker to run a full, slow package restore on every single build. [pause short]
+
+Putting your C S proj file first doesn't change what ends up in your final app. [pause short] But for a project with lots of packages, [pause short] it turns a multi-minute build into a build that takes just a few seconds. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, you'll often hear people say that a container is just a lightweight V M. [pause short] Please actively unlearn that phrase! [pause short] A V M virtualizes hardware and runs a genuine, separate guest kernel. [pause short] A container is an isolated process sharing the host machine's one kernel. [pause short] Calling it lightweight hides the truth: [pause short] it's not a miniature V M, it's a completely different mechanism, [pause short] which is why it starts in milliseconds rather than minutes. [pause short]
+
+Second, people sometimes assume the S D K image and the runtime image are just different sizes of the same thing. [pause short] They aren't. [pause short] They have completely different jobs. [pause short] The S D K image is a workshop full of tools for compiling and publishing code. [pause short] The aspnet and runtime images are lean execution environments designed solely to run already-compiled D L L files. [pause short] Using an S D K image in production isn't just wasting disk space, [pause short] it leaves powerful build tools sitting in a live environment where they shouldn't be. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is writing a single-stage Dockerfile based on the S D K image. [pause short] Starting with F R O M dotnet slash sdk as your only stage might feel quick to write, [pause short] but it ships your entire compiler toolchain into production. [pause short] Always use the multi-stage pattern: [pause short] compile in the S D K, and run in the aspnet or runtime image. [pause short]
+
+The second mistake is copying all your source files before restoring packages. [pause short] If you copy everything at once and then restore, [pause short] any small code edit breaks Docker's build cache. [pause short] Copy your C S proj file first, restore your packages, [pause short] and only then copy the rest of your code. [pause short]
+
+The third mistake is reaching for a full virtual machine out of habit when a container is what you need. [pause short] Setting up an entire V M for a single service just because that's how things used to be done adds boot delay, [pause short] wastes system memory, [pause short] and drives up hosting bills. [pause short] Use containers as your default for application workloads, [pause short] and keep V Ms for situations that genuinely need a custom kernel or hardware-level isolation. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use containers for any dot net web A P I, [pause short] worker service, [pause short] or background task that you plan to deploy to the cloud or an orchestrator. [pause short] They're the standard deployment unit for modern dot net apps. [pause short]
+
+When picking your base image for the final stage, [pause short] use the aspnet image for web apps, such as web A P Is, M V C apps, and Blazor Server. [pause short] Use the dotnet slash runtime image for non-web apps like console utilities or background worker services, [pause short] because it's even smaller. [pause short]
+
+A virtual machine is still the right choice when your workload genuinely requires its own kernel, [pause short] custom operating system drivers, [pause short] or the deepest possible security boundary between separate tenants. [pause short]
+
+Here's a great rule of thumb to remember. [pause short] If the final stage of your Dockerfile doesn't start with an aspnet or runtime base image, [pause short] stop and ask why. [pause short] Shipping the S D K image to production is always a red flag. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A container is an isolated process sharing the host operating system's kernel. [pause short] A V M is a whole separate computer with its own kernel. [pause short] The S D K image is for building in stage one, and it never ships. [pause short] The aspnet or runtime image is for running in stage two, and that's what ships. [pause short] And remember: [pause short] copy your C S proj file and restore packages before copying the rest of your source code, [pause short] so Docker's build cache can do the heavy lifting for you. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A container is a lightweight, isolated process that shares the host machine's kernel. [pause short] It isn't a virtual machine with its own kernel, [pause short] which is why containers start almost instantly and use far fewer resources. [pause short]
+
+Containers eliminate the, it works on my machine problem, [pause short] by bundling your app together with its exact runtime, libraries, and settings. [pause short]
+
+The standard dot net Dockerfile pattern is a multi-stage build. [pause short] You build your code in a full S D K stage, [pause short] and copy only the published output into a small, secure runtime stage. [pause short]
+
+Never ship the S D K image into production. [pause short] It wastes storage and unnecessarily broadens your attack surface. [pause short]
+
+And finally, order your Dockerfile instructions wisely. [pause short] Putting rarely-changing steps like restoring dependencies ahead of frequently-changing source code ensures your builds stay fast and responsive. [pause short]
+
+That's the end of this lesson on Docker and dot net. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

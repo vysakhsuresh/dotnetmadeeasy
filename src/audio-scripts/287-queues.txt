@@ -1,0 +1,127 @@
+Message queues. [pause short] By the end of this lesson, you'll understand how traditional message queues work, [pause short] how work gets spread across multiple workers, [pause short] and what happens when a worker fails mid-way through. [pause short]
+
+Earlier, we learned why messaging is so useful. [pause short] A producer hands off a message and moves right on, [pause short] while a message broker holds onto it until a consumer is ready. [pause short] Now we're going to look at the most common, real-world shape that takes: the traditional message queue. [pause short]
+
+Imagine an Order Service that publishes a message every time a customer places an order. [pause short] Behind the scenes, you've got three identical copies of an Order Processor running, [pause short] all listening for order messages so they can share the workload and process orders faster. [pause short] When a new order message arrives, which of those three processors gets to handle it? [pause short]
+
+The answer is exactly one of them. [pause short] Understanding why that happens, [pause short] and what takes place when a consumer crashes halfway through, [pause short] is what this lesson's all about. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A message queue is a durable, ordered list. [pause short] A producer adds messages to the queue, [pause short] and consumers remove messages from it. [pause short] A message sits in the queue until a consumer takes it. [pause short] If several consumer instances are all listening to the same queue at the same time to spread out the work, [pause short] they don't each get their own copy of every message. [pause short] Instead, they compete for messages. [pause short] Each message that arrives goes to exactly one consumer, whichever one happens to be free first. [pause short] This is called the competing consumers pattern, [pause short] and it's the defining feature of a traditional message queue. [pause short]
+
+Now for the technical definition. [pause short] Real message brokers, like Rabbit M Q, Azure Service Bus, or A W S S Q S, store each message safely until it's processed. [pause short] When a consumer finishes processing a message successfully, [pause short] it sends an explicit message back to the broker called an acknowledgment, or an ack for short. [pause short] If the consumer fails to send an ack, because it crashed, threw an error, or took too long, [pause short] the broker treats that as a failure. [pause short] It then makes the message available again for another consumer to try. [pause short] That's called redelivery. [pause short]
+
+Let's make sure we distinguish competing consumers from another model called fan-out. [pause short]
+
+In the competing consumers model, which we're covering in this lesson, [pause short] several worker instances listen to one queue. [pause short] Every message goes to exactly one winning consumer, [pause short] which spreads work across a pool of workers. [pause short] This is the traditional model used by Rabbit M Q, Azure Service Bus, and A W S S Q S. [pause short]
+
+In the fan-out model, which you'll see in later lessons, [pause short] several independent subscribers listen to one stream. [pause short] Every subscriber gets its own full copy of every event, [pause short] so multiple unrelated services can all react to the same event. [pause short] Systems like Kafka work this way, [pause short] so don't mix the two models up. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem traditional queues solve. [pause short]
+
+Keeping a plain list of work in the computer's memory has two big flaws. [pause short] If the single process holding that list crashes, every unprocessed message is permanently lost. [pause short] And if you want to run several workers side by side to finish work faster, [pause short] you need a way to ensure each piece of work is handled by exactly one worker, [pause short] without two workers processing the same item or losing items when a worker crashes. [pause short]
+
+Here's the solution. [pause short] A message broker's queue solves both problems. [pause short] Messages are saved safely so they survive a system restart. [pause short] And the ack system means a message is only marked as done when a consumer explicitly says so. [pause short] If a consumer never sends an ack, the broker assumes something went wrong and lets another worker try. [pause short]
+
+This brings us to a key insight about why idempotency matters so much. [pause short] Redelivery on failure is the main reason your code must be safe to run twice for the same message. [pause short] Imagine a consumer that reduces product stock in a database, [pause short] but crashes right before sending its ack back to the broker. [pause short] From the broker's point of view, that message was never acknowledged. [pause short] So the broker gives the message to a second consumer, [pause short] which reduces the stock a second time for that same order. [pause short] Nothing went wrong with the data logic, [pause short] but the consumer crashed at an unlucky moment. [pause short] Every consumer must be written so running it a second time for the same message causes no harm, [pause short] or unexpected failures like this'll silently corrupt your data. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Picture a producer placing messages numbered one, two, three, and four into a durable queue. [pause short] Below the queue, three workers are listening: Worker A, Worker B, and Worker C. [pause short] Worker A takes message one. [pause short] Worker B takes message two. [pause short] Worker C takes message three. [pause short] When Worker A finishes and becomes free again, it takes message four. [pause short]
+
+Each message is processed by exactly one worker. [pause short] No worker ever sees a message that another worker already claimed. [pause short] Adding more workers doesn't mean doing duplicate work, [pause short] it means spreading the same total workload across more hands so it finishes faster. [pause short] That's the entire purpose of competing consumers: horizontal scaling of throughput without repeating work. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let me trace the lifecycle of a single message step by step. [pause short]
+
+Step one: the producer sends the message, and the broker saves it safely to disk before telling the producer it received it. [pause short] That way, the message survives if the broker restarts. [pause short]
+
+Step two: a free consumer takes the message. [pause short] The broker marks the message as in flight, hiding it from all other competing consumers while that worker processes it. [pause short]
+
+Step three A: if processing succeeds, the consumer sends an ack. [pause short] The broker permanently removes the message, and it's never delivered again. [pause short]
+
+Step three B: if processing fails, because the consumer sent a negative acknowledgment called a nack, timed out, or crashed, [pause short] the broker puts the message back in the queue for another consumer to take. [pause short]
+
+Step four: if a message fails repeatedly and exceeds your retry limit, [pause short] the broker moves it into a separate area called a dead-letter queue instead of retrying forever. [pause short] This stops the bad message from wasting worker capacity, [pause short] and lets you inspect and fix it manually. [pause short]
+
+[pause long] A simple example. [pause short]
+
+On the page, there's a code example showing an Order Processor class with a method called Process Next Message Async that takes an I Queue Client. [pause short]
+
+First, the processor receives one message from the queue using Receive Async. [pause short] That single call takes one message and hides it from all other workers. [pause short]
+
+Next, inside a try block, it reads the order data from the message body, deserializing it as an Order Placed event. [pause short] It calls Reduce Stock Async on its inventory service using the item S K U and the quantity ordered. [pause short] Once stock is updated, it calls Acknowledge Async on the queue to permanently remove the message. [pause short]
+
+If an error happens during those steps, execution jumps to the catch block. [pause short] The processor calls Negative Acknowledge Async on the queue. [pause short] That nack tells the broker to make the message available for redelivery. [pause short] If this same message fails repeatedly after enough nacks or timeouts, the broker eventually sends it to the dead-letter queue instead of retrying forever. [pause short]
+
+Notice why Reduce Stock Async must be safe to run twice for the same order. [pause short] If the server crashes after stock is reduced, but before Acknowledge Async runs, [pause short] the broker won't know processing finished, [pause short] and'll hand the exact same message to another Order Processor instance. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Imagine a payment processing team running five identical Payment Worker instances behind one queue so five payments can be processed in parallel during a busy period. [pause short] Now suppose a broken message arrives with a negative payment amount due to an upstream bug. [pause short] Every time a worker tries to process it, an exception is thrown. [pause short]
+
+Without a dead-letter queue, that malformed message'd be redelivered forever. [pause short] It'd endlessly consume worker attention on every retry cycle and never fail loudly enough for anyone to notice. [pause short] With a dead-letter queue set to a five-attempt limit, [pause short] the broker automatically routes the bad message aside after its fifth failure. [pause short] The workers stay free to process the healthy backlog, [pause short] while an on-call engineer gets alerted to go inspect the dead-letter queue and figure out why that payment keeps failing. [pause short]
+
+[pause long] An analogy. [pause short]
+
+A traditional queue is like a take-a-number counter at a busy office, not a bulletin board. [pause short] Customers pull numbered tickets in order. [pause short] Several clerks work at the counter at the same time, [pause short] but each ticket is served by exactly one clerk. [pause short] If a clerk steps away mid-service without finishing, because they crashed, that ticket goes back into circulation for the next available clerk to pick up. [pause short] That's redelivery. [pause short] And if a ticket is completely invalid and can't be resolved by any clerk, it gets pulled aside into a separate tray for a supervisor to review by hand. [pause short] That's the dead-letter queue. [pause short]
+
+This is deliberately not a public bulletin board where every clerk reads the same notice. [pause short] That bulletin board style is the fan-out model covered in the next two lessons, [pause short] and confusing the two leads to real misunderstandings about how many times a piece of work actually gets done. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let me clarify what a traditional queue is not, because the word queue gets used loosely elsewhere. [pause short]
+
+Dot net has an in-memory collection called Channel of T, which also uses competing consumers when multiple readers pull from it. [pause short] But a channel lives entirely inside one running process's memory. [pause short] If that process crashes, everything in the channel disappears with it, [pause short] and no separately-deployed service could ever read from it, because it was never reachable outside that one process to begin with. [pause short]
+
+A broker-backed queue like Rabbit M Q, Azure Service Bus, or A W S S Q S is durable and reachable across process and machine boundaries by design. [pause short] It's separate infrastructure, deployed and operated independently of any one application. [pause short] Both share the competing consumers behavior where there's one winner per item, [pause short] but only the broker-backed queue is a distributed-systems tool. [pause short]
+
+Brokers keep track of in-flight messages using what A W S S Q S calls a visibility timeout, or an equivalent lease. [pause short] Once a consumer receives a message, the broker starts a timer. [pause short] If no ack arrives before that timer expires, the message becomes visible to other consumers again automatically. [pause short] That hidden while in flight timer is what allows a crashed consumer's message to be recovered without manual intervention. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let me address two common mix-ups. [pause short]
+
+First, thinking that more listeners means more copies of the work getting done. [pause short] On a traditional queue, adding a second worker doesn't mean each message is handled twice. [pause short] It means the overall stream of messages is split between two workers, each message still processed exactly once, just faster overall. [pause short] Keep the two mental models apart. [pause short] A queue's many listeners scale throughput, [pause short] while a fan-out's many listeners scale the number of independent reactions. [pause short]
+
+Second, thinking ack just means received. [pause short] An ack doesn't just mean received, it means fully and successfully processed. [pause short] If you acknowledge a message the moment it's received, before processing has actually finished, [pause short] you defeat the entire safety mechanism. [pause short] If processing then fails, the broker has no way to know and will never redeliver it. [pause short] Always send the ack only after the work the message represents has genuinely completed successfully. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is writing non-idempotent consumer logic. [pause short] If your worker reduces stock, sends an email, or charges a card with no safeguard against processing the exact same message twice, [pause short] redelivery after a crash will corrupt data. [pause short] Redelivery is an ordinary, expected occurrence, not a rare edge case. [pause short] Design processing logic so running it twice for the same message produces the same end result as running it once, [pause short] such as checking whether that specific order's stock has already been reduced before reducing it again. [pause short]
+
+The second mistake is having no dead-letter queue, or no one watching it. [pause short] Letting a permanently-failing message retry forever silently consumes worker capacity. [pause short] Or configuring a dead-letter queue but never actually monitoring or alerting on messages that land there. [pause short] Configure a sensible retry limit before dead-lettering, [pause short] and treat a growing dead-letter queue as an active signal worth investigating, because those messages represent real, unprocessed work where something went wrong. [pause short]
+
+The third mistake is assuming a queue preserves strict global ordering under multiple competing consumers. [pause short] If you rely on messages being processed in the exact order they were sent when several workers are competing for them, [pause short] you'll run into issues. [pause short] With multiple consumers pulling concurrently, one worker can finish a later message before another worker finishes an earlier one it's still working on. [pause short] If strict ordering genuinely matters for a set of related messages, route them so only one consumer at a time handles that set using sessions or partition keys, or consider Kafka's stronger per-partition ordering guarantee, covered next. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use a traditional queue when you have a pool of work that needs to be distributed across multiple workers, and each unit of work should be handled exactly once by exactly one worker. [pause short] Examples include background job processing, order fulfillment tasks, and image resizing pipelines. [pause short]
+
+Use a dead-letter queue whenever a consumer's failure could plausibly repeat, like malformed input or a broken downstream dependency, [pause short] so bad messages don't block or endlessly consume capacity from the healthy backlog. [pause short]
+
+Reach for a different tool when multiple, independent services all need their own full copy of the same stream of events, rather than splitting one pool of work between competing workers. [pause short] That's the fan-out model covered in the next two lessons. [pause short]
+
+Looking ahead, everything in this lesson assumed one queue, competing consumers, and one winner per message. [pause short] The next lesson introduces Kafka, a genuinely different technology where multiple independent consumer groups each get their own full copy of the stream, and messages aren't deleted the moment they're consumed. [pause short] Don't carry this lesson's one message, one winner assumption over to Kafka without checking it first. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Competing consumers means several workers, one message, and exactly one winner. [pause short] Ack means I fully, successfully processed this, remove it forever. [pause short] Nack, timeout, or crash means make this available again for someone else to try. [pause short] Dead-letter queue is where a message goes after failing too many times, so it can be inspected by hand instead of retrying forever. [pause short] And redelivery is normal, expected behavior, which is exactly why processing must be idempotent. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A traditional message queue durably holds messages until a consumer takes and processes them, using the competing consumers pattern where even with multiple listeners, each message typically goes to exactly one winning consumer. [pause short]
+
+Real broker technologies at this conceptual level include Rabbit M Q, Azure Service Bus, and A W S S Q S. [pause short]
+
+A consumer must explicitly acknowledge successful processing, or the broker redelivers the message to another consumer, making idempotency essential in messaging systems. [pause short]
+
+A message that keeps failing beyond a configured retry limit is moved to a dead-letter queue instead of retrying forever, so it can be inspected and handled manually. [pause short]
+
+Competing consumers with one winner per message is genuinely different from the fan-out, every subscriber gets a copy model that the next two lessons cover, so don't conflate them. [pause short]
+
+That's the end of this lesson on queues. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

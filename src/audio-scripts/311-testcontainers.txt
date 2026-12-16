@@ -1,0 +1,161 @@
+Testcontainers. [pause short] In this lesson, you'll learn how to run real, disposable database containers right inside your integration tests. [pause short]
+
+A mocked database will happily let you violate a unique constraint it never actually enforces. [pause short] That isn't a passing test, it's a test lying to you about what your real database would have done. [pause short]
+
+Our earlier lesson on mocking closed with a deliberate warning: mock what you don't own, but don't mock away the database you actually depend on. [pause short] And our lesson on integration testing leaned on E F Core's in-memory provider as a quick stand-in, [pause short] but flagged even then that it doesn't behave identically to a real relational engine in every respect. [pause short] Both of those loose threads point at the same underlying problem. [pause short] Your database isn't just another dependency you can wave away with a fake, [pause short] because its real, specific behavior, like constraint enforcement, transaction rules, and exact sequel translation, is often precisely what you need a test to verify. [pause short]
+
+But pointing tests at a real, shared database comes with its own well-earned reputation for misery. [pause short] Flaky failures caused by leftover data from other tests, [pause short] slow contention when several developers or C I jobs hit it at once, [pause short] and state that never resets cleanly between runs. [pause short] Testcontainers exists to give you the real behavior without the shared-database pain. [pause short]
+
+In this lesson, you'll learn exactly what problem Testcontainers solves, [pause short] how it manages real, disposable Docker containers scoped to a single test run, [pause short] how to wire one into an xUnit integration test, [pause short] and precisely when to reach for it instead of mocking. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short]
+
+Testcontainers is a library that starts a real, genuine Docker container, such as a real Postgres, a real SQL Server, or a real Redis, programmatically from your test code, right before your tests need it, and tears it down automatically when they're done. [pause short] It's not a simulation of a database. [pause short] It's an actual database running in an actual container, disposable and scoped to exactly one test run. [pause short]
+
+Now for the technical definition. [pause short]
+
+Testcontainers is an open-source library, with an official dot net client, that talks directly to the Docker Engine A P I to pull an image, start a container, wait until it's genuinely ready to accept connections, expose its mapped port back to your test process, and stop and remove it afterward. [pause short] It's real infrastructure, managed programmatically for the lifetime of a test, not a mock, not an in-memory approximation, and not a shared, long-lived resource anyone has to clean up by hand. [pause short]
+
+A hard requirement worth stating plainly: Testcontainers needs a real, reachable Docker Engine to talk to. [pause short] Locally, that's Docker Desktop or an equivalent background daemon running on your machine. [pause short] In C I, it's a runner with Docker available. [pause short] It doesn't work without Docker in any environment, and there's no fallback mode. [pause short] If Docker isn't available, Testcontainers-backed tests can't run there. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why Testcontainers exists, let's look at the two bad options developers had to choose between. [pause short]
+
+First, option A: mocking the database entirely. [pause short] An in-memory or mocked repository never actually runs real sequel, so it can't catch a query that's syntactically wrong for your real database. [pause short] E F Core's in-memory provider doesn't enforce real constraints, like unique indexes or foreign keys, the way a real engine does, so a test can pass while a real deployment would throw an error. [pause short] Provider-specific behavior, such as how your real database handles a specific data type, collation, or concurrency conflict, is invisible to a fake. [pause short] The net effect is false confidence: green tests that don't actually prove your database interaction is correct. [pause short]
+
+Second, option B: using a shared test database. [pause short] This is flaky, because leftover data from another test or another developer changes the outcome. [pause short] It's stateful, because nobody fully resets it between runs, so it slowly drifts away from a clean baseline. [pause short] It's slow under contention, as C I jobs and developers running tests simultaneously fight over the same rows and locks. [pause short] The net effect is an isolation failure, exactly as we warned about in our integration testing lesson. [pause short]
+
+Here's how Testcontainers solves this problem. [pause short]
+
+Testcontainers refuses the trade-off entirely. [pause short] It gives you a genuinely real database engine, the same one production actually uses, while keeping it completely disposable and private to a single test run. [pause short] It's like the fresh, uniquely-named database from our integration testing lesson, except now backed by real Postgres or SQL Server rather than an approximation. [pause short] Containers, as we saw in our containerization lesson, already made real runtimes cheap and fast to start and stop. [pause short] Testcontainers points that exact capability at your test suite. [pause short]
+
+[pause long] Three approaches, compared honestly. [pause short]
+
+Let's compare the three testing approaches side by side. [pause short]
+
+First, mocked or in-memory providers. They don't give you real database behavior, but they're isolated per run and are the fastest option available. [pause short]
+
+Second, a shared development or test database. It gives you real database behavior, but it fails on isolation and gets slow when multiple tests or users run at once. [pause short]
+
+Third, Testcontainers. It gives you real database behavior and complete isolation per run. [pause short] It's slower than in-memory code, but it's genuinely isolated and accurate. [pause short]
+
+Nothing here makes mocking obsolete. [pause short] A pure-mock unit test is still the right default for fast, exhaustive edge-case coverage. [pause short] Testcontainers earns its real startup cost specifically for integration tests where actual database behavior is the whole point of the test. [pause short]
+
+[pause long] Wiring a container into an xUnit test. [pause short]
+
+Let's look at how the code connects a container to an xUnit test fixture. [pause short]
+
+The dot net Testcontainers client provides a fluent builder for common images, and xUnit's I Async Lifetime interface gives you the exact async start and stop hooks a container needs. [pause short]
+
+On the page, we define a class called Postgres Fixture that implements I Async Lifetime. [pause short] Inside, a private field named container is created using Postgres S Q L Builder. [pause short] We call With Image set to postgres sixteen alpine, With Database set to orders db, With Username set to test, With Password set to test, and then call Build. [pause short]
+
+A public property called Connection String returns container dot Get Connection String. [pause short]
+
+The class implements two methods from the interface. [pause short] Initialize Async calls container dot Start Async, which runs once before any test in this fixture uses it. [pause short] Dispose Async calls container dot Dispose Async dot As Task, which runs once after all tests using this fixture have finished. [pause short]
+
+Start Async pulls the postgres sixteen alpine image if it isn't already cached locally, starts a real Postgres container, waits until it's genuinely accepting connections, and maps its internal port to a free host port. [pause short] Get Connection String then returns a real, working connection string pointing at that container, with no manual port tracking required. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's see a repository test running against a real Postgres container. [pause short]
+
+The test class Order Repository Tests implements I Class Fixture of Postgres Fixture. [pause short] Its constructor receives the fixture and stores it in a private field. [pause short]
+
+Inside the test method, decorated with Fact and named Add Async Duplicate Order Number Throws Due To Real Unique Constraint, we set up a real Db Context pointed at the real container. [pause short] We use Db Context Options Builder of Orders Db Context, call Use N P G S Q L with fixture dot Connection String, and extract the options. [pause short]
+
+We create an Orders Db Context using those options, call db dot Database dot Migrate Async to run real migrations, create an Order Repository, and call repo dot Add Async with a new Order whose Order Number is O R D one zero zero one. [pause short]
+
+Next, we perform the act and assert step. [pause short] We call Assert dot Throws Async of Db Update Exception, passing a lambda that tries to add another Order with the exact same Order Number, O R D one zero zero one. [pause short]
+
+This test proves something an in-memory provider structurally cannot: that a real unique constraint, defined in a real migration, actually gets enforced by a real database engine. [pause short] An in-memory provider would silently let this duplicate succeed, but a real database engine throws a Db Update Exception, exactly as production Postgres would. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+The real payoff comes from combining Testcontainers with Web Application Factory from our integration testing lesson. [pause short] This creates a full H T T P integration test, running against your real A S P dot net Core pipeline, backed by a real disposable Postgres container. [pause short]
+
+The test class Orders A P I Integration Tests implements I Class Fixture of Web Application Factory of Program, as well as I Class Fixture of Postgres Fixture. [pause short]
+
+In the constructor, it configures the web host builder by removing any existing Db Context Options of Orders Db Context, and re-adds Orders Db Context configured with Use N P G S Q L using postgres dot Connection String. [pause short] Then it calls Create Client to get an H T T P client. [pause short]
+
+The test method, Post Order Duplicate Order Number Returns Four Zero Nine Conflict, posts an order to slash api slash orders with Order Number O R D two zero zero one using client dot Post As Json Async. [pause short] Then it posts the exact same payload a second time. [pause short]
+
+Finally, it asserts that the second response status code equals Http Status Code dot Conflict. [pause short]
+
+Every layer here is now real: a real H T T P pipeline, real database constraint enforcement, and real end-to-end behavior, all isolated so this test class can run safely alongside every other with no shared state to collide over. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of this like a stage set for a play. [pause short]
+
+A cardboard backdrop painted to look like a real room is fast and cheap to set up, but if an actor actually leans on a wall, they fall right through because it never behaved like the real thing. [pause short] That's mocking the database entirely. [pause short]
+
+A shared, permanent set that every production in the building uses is real, but crew members are constantly fighting over who left a prop where, and last week's rehearsal mess keeps turning up in this week's scene. [pause short] That's a shared test database. [pause short]
+
+Testcontainers is a real, fully-built set, rented and delivered fresh for exactly this one show, and struck and removed the moment the show wraps. [pause short] It's genuinely real, and genuinely nobody else's problem to clean up. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's trace what happens inside Docker when you call Start Async. [pause short]
+
+First, it talks directly to the Docker Engine A P I. [pause short] The Testcontainers client makes real Docker Engine A P I calls, the same ones the Docker C L I itself uses, to pull the requested image if needed and create a new container. [pause short] These are the exact containerization mechanics we covered earlier, now driven programmatically from test code. [pause short]
+
+Second, it applies a wait strategy before returning. [pause short] A container reporting that it's running doesn't mean Postgres inside is actually ready to accept connections yet. [pause short] Testcontainers applies a wait strategy, watching for a specific log line or opening a T C P connection, and only returns from Start Async once the database is genuinely ready. [pause short] This avoids a race where your first test query hits a database that hasn't finished booting. [pause short]
+
+Third, it maps container ports to free host ports. [pause short] Rather than using a fixed port that would collide the moment two test runs happen on the same machine, Testcontainers maps the container's internal port to a randomly available host port, and Get Connection String reflects that chosen port. [pause short]
+
+Fourth, Dispose Async tears everything down cleanly. [pause short] It stops and removes the container through the Docker Engine A P I, leaving nothing behind for the next run or developer to trip over. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, thinking Testcontainers is just another kind of mock. [pause short] It is not. [pause short] Moq generates a fake, in-memory stand-in for an interface. [pause short] Testcontainers starts a genuine, unmodified Postgres, SQL Server, or Redis binary running inside a real container. [pause short] The only thing temporary about it is its lifetime, the infrastructure itself is real. [pause short]
+
+Second, thinking the E F Core in-memory provider is basically the same as a real database, just faster. [pause short] The in-memory provider is useful for a quick first pass, but it doesn't translate link queries to real sequel, doesn't enforce real constraints, and doesn't reproduce real concurrency. [pause short] Anywhere those specifics matter, in-memory testing tests something meaningfully different from your real database. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is starting a brand-new container for every individual test method. [pause short] Container startup has real overhead measured in seconds, and paying that cost hundreds of times makes a test suite unbearably slow. [pause short] Share one container per test class using I Class Fixture, or per test run, and isolate tests by resetting data inside that shared container instead. [pause short]
+
+The second mistake is assuming C I environments automatically work with Docker. [pause short] Tests might pass locally and fail or hang in C I because the C I runner lacks a reachable Docker daemon or permission to talk to the Docker socket. [pause short] Always confirm your C I runner supports Docker before relying on Testcontainers there. [pause short]
+
+The third mistake is using Testcontainers for everything, including cases mocking handles well. [pause short] Starting a full Postgres container to unit test business logic that doesn't care about database rules wastes time for zero extra gain. [pause short] Keep fast unit tests and mocks as your default for business logic and external services, reserving Testcontainers specifically for verifying real database behavior. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should reach for Testcontainers for integration tests that need to verify real database behavior, like constraints, migrations, SQL translations, and transactions. [pause short]
+
+Use it any time a mocked or in-memory database gave your team false confidence in the past by hiding a bug that only showed up in production. [pause short]
+
+Use it for other real infrastructure your app depends on, like Redis or message brokers. [pause short]
+
+Do not use it to replace fast unit tests or mocks for external APIs you don't own. [pause short]
+
+Here's the exact rule of thumb: mock external services and APIs you don't own, and reach for Testcontainers for the database and infrastructure you do own and need real behavior from. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A mocked or in-memory database is fast, but not real. Real constraints and sequel rules can't be trusted. [pause short]
+
+A shared test database is real, but not isolated. It leads to flaky, slow, contending tests. [pause short]
+
+Testcontainers is real AND isolated. It provides a genuine Docker container, born and destroyed with the test run. [pause short]
+
+It requires a reachable Docker Engine, locally and in C I, with no fallback. [pause short]
+
+Remember: mock what you don't own, and Testcontainer the database you do. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Testcontainers manages real, disposable Docker containers, like Postgres, SQL Server, or Redis, scoped to a single test run using the Docker Engine A P I. [pause short] It is not a mock, and it requires Docker to run. [pause short]
+
+It solves the trade-off between fake databases with false confidence and shared databases with flakiness and contention. [pause short]
+
+Wire it into xUnit with I Async Lifetime, share one container per class, and combine it with Web Application Factory for real end-to-end integration coverage. [pause short]
+
+The rule connecting our mocking lesson to this one: mock what you don't own, and Testcontainer what you do own and need real behavior from. [pause short]
+
+That's the end of this lesson on Testcontainers. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

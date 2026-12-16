@@ -1,0 +1,155 @@
+Mocking. [pause short] In this lesson, you'll learn how to use fake stand-ins called mocks and stubs so you can test your code cleanly on its own. [pause short]
+
+A mock and a stub aren't the same thing wearing two different names. [pause short] One checks what happened, [pause short] and the other just hands back an answer. [pause short] Confusing them is one of the most common mistakes in testing. [pause short]
+
+In the previous lesson, our example quietly swapped a real database for an in-memory one using With Web Host Builder. [pause short] That's already a version of the idea we're making clear today. [pause short] Sometimes a real dependency shouldn't be part of a test at all. [pause short] A unit test for an Order Service that sends a confirmation email shouldn't actually send a real email every time it runs. [pause short] That's slow, it causes side effects outside the test, [pause short] and it makes the test depend on an external mail server being online. [pause short]
+
+What you need instead is a stand-in. [pause short] Something that looks like the real dependency to the code you're testing, [pause short] but behaves in a controlled, predictable way inside the test itself. [pause short] This family of stand-ins is called test doubles, [pause short] and the two most common, and most commonly confused, kinds are the mock and the stub. [pause short]
+
+By the end of this lesson, you'll know what a mock and a stub each do and how they really differ, [pause short] how to build them with the standard dot net mocking library, [pause short] why mocking relies completely on the interfaces and abstractions from dependency injection, [pause short] and the real risk of leaning on mocks too heavily. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A test double is a fake, controllable stand-in for a real dependency. [pause short] You use it in a test so the piece of code you're testing can run in isolation, [pause short] without needing the real dependency to be present, slow, or even built yet. [pause short] People often say mock to mean any test double, [pause short] but in this lesson we'll use the word carefully, because the exact meaning matters. [pause short]
+
+Now let's get clear on the technical difference between a mock and a stub. [pause short] These two words get blurred together constantly in casual chat, [pause short] yet they describe two genuinely different things. [pause short]
+
+First, a stub. [pause short] A stub supplies pre-programmed, canned return values when it's called. [pause short] It exists purely to let the test control what a dependency gives back. [pause short] The test never checks whether the stub was called, or how it was called. [pause short] For example, I Discount Repository dot Get Discount might always return ten in a test. [pause short]
+
+Second, a mock. [pause short] A mock can also supply return values, [pause short] but its real purpose is checking behaviour. [pause short] The test explicitly checks that a specific call really did happen, [pause short] with specific arguments, a specific number of times. [pause short] You check that with a call like mock dot Verify, [pause short] checking that Send ran Times dot Once. [pause short] For example, asserting that I Email Sender dot Send Async was actually called once, with the right recipient. [pause short]
+
+Hold onto this exact distinction. [pause short] A stub answers the question, what does this return. [pause short] A mock answers the question, did this actually get called, and how. [pause short] A stub is about controlling the state the test needs, [pause short] while a mock is about verifying an interaction the test cares about. [pause short] Both are usually built with the very same tool, Mock of T from our mocking library. [pause short] What makes it a stub or a mock is how you use it in a given test, [pause short] not which class you imported. [pause short]
+
+Let's also note the library we'll use. [pause short] This lesson uses the Mock library, spelled M O Q. [pause short] It's the most widely used dot net mocking library, and the one this course uses from here on. [pause short] N Substitute is a well-respected alternative with a slightly smoother style that needs less setup. [pause short] The core ideas in this lesson, mock versus stub, setup, and verify, work the exact same way no matter which library a team chooses. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+First, let's look at the problem. [pause short] Real dependencies break the whole idea of unit testing. [pause short] Earlier, we saw that a real unit test does no I O, runs in milliseconds, and gives the same result every time. [pause short] The moment Order Service depends directly on a real S M T P Email Sender, a real payment gateway client, or Date Time dot Now, none of that is true anymore. [pause short] Now the test is slow, relies on the network, [pause short] and its outcome can depend on the current time or whether a third-party service is up. [pause short] Mocking exists to cut that dependency out of the test completely, [pause short] while still letting Order Service's own logic run for real. [pause short]
+
+Here's the solution. [pause short] Depend on an abstraction, and swap it out in tests. [pause short] This only works because of a design choice that didn't look like it was about testing at all: [pause short] depending on an interface, like I Email Sender, instead of a concrete class, meaning a real implementation class like S M T P Email Sender, [pause short] and having that dependency handed in from outside rather than created inside. [pause short] That's what dependency injection and the Dependency Inversion Principle already taught you to do, for different reasons at the time. [pause short] Mocking is the payoff. [pause short] Because Order Service only knows about I Email Sender, [pause short] a test can hand it any object that implements that interface, [pause short] including one the Mock library builds automatically just for that test. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Picture the system you're testing, surrounded by test doubles. [pause short]
+
+First, the real code under test runs unchanged. [pause short] Order Service's actual logic, like validation, calculating totals, and deciding whether to send a confirmation, [pause short] runs for real, just as it would in production. [pause short]
+
+Second, every external dependency is substituted. [pause short] I Email Sender, I Payment Gateway, I Clock, [pause short] anything Order Service depends on through an interface is replaced with a stand-in generated by the Mock library for this one test. [pause short]
+
+Third, the test stays fast, isolated, and deterministic, meaning it gives the exact same result every time. [pause short] There's no real network call, no reliance on the real clock, and no real side effect outside the test. [pause short] That gives you everything the F I R S T unit testing checklist demands, [pause short] even for code that normally relies on the outside world. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the five core pieces of the Mock library's vocabulary. [pause short]
+
+Calling new Mock of I Email Sender creates a dynamic, fake implementation of that interface. [pause short]
+
+Calling dot Setup with an arrow expression like x arrow x dot Method tells the fake which call you want to configure a response for. [pause short]
+
+Chaining dot Returns with a value programs the canned answer for that call, [pause short] which is the stub role. [pause short]
+
+Reading dot Object gives you the actual fake instance to pass into the code you're testing. [pause short]
+
+And calling dot Verify with an arrow expression and something like Times dot Once asserts that the call genuinely happened that many times, [pause short] which is the mock role. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's see how the same tool can act as both a stub and a mock in one test. [pause short]
+
+At the top of the example, we have two interfaces. [pause short] I Discount Repository has a method called Get Discount Percent that takes a customer ID and returns a decimal. [pause short] I Email Sender has an async method called Send Order Confirmation Async that takes a customer ID and a decimal total. [pause short]
+
+Next is our Order Service class. [pause short] Its constructor takes an I Discount Repository and an I Email Sender, and stores them in private fields. [pause short] Inside its Place Order Async method, it asks the discount repository for the customer's discount percentage, [pause short] calculates the total by taking that percentage off the subtotal, [pause short] awaits the email sender to send the confirmation with that total, [pause short] and returns the total. [pause short]
+
+Now look at the test class, Order Service Tests, and its test method, Place Order Async Customer With Discount Applies Discount And Sends Confirmation. [pause short]
+
+In the arrange step, we create discount Mock as a new Mock of I Discount Repository. [pause short] We call dot Setup for Get Discount Percent with the customer ID cust dash one, and chain dot Returns ten. [pause short] That's our stub. [pause short] Then we create email Mock as a new Mock of I Email Sender, which will be our mock. [pause short] We pass discount Mock dot Object and email Mock dot Object into a new Order Service. [pause short]
+
+In the act step, we await service dot Place Order Async for customer cust dash one with a subtotal of one hundred. [pause short]
+
+In the assert step, first we check that the returned total equals ninety. [pause short] Then we call email Mock dot Verify to confirm that Send Order Confirmation Async was called with cust dash one and ninety, [pause short] Times dot Once. [pause short]
+
+Here's what that means. [pause short] Discount Mock plays a pure stub role, because the test only cares what it returns, never whether or how it was called. [pause short] Email Mock plays a genuine mock role, because that Verify call asserts that the confirmation email logic actually ran, with the right discounted total. [pause short] Both are backed by the same Mock of T type. [pause short] What makes one a stub and the other a mock is purely how the test uses each one. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A checkout service that calls a real, third-party payment gateway is a textbook case for mocking. [pause short] You don't own that dependency, calling its test sandbox over and over can cost real money, [pause short] and you can't rely on its responses holding still for your test suite. [pause short]
+
+In the test on the page, called Checkout Payment Gateway Declines Order Is Not Confirmed And No Email Sent, [pause short] we start by creating payment Mock as a new Mock of I Payment Gateway. [pause short] We call dot Setup on Charge Async, passing It dot Is Any of string and It dot Is Any of decimal, [pause short] and chain dot Returns Async with Payment Result dot Declined. [pause short]
+
+Next, we create email Mock as a new Mock of I Email Sender, [pause short] and pass both dot Object instances into a new Checkout Service. [pause short] We then await checkout dot Complete Async for customer cust dash one and an amount of two hundred and fifty. [pause short]
+
+Finally, we assert that result dot Success is false, [pause short] and call email Mock dot Verify to make sure Send Order Confirmation Async was called Times dot Never, for any string and any decimal. [pause short]
+
+Notice It dot Is Any of decimal and It dot Is Any of string. [pause short] Those are argument matchers. [pause short] They let a setup or a verification match regardless of the exact value passed, [pause short] which is useful when the test cares that a call happened, or didn't happen, rather than every exact argument. [pause short] This test proves an important rule, that a declined charge must never trigger a confirmation email, [pause short] all without a real payment gateway anywhere near the test. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a stunt double, rather than the real actor. [pause short] A film crew doesn't send the lead actor off a real building to film a fall scene. [pause short] They use a stunt double who looks the part on camera and performs the fall safely and predictably. [pause short]
+
+A stub is a stunt double who just needs to land where the script says. [pause short] The crew doesn't care exactly how they fell, they just need the scene to continue. [pause short]
+
+A mock is a stunt double the director is watching closely, stopwatch in hand, [pause short] to confirm they hit three exact marks during the fall. [pause short] Here, the crew genuinely cares about the specific interaction, not just the ending. [pause short] Both are stand-ins for the real thing. [pause short] What differs is whether anyone's watching to verify exactly what the stand-in did. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how the Mock library turns new Mock of I Email Sender into a working fake. [pause short]
+
+Step one, a dynamic proxy, which is a fake class generated on the fly at runtime, is created. [pause short] Under the hood, the library uses Castle Dynamic Proxy to build a real class in memory that implements I Email Sender. [pause short] That's why it can only fake interfaces, or non-sealed classes with virtual members, [pause short] because it needs members it's allowed to override. [pause short]
+
+Step two, every call is recorded. [pause short] Every call on dot Object, whether you wrote a dot Setup for it or not, [pause short] gets logged internally along with the exact arguments that were passed. [pause short]
+
+Step three, a matching dot Setup decides the return value. [pause short] When a call arrives, the library checks your configured dot Setup rules in order and returns whatever dot Returns specified for the first match. [pause short] With nothing configured, it returns a default value, like null, zero, or an empty object, depending on the return type. [pause short]
+
+Step four, dot Verify replays the recorded log. [pause short] Calling dot Verify doesn't do anything while the code runs. [pause short] Instead, afterwards it inspects that log of recorded calls and throws a test-failing error if the expected call, with the expected arguments and count, isn't found in it. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two things that often trip people up. [pause short]
+
+First, thinking mock and stub are just two names for the same thing. [pause short] It's common in casual conversation to hear mock used for both, [pause short] and the fact that the library names its class Mock of T for either role doesn't help. [pause short] Still, the difference is real and worth keeping. [pause short] A stub exists to feed the code under test a canned value it needs to move forward. [pause short] A mock exists to let the test assert that a specific interaction really happened. [pause short] Confusing the two leads straight to our first common mistake. [pause short]
+
+Second, thinking you can mock any class. [pause short] The library builds its fake by overriding members, [pause short] so while it can fake an interface freely, on a concrete class it can only override virtual or abstract members, meaning methods marked so subclasses can replace them. [pause short] A sealed class, one that can't be inherited from, or a class with only non-virtual members, can't be mocked by it at all. [pause short] In practice, that's another reason to depend on interfaces for anything you intend to mock. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is over-mocking, which means verifying implementation details instead of behaviour. [pause short] If you add a dot Verify for every internal call a method happens to make, [pause short] including calls that are private details rather than part of the contract the test cares about, [pause short] your test breaks the moment you refactor, or rearrange, the inside of the method, even though its outward behaviour didn't change at all. [pause short] Verify only the interactions that genuinely matter to the behaviour being tested. [pause short] Check that an email was sent, not that a particular helper ran in a particular order. [pause short] As we saw in the unit testing lesson, tests tied to internal details break easily. [pause short]
+
+The second mistake is mocking a dependency you actually own and could just use for real. [pause short] Mocking a simple value object or a fast helper class you wrote yourself, just out of habit, [pause short] adds setup noise for something that was never slow, external, or unpredictable. [pause short] Save mocking for dependencies that are genuinely slow, external, or unpredictable, [pause short] like a database, a third-party A P I, the system clock, or a message queue. [pause short] If the real thing is already fast and predictable, just use it. [pause short]
+
+The third mistake is trying to mock a type you don't own instead of wrapping it in your own interface. [pause short] If you try to mock a sealed, third-party S D K class directly, you'll hit the exact limit we just saw. [pause short] Wrap that third-party dependency behind your own interface, [pause short] like putting I Payment Gateway in front of a vendor S D K's Payment Client. [pause short] That's a direct use of the Dependency Inversion Principle, and it's what makes the dependency mockable in the first place. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Mock or stub external services and infrastructure you don't own, [pause short] such as a payment gateway, an email provider, or the system clock, [pause short] to keep a unit test fast, isolated, and predictable. [pause short]
+
+Use a mock's Verify specifically when a real, important interaction is the behaviour under test, [pause short] like confirming we actually tried to charge the card. [pause short]
+
+Use a plain stub when you just need a dependency to hand back a value so the rest of the method can run, [pause short] with no verification needed. [pause short]
+
+Remember that mocking isn't a substitute for verifying real behaviour against a real database when that behaviour depends on how the database actually works. [pause short] That's the exact gap the next lesson, on Testcontainers, closes. [pause short]
+
+Here's the rule of thumb. [pause short] Mock what you don't own, or what's genuinely slow or external. [pause short] Use the real thing when it's fast, predictable, and yours. [pause short] And when in doubt about a database specifically, don't mock it away completely, [pause short] because the next lesson explains why. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A stub asks, what does this return. [pause short] It controls state, and it's never verified. [pause short]
+
+A mock asks, did this actually get called, and how. [pause short] It's checked with dot Verify. [pause short]
+
+Mocking needs an abstraction, the very interfaces that dependency injection and the Dependency Inversion Principle already gave you a reason to depend on. [pause short]
+
+Mock what's external, slow, or unpredictable. [pause short] Verify behaviour that matters, and don't verify internal details you don't actually care about. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A stub supplies canned return values with no behaviour check, [pause short] while a mock asserts that a specific interaction genuinely happened. [pause short] They use the same underlying tool, just for different purposes. [pause short]
+
+The Mock library, spelled M O Q, is this course's standard mocking library, with N Substitute as a well-regarded alternative. [pause short] It dynamically builds a fake implementation of an interface, or overrides virtual class members, and records every call made to it. [pause short]
+
+Mocking only works because you depend on interfaces and inject your dependencies, [pause short] a habit you built earlier that now pays off directly. [pause short]
+
+Over-mocking, verifying implementation details instead of real behaviour, creates fragile tests that break on harmless refactors. [pause short] Mock what's external, slow, or unpredictable, and leave the rest alone. [pause short]
+
+And mocking a database away completely carries real risks of its own. [pause short] The next lesson introduces Testcontainers as the alternative for when real database behaviour actually matters. [pause short]
+
+That's the end of this lesson on mocking. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,139 @@
+Caching strategies. [pause short] By the end of this lesson, you'll understand E F Core's built-in first-level cache, [pause short] how it compares to application-level caching, [pause short] and how to decide where your cached data actually belongs. [pause short]
+
+You already know about I Memory Cache and I Distributed Cache. [pause short] This lesson is about something E F Core gives you for free, [pause short] one layer below either of them, [pause short] and about the judgment call of where caching belongs at all. [pause short]
+
+Run this line of code and think about what should happen on the second call. [pause short] First, you fetch a product with Find Async using a product I D. [pause short] Then you fetch the product with the same I D again. [pause short] Finally, you print whether Reference Equals returns true for both objects. [pause short]
+
+When you run that code, no second round trip happened. [pause short] No S E Q U E L query was sent to the database. [pause short] And it isn't just that the column values match. [pause short] First and second are literally the same object in memory. [pause short] You didn't configure a cache anywhere, [pause short] and you didn't call I Memory Cache. [pause short] E F Core did this on its own, [pause short] and it's been doing it the whole time you've used Db Context. [pause short]
+
+In earlier lessons, you learned about application-level caching. [pause short] I Memory Cache for a single process, [pause short] and I Distributed Cache for multiple servers. [pause short] This lesson doesn't re-teach either one. [pause short] Instead, it's about the caching layer that sits underneath both, [pause short] specifically for data access. [pause short] We'll look at what E F Core's change tracker is already doing inside a single Db Context, [pause short] and how to make an honest judgment call about which layer a given piece of data belongs at. [pause short]
+
+In this lesson, you'll learn what E F Core's first-level cache actually is and how it's genuinely different from application-level caching. [pause short] You'll see when to cache at the data-access layer versus a layer above it. [pause short] You'll learn how to think about invalidating cached data specifically, [pause short] tying back to the cache-aside pattern from earlier. [pause short] And you'll see how read-heavy versus write-heavy workloads should change what you decide is worth caching at all. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] E F Core's first-level cache is the change tracker's own bookkeeping. [pause short] The same mechanism that tracks which entities are new, modified, or unchanged for Save Changes Async also remembers, by primary key, [pause short] every entity it has already loaded during the lifetime of one Db Context instance. [pause short] Ask for the same row by the same key twice, [pause short] and the second ask is answered straight from that memory, [pause short] without touching the database. [pause short]
+
+Now for the technical definition. [pause short] This feature is formally called an identity map. [pause short] Within one Db Context instance, [pause short] the change tracker guarantees that any two queries resolving to the same entity type and primary key value return the exact same tracked object instance, [pause short] not two separate objects with equal data. [pause short] When a tracking query returns a row whose key is already tracked, [pause short] E F Core discards the freshly-read values by default, [pause short] and returns the existing tracked instance instead. [pause short] The query still reaches the database, [pause short] but the entity you get back is the one already in memory. [pause short] The Find Async method goes even further. [pause short] It checks the tracked set before issuing any query at all, [pause short] skipping the database round trip entirely on a hit. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why it exists, look at the problem without an identity map. [pause short] Imagine an order that references a customer, [pause short] and your code separately loads that same customer earlier in the same unit of work. [pause short] Without an identity map, [pause short] the customer referenced by the order and the customer you loaded directly would be two separate C sharp objects. [pause short] If you changed a property on one, [pause short] the other wouldn't reflect it, [pause short] even though they represent the exact same database row. [pause short] Save Changes Async would then see two different sets of changes for what's supposed to be a single row, [pause short] leading to silently lost updates or unpredictable behavior. [pause short]
+
+The solution is one row and one object for the life of the Db Context. [pause short] The identity map guarantees there's only ever one tracked instance per entity key, [pause short] no matter how many query paths lead back to that same row within the same Db Context. [pause short] That guarantee is what makes change tracking coherent at all. [pause short] Skipping a redundant round trip when a key is already resolved is a natural, useful side effect, [pause short] not the primary reason the mechanism exists. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the three caching layers side by side, [pause short] because they have three very different lifetimes. [pause short]
+
+First, E F Core's identity map, or first-level cache. [pause short] Its scope is a single Db Context instance. [pause short] It survives across nothing, [pause short] because a Db Context is typically scoped to a single request or unit of work. [pause short] The moment that instance is disposed, the cache is gone. [pause short]
+
+Second, I Memory Cache. [pause short] Its scope is a single running application process. [pause short] It survives across many requests and many Db Context instances, [pause short] but only within that one process. [pause short]
+
+Third, I Distributed Cache. [pause short] Its scope is every instance of the application sharing the same backing store. [pause short] It survives across requests, processes, and instances, [pause short] giving it the widest scope of the three. [pause short]
+
+This is the core distinction the whole lesson turns on. [pause short] The identity map isn't a smaller version of I Memory Cache. [pause short] It's a fundamentally narrower-scoped, different-purpose mechanism. [pause short] It isn't something you configure or reach for on purpose like the other caches. [pause short] It's always there, working underneath ordinary tracking queries. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace what happens step by step when you call Find Async. [pause short]
+
+In step one, you make the first Find Async call with a product I D. [pause short] The change tracker checks its tracked entities for that key, [pause short] and finds nothing. [pause short] So a S E Q U E L SELECT query goes to the database. [pause short] The returned row is turned into a Product object, [pause short] and registered in the change tracker, keyed by its I D. [pause short]
+
+In step two, you make a second Find Async call for the same product I D, [pause short] inside the same Db Context. [pause short] The change tracker checks its tracked entities for that key, [pause short] and finds a match. [pause short] No S E Q U E L query is issued at all. [pause short] The already-tracked Product instance is returned directly. [pause short]
+
+In step three, what happens with an ordinary L I N Q query for that same key? [pause short] A tracking L I N Q query, like context dot Products dot Where, still executes its S E Q U E L query. [pause short] E F Core doesn't skip the round trip the way Find Async does. [pause short] But if the returned row's key matches an already-tracked entity, [pause short] E F Core discards the freshly-read column values by default, [pause short] and returns the existing tracked instance instead of creating a second competing object. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's see a code example that proves it's the exact same object. [pause short]
+
+We start by creating an App Db Context called context. [pause short] Next, we await context dot Products dot Find Async for product I D 1, [pause short] and store it in variable a. [pause short] Then we change a dot Name to Renamed In Memory. [pause short]
+
+After that, we await context dot Products dot Find Async for product I D 1 again, [pause short] storing it in variable b. [pause short] No database query happens here, [pause short] it comes straight from the identity map. [pause short]
+
+When we print b dot Name, [pause short] it outputs Renamed In Memory. [pause short] And when we check Reference Equals passing a and b, [pause short] it returns true. [pause short]
+
+Variable b reflects the in-memory change made to a, [pause short] not because E F Core re-read the database, [pause short] but because a and b are literally the same object. [pause short] This is the identity map doing its job: [pause short] one row, one object, for the life of this Db Context. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's see how you choose the right caching layer for a product catalog page. [pause short]
+
+Imagine a product detail page that does three things. [pause short] One, it loads the product itself. [pause short] Two, it separately loads its reviews, which reference that product by foreign key. [pause short] And three, it checks the product's price against a slow, expensive tax calculation service. [pause short]
+
+For the Product entity, loaded once and referenced by its reviews within the same request, [pause short] the right layer is E F Core's identity map. [pause short] It's automatic and needs no extra code. [pause short] It's scoped correctly to one request's Db Context, [pause short] and you get it for free by using tracking queries consistently. [pause short]
+
+For the product catalog's category list, which is read by every user, changes rarely, [pause short] and runs on a single server, [pause short] the right layer is I Memory Cache. [pause short] It needs to survive across many requests within the process, [pause short] and the identity map can't help there because it dies when the Db Context is disposed. [pause short]
+
+For the tax calculation result, needed by every instance of a multi-server deployment and expensive to recompute, [pause short] the right layer is I Distributed Cache. [pause short] It must be consistent and shared across every running server instance, not just one process. [pause short]
+
+Notice how three pieces of data on the same page belong at three different caching layers, [pause short] and none of those decisions overlaps with the others. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a desk, a filing cabinet, and the building's shared archive. [pause short]
+
+E F Core's identity map is like sticky notes on your desk while you work on one specific task. [pause short] Once you have a document out, you don't get up to fetch it again, it's right there. [pause short] The moment the task ends and the Db Context is disposed, the desk is cleared. [pause short]
+
+I Memory Cache is the filing cabinet in your own office. [pause short] It survives between tasks, as long as you're the one working in that office in a single process. [pause short] Someone in a different office on a different server can't see inside your cabinet. [pause short]
+
+I Distributed Cache is the building's shared archive room. [pause short] Anyone in any office can check something out or file something in, [pause short] and everyone sees the exact same current contents. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Now let's look at cache invalidation for data access specifically. [pause short]
+
+The hard part of caching was never storing the value, [pause short] it's knowing when the stored value has gone stale. [pause short] Here are two invalidation strategies applied to cached query results. [pause short]
+
+First, time-based expiration. [pause short] This is simple, but honestly wrong the moment a write happens before the time lapses. [pause short] You set a time to live, like five minutes or an hour, on the cached value, [pause short] and accept that readers might see data that has since changed. [pause short] This is fine for data where brief staleness doesn't matter, [pause short] like a product's marketing description or a rarely changing category list. [pause short]
+
+Second, event-based invalidation. [pause short] This explicitly clears the cache entry the moment the underlying data changes. [pause short] After a write that changes the cached entity, [pause short] inside the same code path that calls Save Changes Async or a bulk update, [pause short] you explicitly remove or overwrite the corresponding cache entry. [pause short] This is the cache-aside pattern's invalidation step applied specifically to a database write. [pause short] The read path checks the cache, misses fall through to E F Core, and writes explicitly invalidate. [pause short]
+
+Time-based expiration is simpler to write and gets you most of the way for slow-changing data. [pause short] Event-based invalidation is more precise with no window of staleness, [pause short] but depends on your discipline in remembering to invalidate on every write path. [pause short] Many real systems combine both: [pause short] event-based invalidation as the primary mechanism, [pause short] with a time-based expiration as a safety net in case an invalidation path is missed. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, does E F Core's identity map mean you don't need I Memory Cache for query results? [pause short] No, because they solve different problems at different lifetimes. [pause short] The identity map only helps within a single Db Context instance, usually a single request. [pause short] It does nothing for the next request or next user running the exact same query. [pause short] If a query result needs to survive across requests, that's squarely I Memory Cache's or I Distributed Cache's job. [pause short]
+
+Second, do As No Tracking queries get identity map benefits? [pause short] They don't. [pause short] The identity map is a feature of the change tracker. [pause short] A no-tracking query opts out of change tracking entirely, [pause short] so there's no tracked entity registry to check or register into. [pause short] Two identical As No Tracking queries for the same key in the same Db Context will genuinely hit the database twice, [pause short] and return two separate object instances with equal but distinct data. [pause short] That's an expected, correct trade-off of no-tracking queries. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to avoid. [pause short]
+
+The first mistake is caching at the wrong layer because caching felt like one big decision. [pause short] Reaching straight for I Distributed Cache for everything to be safe, [pause short] including data that's only needed within a single request and would have been handled for free by the identity map. [pause short] Always match the cache to the required lifetime. [pause short] Request-scoped reuse needs nothing extra if you use tracking queries consistently. [pause short] Only reach for an explicit cache once data genuinely needs to outlive one Db Context. [pause short]
+
+The second mistake is caching write-heavy data as aggressively as read-heavy data. [pause short] Applying the same generous time to live to a frequently updated inventory count as to a rarely changing product description. [pause short] The inventory count now regularly serves stale values right when accuracy matters most, [pause short] like avoiding overselling stock. [pause short] Let the read-to-write ratio drive your decision. [pause short] Cache aggressively where reads vastly outnumber writes and staleness is cheap. [pause short] Cache cautiously, briefly, or not at all where writes are frequent and staleness has a real cost. [pause short]
+
+The third mistake is forgetting that bulk operations bypass both the identity map and normal cache invalidation hooks. [pause short] If you rely on invalidation logic wired into your normal Save Changes Async save path, [pause short] then run an Execute Update Async bulk operation that changes the same rows without going near that path, [pause short] any cache entries for that data go stale with nothing to catch it. [pause short] Any code path that changes data, including bulk operations, needs its own explicit invalidation step if cached values depend on that data. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's break down when caching pays off and when it adds risk for little gain. [pause short]
+
+Caching pays off for read-heavy workloads. [pause short] Use it for data read far more often than it changes, [pause short] such as a product catalog, category lists, or published articles. [pause short] It's ideal when data is expensive to compute or fetch, [pause short] safe to serve slightly stale, [pause short] and shared across many requests so one cache population serves many reads. [pause short]
+
+Caching adds risk for write-heavy workloads. [pause short] Avoid aggressive caching for data that changes about as often as it's read, [pause short] such as a live inventory count or an active auction's current bid. [pause short] Avoid it when staleness has real, costly consequences, [pause short] like overselling stock or showing a stale price at checkout. [pause short] In those cases, the invalidation logic needed to keep data correct may cost more than caching saves. [pause short]
+
+Here's the rule of thumb to keep in mind. [pause short] The identity map isn't a decision you make, [pause short] it's already there the moment you use tracking queries consistently within one Db Context. [pause short] The real decisions are: [pause short] first, does this data need to survive past one request or be shared across instances, and if so, I Memory Cache or I Distributed Cache? [pause short] And second, is the read-to-write ratio favorable enough that caching's staleness risk is worth its performance win? [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The identity map gives you one row and one object for the life of one Db Context, [pause short] and it's automatic. [pause short] I Memory Cache survives across requests within one process. [pause short] I Distributed Cache survives across requests and is shared across every process. [pause short] Match the cache to how long the data genuinely needs to live and who genuinely needs to see it, [pause short] not to a single, one-size-fits-all instinct to cache everything. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+E F Core's change tracker doubles as a first-level cache called an identity map. [pause short] Querying the same tracked entity by key twice inside one Db Context returns the exact same object instance without a second round trip. [pause short]
+
+It's automatic, not something you configure, [pause short] and it's scoped narrowly to one Db Context, unlike I Memory Cache or I Distributed Cache. [pause short]
+
+As No Tracking queries get none of this, [pause short] because opting out of change tracking means opting out of the identity map by design. [pause short]
+
+Cache invalidation for data access is either time-based, which is simple but accepts a staleness window, [pause short] or event-based, which invalidates explicitly on write. [pause short] Many real systems combine both together. [pause short]
+
+And finally, cache aggressively where reads dominate writes and staleness is cheap. [pause short] Cache cautiously, or not at all, where writes are frequent and staleness has a real cost. [pause short]
+
+That's the end of this lesson on caching strategies. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

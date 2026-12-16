@@ -1,0 +1,115 @@
+Logging and observability. [pause short] In this lesson, you'll learn why cloud-native applications handle logs differently, [pause short] and how to make sure your diagnostic data survives even when your servers are temporary. [pause short]
+
+Imagine you're running an app in the cloud. [pause short] There's no server for you to log into using S S H, [pause short] and there's no log file for you to watch in real time. [pause short] Writing a single log line in a container means something completely different than it did on a single machine you owned and managed yourself. [pause short]
+
+In earlier lessons, we looked at the three pillars of observability, which are logs, metrics, and traces. [pause short] We also met OpenTelemetry, which is the neutral way to record all three so you aren't locked into one provider. [pause short] Those lessons were true no matter where your app runs. [pause short] This lesson is about the parts that are specific to cloud-native, containerized apps. [pause short] We're going to look at what happens to those logs the very instant the container they were written in stops existing. [pause short]
+
+You'll learn why cloud-native apps write logs to the console instead of a file, [pause short] why that's a result of container filesystems being temporary, [pause short] and why structured logging matters even more when dozens of instances are working at the same time. [pause short] We'll also see why OpenTelemetry becomes even more essential once the idea of logging into a server stops making sense at all. [pause short]
+
+[pause long] What is it? [pause short]
+
+On a traditional server that you owned, logging usually meant writing lines of text to a file on that machine's disk. [pause short] You'd read them later by opening that same file on that same machine. [pause short] In a cloud-native, containerized world, that whole mental model breaks. [pause short] It's not because logging itself changed, [pause short] but because the machine and the disk underneath your app are no longer stable, permanent things you can count on. [pause short]
+
+Cloud-native logging is the practice of writing log output to standard output, or S T D out, [pause short] and standard error, or S T D error. [pause short] These are the same streams a console application has always had. [pause short] Instead of writing to a file on the container's own disk, the app writes to these streams so the container platform itself can capture the output. [pause short] The platform then forwards it to a central, durable system where you can search it later. [pause short] The app doesn't even need to know where the logs ultimately end up. [pause short]
+
+Let's compare the two ways of doing things. [pause short]
+
+With a traditional local file, the app owns the life and the location of the log file. [pause short] It assumes the disk under the app is stable and long-lived. [pause short] But those logs are lost the moment the container is destroyed or moved. [pause short] To read them, you have to use S S H or a remote desktop to get into a specific, known machine. [pause short]
+
+With the cloud-native way of using S T D out and S T D error, the app just writes text to the console and nothing more. [pause short] It assumes nothing about how long the filesystem will last. [pause short] The platform captures and forwards the logs before the container is gone. [pause short] This makes the logs queryable in one central place across every instance you have running. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The big problem is that a container's own filesystem is ephemeral. [pause short] That's a fancy word for temporary. [pause short] By default, the disk is tied directly to the container's life. [pause short] The moment that container is destroyed, everything on its local disk is gone with it. [pause short]
+
+In a cloud-native environment, containers being destroyed is a routine, expected event. [pause short] It's not a rare disaster. [pause short] It happens when a rolling deployment replaces an old version with a new one. [pause short] It happens when a health probe fails and restarts the container. [pause short] It happens when an autoscaler removes instances because traffic has dropped, [pause short] or when the underlying hardware is retired by the cloud provider. [pause short] There's no guarantee the replacement container will even land on the same physical machine. [pause short]
+
+If your app writes its logs to a file inside that container, every one of these routine events silently destroys the exact evidence you'd need to fix a problem. [pause short] This often happens at the single most important moment to have logs for, right before the container disappeared. [pause short]
+
+The solution is to let the platform own the durability of the logs, not the app. [pause short] We stop making the app responsible for keeping logs safe. [pause short] By writing to the console instead, the application hands its output to the one thing in this picture designed to survive: the container platform itself. [pause short] Every major container system captures these console streams as a standard feature. [pause short] It forwards them to a central system built to store and index data outside of any single container. [pause short]
+
+The elegant part is that your application code needs zero knowledge of where its logs go. [pause short] It doesn't configure a destination. [pause short] It doesn't hold a connection to a log server. [pause short] It doesn't have to handle that connection failing. [pause short] It just writes lines to the console, exactly as it always could, and the platform does the rest. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's follow a log entry from your code to a centralized store. [pause short]
+
+Step one is your dot net code. [pause short] You use I Logger of T to write a structured log entry. [pause short] Your code has no idea a container even exists. [pause short]
+
+Step two is the console. [pause short] The default logging provider in A S P dot net Core writes that entry straight to the process's standard output stream. [pause short] There's no file involved. [pause short]
+
+Step three is the container runtime. [pause short] Tools like Docker redirect the container's output and buffer it. [pause short] This happens entirely outside the container's own temporary filesystem. [pause short]
+
+Step four is a log-forwarding agent. [pause short] An agent running on the machine, or a built-in platform tool, picks up that captured output and ships it onward. [pause short]
+
+Step five is the centralized log aggregation platform. [pause short] The logs are stored durably, indexed, and made searchable. [pause short] You can see logs from every instance of the app, past and present, all in one place. [pause short] The container that originally wrote the log can be long gone. [pause short]
+
+[pause long] How it works. [pause short]
+
+We've already seen why structured logging is better than free-text logging for a single app. [pause short] A structured log entry carries its data as separate, named fields instead of just a sentence. [pause short] This means it can be filtered and searched precisely. [pause short] That was a nice benefit for one instance, but in a cloud-native deployment, it becomes mandatory. [pause short]
+
+Think about a free-text log line. [pause short] It might say, Order four eight two one failed for user bob at example dot com, followed by the word timeout. [pause short] That's readable by a human looking at one line. [pause short] But if you have forty instances all producing logs, it's nearly unsearchable at scale. [pause short] Every important piece of data is buried inside a sentence that a search engine has to guess how to parse. [pause short]
+
+Now think about a structured log line in jason format. [pause short] It looks like a list of pairs. [pause short] It has an order I D of four eight two one, [pause short] a user of bob at example dot com, [pause short] an event called Order Failed, [pause short] and a reason of timeout. [pause short] Every field is already separated by name before it's even stored. [pause short]
+
+Across forty instances, a query like, show me every Order Failed event with a timeout in the last hour, is one precise, fast query. [pause short] It's not a messy search over a mountain of text. [pause short] A jason-formatted log can be indexed the moment it arrives. [pause short] The system doesn't have to guess where the order I D starts and ends. [pause short] When you multiply this by dozens of containers all scaling in and out, free-text logs stop being just inconvenient. [pause short] They become genuinely difficult to use because there's no single file to search and no shared structure. [pause short]
+
+[pause long] Simple example. [pause short]
+
+The actual code for writing a log call doesn't change at all for a container. [pause short] On the page, you'll see a class called Payment Service. [pause short] It uses a primary constructor to get an I Logger of Payment Service. [pause short] Inside a method called Charge Async, it calls logger dot Log Information. [pause short] It passes a message with placeholders for Order I D and Amount. [pause short]
+
+What's different in a containerized app is only where that log goes. [pause short] By default, the console provider in A S P dot net Core already writes to S T D out. [pause short] That's exactly what a cloud-native deployment wants. [pause short] You don't need a code change to become cloud-native here. [pause short] The trap is accidentally adding a file-based logging provider and pointing it at the container's local disk. [pause short] That would quietly bring back the temporary filesystem problem we're trying to avoid. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+Imagine a payment A P I running as twelve separate container instances behind a load balancer. [pause short] This is called horizontal scaling. [pause short] A customer reports a failed charge. [pause short] Any one of those twelve instances could have handled that request. [pause short] By the time you start investigating, that particular container might have been replaced or turned off. [pause short] Its local files would be gone. [pause short]
+
+But because every instance logs structured jason to the console, and the platform forwards it all to one central system, none of that matters. [pause short] You can run one query for the event Payment Failed and the specific order I D. [pause short] You'll find the log entry regardless of which instance wrote it, and regardless of whether that instance still exists. [pause short] You don't even have to ask which server it was on. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of the difference between a diary and a mailbox. [pause short] Writing logs to a local file is like keeping a personal diary in a hotel room that you know will be cleared out and demolished at any time. [pause short] Sometimes it's tonight, sometimes it's next week. [pause short] Whatever you wrote is only safe as long as that specific room exists. [pause short] That's a very fragile way to keep information you care about. [pause short]
+
+Writing logs to the console is like dropping a note in an outgoing mailbox. [pause short] Someone else, like the postal service, reliably collects it and delivers it to a permanent archive before the room is ever cleared. [pause short] You never had to trust the room's lifetime. [pause short] The archive doesn't care which room the notes came from. [pause short] It just has all of them, filed and searchable. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+The centralized platform at the end of this journey is a separate, durable system. [pause short] It's decoupled from your containers. [pause short] OpenTelemetry is what lets your app stay neutral about which system you're using. [pause short]
+
+You'll encounter several of these platforms by name. [pause short] Azure Monitor and Application Insights are the native choices for apps on Azure. [pause short] A W S CloudWatch is the native choice for apps on A W S. [pause short] There's also the Grafana and Loki stack, which is popular and cloud-agnostic. [pause short] And the E L K stack, which stands for Elasticsearch, Logstash, and Kibana, is a long-established choice for searching and visualizing logs. [pause short]
+
+Which one a team uses is an infrastructure decision. [pause short] It's made mostly independent of the application code. [pause short] This works because the app only ever wrote to the console, and OpenTelemetry's exporter layer handles routing the data to whichever backend the platform team chose. [pause short] Your business logic doesn't need to know or care. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One common confusion is thinking that S T D out is a less serious place to log than a file. [pause short] On a developer's own machine, writing to the console can feel like a throwaway option, while a log file feels like the real, durable one. [pause short] In a container, that intuition is exactly backwards. [pause short] The file is the one that vanishes. [pause short] The console output is the one the platform actually captures and preserves. [pause short]
+
+Another confusion is thinking that structured logging is just about making logs look prettier. [pause short] It's not cosmetic. [pause short] It's about making them queryable. [pause short] The payoff is that the platform can index specific fields across the combined output of every instance. [pause short] You don't have to rely on fragile text matching over free-form sentences. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is adding a file-based logging provider just to be safe. [pause short] People do this because a file feels more durable than console output. [pause short] But if that file is on the container's local disk, it's not safe at all. [pause short] You should rely on the console and let the platform handle durability. [pause short]
+
+The second mistake is writing free-text logs and expecting to search them across many instances. [pause short] If you keep writing interpolated sentences, you'll be surprised when the central platform can't cleanly filter for just the failed payments. [pause short] You should use structured logging consistently so every instance uses the same field names. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+You should log to S T D out and S T D error in almost every containerized dot net service. [pause short] This isn't a situational choice. [pause short] it's the baseline expectation for anything running under Docker or Kubernetes. [pause short] You should also use structured logging from day one in any service that will run as more than one instance. [pause short] That describes almost every cloud-native deployment. [pause short] A file-based provider only makes sense for a single-machine deployment that isn't containerized, [pause short] but that's exactly the scenario cloud-native architecture is moving away from. [pause short]
+
+This is also why OpenTelemetry matters more here, not less. [pause short] It's the neutral way to correlate logs, metrics, and traces into one connected view. [pause short] In a cloud-native world, that correlation isn't just a convenience. [pause short] It's often the only way to understand what happened. [pause short]
+
+A single user request can flow across several different container instances. [pause short] Each one is starting, stopping, and moving independently. [pause short] There's no one stable server to log into. [pause short] OpenTelemetry uses shared trace and span identifiers to stitch that request's fragments back together. [pause short] It takes logs from many different, possibly-gone containers and turns them into one coherent story. [pause short] Without that, you'd just have a pile of disconnected log lines with no thread connecting them to the request you care about. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Here's how to think about it. [pause short] The container filesystem is temporary and gone the moment the container is. [pause short] S T D out and S T D error are the outputs the platform is watching and will save for you. [pause short] Structured logging is what makes that saved output actually searchable at scale. [pause short] And OpenTelemetry is what stitches the fragments of a request back together across every instance it touched. [pause short] Never trust the container's own disk with anything you need. [pause short] Trust the platform's capture instead. [pause short]
+
+[pause long] Key takeaway. [pause short]
+
+A container's filesystem is ephemeral. [pause short] Anything written to it is lost when the container is destroyed or moved, which happens all the time in the cloud. [pause short] Cloud-native apps write logs to the console so the platform can capture and forward them to a central, durable system. [pause short] The app doesn't need to know the destination. [pause short]
+
+Structured logging turns a log line into indexable fields. [pause short] This is essential when dozens of instances are logging at once and there's no single file to search. [pause short] Common destinations for these logs include Azure Monitor, AWS CloudWatch, Grafana, and the E L K stack. [pause short]
+
+Finally, OpenTelemetry correlates everything into one view. [pause short] It's what allows you to follow a request even as it crosses many temporary container instances that are constantly starting and stopping. [pause short]
+
+That's the end of this lesson on logging and observability. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on. [pause short]

@@ -1,0 +1,145 @@
+Distributed transactions. [pause short] By the end of this lesson, you'll understand why keeping separate databases in sync is so hard, [pause short] how the traditional two-phase commit protocol works, [pause short] why it's fallen out of favor for modern services, [pause short] and what modern systems do instead. [pause short]
+
+Let's start with a foundational thought. [pause short] A single database will happily guarantee that either all your changes save, or none of them do. [pause short] That all-or-nothing promise is called acid. [pause short] But if you ask three separate services with three separate databases to make that same promise together, [pause short] it comes with a huge, genuine cost. [pause short]
+
+Earlier in the course, you saw a mechanism called Transaction Scope in System dot Transactions. [pause short] In theory, it can coordinate a commit across a database and another separate resource using two-phase commit. [pause short] But that's distributed transaction territory, [pause short] which is much more complex. [pause short]
+
+Imagine an order flow that touches an Orders service, a Payments service, and an Inventory service. [pause short] That's three independent databases, three processes, and maybe three separate teams. [pause short] What would it take for a single transaction to span all three, [pause short] and what would it cost to guarantee it? [pause short]
+
+In this lesson, you'll learn why distributed transactions are hard, [pause short] how two-phase commit works step by step, [pause short] its real weaknesses like blocking and poor scaling, [pause short] and why modern systems reach for patterns like the Outbox and eventual consistency instead. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A distributed transaction tries to give you the exact same all-or-nothing guarantee that a single database gives you, [pause short] except spread across multiple independent systems. [pause short] That could mean separate databases, separate services, or even separate organizations. [pause short] The goal is unchanged: either every change happens, or none of them do. [pause short] What changes is that no single system is in charge of all the pieces, [pause short] which makes all-or-nothing much harder to deliver. [pause short]
+
+Now for the technical definition. [pause short] Inside a single database, acid transactions work because one engine controls the locks, the log, and the commit decision. [pause short] A distributed transaction spans multiple resource managers, like a database, a message broker, or another service's datastore. [pause short] No single component is naturally in charge. [pause short] Making them agree requires a coordinator layer on top, [pause short] because none of the participants can see or control what the others are doing on their own. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand the problem, let's see why coordinating independent services is so hard. [pause short] Imagine trying to reserve inventory, charge a payment card, and create an order, [pause short] all three or none at all, across three separate services. [pause short] Each service only controls its own database. [pause short] None of them can see inside another transaction, [pause short] force another service to commit or roll back, [pause short] or prevent network failures. [pause short] If one service decides to commit, [pause short] but the network drops before the others hear about it, [pause short] your data gets out of sync. [pause short] A single database never faces this, [pause short] because one central engine makes the decision. [pause short] Spreading that decision across independent systems introduces a massive coordination problem. [pause short]
+
+The classic solution to this problem is two-phase commit, or two P C for short. [pause short] It introduces a central coordinator that first asks every participant to privately confirm if it could commit, [pause short] without actually doing it yet. [pause short] Once every single participant agrees, [pause short] the coordinator tells them all to actually commit together. [pause short] It's a clever protocol, [pause short] but as you'll see, it comes with heavy costs that have pushed modern systems toward other approaches. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let me paint a picture of how the coordinator and participants interact across the two phases. [pause short]
+
+In phase one, the prepare phase, the coordinator sends a prepare message to Orders, Payments, and Inventory. [pause short] Each participant votes yes or no. [pause short]
+
+Then the coordinator checks the votes. [pause short] If everyone voted yes, it moves to phase two and sends a commit decision to everyone. [pause short] If even a single participant voted no, or failed to answer, [pause short] it moves to phase two and sends an abort decision to everyone instead. [pause short]
+
+The core idea is that nobody permanently commits during phase one. [pause short] They only promise that they can commit. [pause short] The real commit only happens in phase two, after everyone's voted yes. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace both phases step by step. [pause short]
+
+Phase one is prepare, also known as the voting phase. [pause short]
+
+First, the coordinator asks every participant to prepare. [pause short] It asks if they can do the work and guarantee they'll be able to commit later if asked. [pause short] Each participant does the real work, like writing changes and holding locks, [pause short] but doesn't make it permanent yet. [pause short]
+
+Second, each participant votes yes or no. [pause short] Voting yes means the work is recorded durably, [pause short] and the participant guarantees it can commit on request no matter what. [pause short] Voting no means something went wrong and it can't proceed. [pause short]
+
+Third, the participant holds its locks and waits. [pause short] After voting yes, a participant can't change its mind. [pause short] It holds all required locks and waits for the coordinator's final word. [pause short] Holding those locks while waiting is the root of the protocol's biggest weakness. [pause short]
+
+Phase two is commit, the decision phase. [pause short]
+
+First, the coordinator tallies the votes. [pause short] If all votes are yes, the coordinator decides to commit. [pause short] If there's even one no, or no response, [pause short] it decides to abort the whole transaction everywhere. [pause short]
+
+Second, the coordinator broadcasts the decision. [pause short] It explicitly tells every participant to commit or abort, [pause short] and every participant must obey. [pause short]
+
+Third, each participant finishes up. [pause short] They make the changes permanent or roll them back, [pause short] and finally release their locks. [pause short] Only now is the transaction complete. [pause short]
+
+[pause long] A simple example in dot net. [pause short]
+
+You can see this in dot net using Transaction Scope. [pause short]
+
+When code inside a Transaction Scope touches more than one separate resource manager, [pause short] dot net can escalate it to a full distributed transaction. [pause short] On Windows, this is coordinated by M S D T C, [pause short] the Microsoft Distributed Transaction Coordinator. [pause short]
+
+In code, you open a Transaction Scope. [pause short] Inside, you add an order using an Orders D B Context, [pause short] and call Save Changes Async. That's resource manager number one. [pause short] Then you add a charge using a Payments D B Context, [pause short] and call Save Changes Async. That's resource manager number two. [pause short] Finally, you call scope dot Complete. [pause short]
+
+This looks like a clean, simple transaction, [pause short] and that's both its appeal and its trap. [pause short] Under the hood, if both databases support it, [pause short] dot net quietly escalates this to a full two-phase commit using M S D T C. [pause short] It works, but it's paying all the costs of two-phase commit. [pause short] Plus, many modern tools, like message brokers, don't support this kind of coordination at all. [pause short]
+
+[pause long] Real-world weaknesses. [pause short]
+
+Two-phase commit has three major weaknesses in real-world systems. [pause short]
+
+The first weakness is that it's fundamentally a blocking protocol. [pause short] Imagine the coordinator collects all yes votes and decides to commit, [pause short] but crashes right before sending the decision. [pause short] Every participant is now stuck. [pause short] They voted yes, so they're bound to wait, [pause short] but they don't know whether the outcome was commit or abort. [pause short] They must keep holding their database locks, [pause short] blocking all other work, until the coordinator recovers. [pause short]
+
+The second weakness is that it scales poorly. [pause short] Every participant holds locks for the entire duration of both phases. [pause short] The more services involved, or the slower the network, [pause short] the longer everyone sits locked up waiting. [pause short] If one service out of ten is slow or hiccuping, [pause short] every other service pays the price by waiting on it. [pause short]
+
+The third weakness is lack of support. [pause short] Two-phase commit requires resource managers that support a prepare state, [pause short] where work is done but not committed. [pause short] Most modern message brokers and many modern NoSQL databases were never built with this state in mind. [pause short] That means much of today's cloud infrastructure can't participate in a two-phase commit. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a wedding ceremony. [pause short] The officiant acts as the coordinator, [pause short] and asks each person if they take the other. [pause short] Saying I do is phase one, the prepare vote. [pause short] You're promising you're ready, but you aren't officially married yet. [pause short] Only when both people say I do does the officiant announce you're married. That's phase two, the commit. [pause short]
+
+Now imagine the officiant collapses right after hearing both say I do, [pause short] before making the announcement. [pause short] The couple is stuck in limbo. [pause short] Both said yes, so neither can just walk away or declare themselves married on their own. [pause short] The guests and caterers are all stuck waiting too. [pause short] That paralysis when the coordinator fails at the wrong moment [pause short] is exactly the blocking problem of two-phase commit. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why a prepared participant can't just decide the outcome on its own when stuck. [pause short]
+
+First, a yes vote is a binding promise. [pause short] When a participant votes yes, it writes that promise to its local log. [pause short] It can't decide to commit on its own [pause short] because it doesn't know if another participant voted no, triggering an abort. [pause short]
+
+Second, guessing wrong breaks atomicity completely. [pause short] If a stuck participant guesses commit, [pause short] but the real decision was abort, [pause short] its data is now out of sync with the rest of the system. [pause short] So the only safe option for the participant is to keep waiting. [pause short]
+
+Third, this makes the coordinator a single point of failure. [pause short] The entire transaction depends on the coordinator surviving long enough to deliver the final decision. [pause short] If it crashes, locks stay held indefinitely until it recovers or a human intervenes. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, assuming Transaction Scope always gives you a real distributed transaction. [pause short] Wrapping code in Transaction Scope only works if every resource manager actually supports the two-phase commit contract. [pause short] If a resource doesn't support it, it'll throw an error [pause short] or silently fail to give you the guarantee you expected. [pause short] Never assume distributed atomicity works just because the code compiles. [pause short]
+
+Second, thinking two-phase commit is completely dead and useless. [pause short] Two-phase commit is still used inside some single database engines and tightly controlled environments with very few participants. [pause short] The issue is specifically using it across independent microservices and message brokers. [pause short] The blocking risk, poor scaling, and lack of broker support make it the wrong tool for modern service architecture. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to avoid. [pause short]
+
+Mistake one is reaching for a distributed transaction as your default fix for multi-service consistency. [pause short] Coming from a single database background, your instinct might be to span a transaction across all services. [pause short] But applying two-phase commit introduces massive blocking risks as your system grows. [pause short] Always ask if your issue is a dual-write problem or better served by eventual consistency first. [pause short]
+
+Mistake two is assuming every resource supports two-phase commit. [pause short] Designing a system expecting message brokers or NoSQL stores to join a two-phase transaction [pause short] leads to painful surprises when you discover they don't support it. [pause short] Always check resource support first, and assume most modern brokers don't support it. [pause short]
+
+Mistake three is underestimating how long locks are held across slow participants. [pause short] In a two-phase commit, every participant holds locks for both phases. [pause short] If one service is slow, every other service sits locked up, [pause short] throttling unrelated work across your entire platform. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's how to decide what approach to reach for. [pause short]
+
+If you have a small, tightly controlled set of resources that all genuinely support two-phase commit, [pause short] and you understand the blocking risks, [pause short] a real distributed transaction using Transaction Scope and M S D T C can work, though it's rare. [pause short]
+
+If you're updating your database and publishing a message at the same time, [pause short] which is the common dual-write problem, [pause short] reach for the Outbox pattern. [pause short]
+
+If you're coordinating state across independent services over time, [pause short] where temporary delay is acceptable, [pause short] reach for eventual consistency. [pause short]
+
+For modern, independently deployed microservices in general, [pause short] avoid two-phase commit as your default, [pause short] because its weaknesses compound as you scale. [pause short]
+
+As a rule of thumb, if you feel forced to use a distributed transaction across independent services, [pause short] pause and ask if your need is a dual write or general cross-service consistency. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Phase one, prepare, means everyone does the work and votes yes or no, but doesn't commit yet. [pause short]
+
+Phase two, commit, means only when everyone voted yes does the coordinator tell everyone to commit together. [pause short]
+
+Blocking risk means a coordinator crash leaves everyone holding locks indefinitely. [pause short]
+
+Poor support means most modern brokers and datastores can't participate. [pause short]
+
+Remember, two-phase commit isn't wrong, [pause short] but its real costs are why modern distributed systems use other patterns instead. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A distributed transaction attempts to give multiple independent systems the all-or-nothing guarantee of a single database, [pause short] without a single central engine to enforce it. [pause short]
+
+Two-phase commit uses a central coordinator. [pause short] Phase one collects yes or no votes without committing. [pause short] Phase two tells everyone to commit only if all votes were yes, or abort if any voted no. [pause short]
+
+Two-phase commit is fundamentally blocking. [pause short] A coordinator crash between phases can leave participants holding database locks indefinitely. [pause short]
+
+It scales poorly as participant counts grow, [pause short] and many modern message brokers and databases don't support it at all. [pause short]
+
+The modern answer for most systems isn't coordinating distributed transactions better. [pause short] It's using the Outbox pattern for dual writes [pause short] and eventual consistency for cross-service workflows. [pause short]
+
+That's the end of this lesson on distributed transactions. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

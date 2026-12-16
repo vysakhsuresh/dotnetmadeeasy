@@ -1,0 +1,117 @@
+Clean Architecture in a real app. [pause short] In this lesson, you'll see how the Dependency Rule holds up inside a real order management A P I called Order Flow. [pause short]
+
+Earlier in the course, you learned the Dependency Rule with a small Product example, a domain interface, an application use case, an infrastructure class, and four rings on a diagram. [pause short] That was enough to understand the rule, [pause short] but a real codebase puts more pressure on it. [pause short] Order Flow has four entities, five services, a real database, a real payment provider, and a background pipeline that has to keep working while things change underneath it. [pause short]
+
+This lesson won't re-teach the Dependency Rule from scratch. [pause short] If any part of keeping dependencies pointing inward still feels shaky, revisit that earlier lesson first. [pause short] Here, you'll see Order Flow's real project structure, real interfaces, real dependencies, and the honest trade-offs of applying that rule to a system with real demands. [pause short]
+
+[pause long] What is it? [pause short]
+
+Order Flow's solution file, Order Flow dot S L N, splits into four projects. [pause short] Each project can only reference inward, toward Order Flow dot Domain, and nothing pointing the wrong way is even allowed to compile. [pause short]
+
+First is Order Flow dot Domain. [pause short] It holds Customer, Product, Order, Order Item, and the interfaces they own. [pause short] Second is Order Flow dot Application. [pause short] It holds Order Service and the use cases that coordinate the domain. [pause short] Third is Order Flow dot Infrastructure. [pause short] It holds E F Core, the payment provider client, email sending, and all the technical how-to pieces. [pause short] Fourth is Order Flow dot A P I. [pause short] It holds your A S P dot net Core endpoints and Program dot C S, which acts as the composition root, the one place where everything gets wired together. [pause short]
+
+So those abstract inner and outer rings from earlier become four concrete C S proj project files. [pause short] Infrastructure and A P I both reference Application and Domain. [pause short] Application references only Domain. [pause short] Domain references none of Order Flow's other projects. [pause short] No project reference ever points outward, [pause short] and that's not just a polite rule the team tries to remember, it's enforced by the build system itself. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Order Flow needs this separation because two of its major moving parts are details we might genuinely want to swap later. [pause short] First, the payment provider is an outside company Order Flow doesn't control and might replace one day. [pause short] Second, the database engine is a choice the team made, not a permanent law of nature. [pause short]
+
+If Order and Order Service talked directly to a payment vendor's S D K or to E F Core's Db Context, changing either one would force you to rewrite the business logic itself. [pause short] Order Flow's scale and uptime needs make that risk even sharper. [pause short] A background pipeline calling into Payment Service needs to go through an abstraction, a clean contract, so it can retry failed work, use fake versions in tests, and switch vendors later without the domain ever knowing which payment company is behind it. [pause short]
+
+[pause long] The big picture, what lives in each project. [pause short]
+
+Let's walk through what lives in each of the four projects. [pause short]
+
+For Order Flow dot Domain, it contains the Customer, Product, Order, and Order Item entities. [pause short] It also owns the repository interfaces, I Order Repository, I Customer Repository, and I Product Repository, because abstractions belong on the inside. [pause short]
+
+For Order Flow dot Application, it contains Order Service, which handles placing and cancelling an order. [pause short] It also holds the interfaces that the background pipeline will rely on, I Payment Gateway, I Inventory Reserver, I Shipping Scheduler, and I Notification Sender. [pause short]
+
+For Order Flow dot Infrastructure, it contains E F Order Repository, E F Product Repository, E F Customer Repository, and Order Flow Db Context for talking to the database. [pause short] It also holds Stripe Payment Gateway, Sequel Inventory Reserver, Email Notification Sender, and the concrete hosted background processors, Payment Service, Inventory Service, Shipping Service, and Notification Service. [pause short]
+
+For Order Flow dot A P I, it contains Orders Controller, Products Controller, and Program dot C S, the one place where every abstraction meets its concrete implementation. [pause short]
+
+[pause long] How it works, placing an order across the four projects. [pause short]
+
+Let's follow one request to place an order as it travels through all four layers. [pause short]
+
+Step one, Order Flow dot A P I receives the request. [pause short] Orders Controller dot Place Order receives the signed-in request, which you'll explore in detail in the authorization lesson, and passes the work to Order Service. [pause short] It never touches E F Core or the payment provider directly. [pause short]
+
+Step two, Order Flow dot Application orchestrates the action. [pause short] Order Service creates the Order and Order Item objects, enforces domain rules like requiring at least one item and positive quantities, and saves through I Order Repository. [pause short] It depends only on that interface, never on a concrete class. [pause short]
+
+Step three, Order Flow dot Infrastructure implements the technical details. [pause short] E F Order Repository lives in Infrastructure and implements I Order Repository using Order Flow Db Context. [pause short] This project references Domain and Application, never the other way around. [pause short]
+
+Step four, Program dot C S in Order Flow dot A P I acts as the composition root. [pause short] The line that calls Add Scoped to pair I Order Repository with E F Order Repository is the single line in the entire solution that mentions both the interface and its concrete Infrastructure class together. [pause short]
+
+[pause long] A simple example, Order Service from end to end. [pause short]
+
+On the page, you'll see a complete code walkthrough stretching across all four projects. [pause short] Let's trace what it does piece by piece. [pause short]
+
+First, inside Order Flow dot Domain, there's the Order class. [pause short] It has a goo id for Id, a Customer Id, a Status that starts as Placed, and a list of Order Items. [pause short] Its constructor takes the customer Id and the items, turns them into a list, and checks whether the count is zero. [pause short] If it's empty, it throws an Argument Exception saying an order needs at least one item. [pause short] Right next to Order is the I Order Repository interface, which declares two async methods, Get By Id Async and Add Async. [pause short]
+
+Second, inside Order Flow dot Application, which references only Domain, there's Order Service. [pause short] Its constructor asks for an I Order Repository. [pause short] Its Place Order Async method creates a new Order, which runs that constructor check automatically, awaits adding it to the repository, and returns the new order's Id. [pause short]
+
+Third, inside Order Flow dot Infrastructure, which references Domain, Application, and E F Core, there's E F Order Repository. [pause short] It takes Order Flow Db Context and implements I Order Repository. [pause short] Its Get By Id Async method queries the Orders set, includes the Items, and grabs the matching order. [pause short] Its Add Async method adds the order to the database context. [pause short]
+
+Fourth, inside Program dot C S in Order Flow dot A P I, two lines wire everything up. [pause short] One registers I Order Repository as E F Order Repository, and the other registers Order Service. [pause short]
+
+Here's why this matters. [pause short] Neither Order dot C S nor Order Service dot C S imports E F Core anywhere. [pause short] You could delete the Order Flow dot Infrastructure project completely and both files would still compile. [pause short] The business rule that an order needs at least one item stays intact even if you replace the database technology underneath it. [pause short]
+
+[pause long] A real-world example, where the payment provider actually lives. [pause short]
+
+The clearest proof that this pays off is how Order Flow handles payments. [pause short] Payment Service depends on I Payment Gateway, an interface owned by Order Flow dot Application. [pause short] Today, Stripe Payment Gateway implements it inside Order Flow dot Infrastructure. [pause short]
+
+Now imagine the business switches payment providers next year. [pause short] Only two small things change. [pause short] You add one new class in Infrastructure, such as New Provider Payment Gateway implementing I Payment Gateway, and you update one line in the composition root so I Payment Gateway resolves to that new class. [pause short]
+
+Everything else stays untouched. [pause short] Order and Order Item don't change. [pause short] Order Service and every other Application use case don't change. [pause short] Even Payment Service's own coordination logic doesn't change, because it only ever talked to I Payment Gateway, never to the vendor's S D K directly. [pause short] Nothing about that is just theory, it's the real payoff of keeping the rule across an outside vendor dependency. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a recipe and a kitchen. [pause short] A business rule like an order needing at least one item is a recipe. [pause short] It describes what has to be true of the finished dish without mentioning which brand of stove, which oven, or which flour supplier you used. [pause short]
+
+Your kitchen equipment is Infrastructure, like a particular database engine or a payment company's S D K. [pause short] You can rip out the whole kitchen and replace every appliance, and you still don't have to rewrite the recipe, because the recipe was never written around that equipment. [pause short] Order Flow's recipe book is Domain and Application, and its kitchen is Infrastructure. [pause short]
+
+[pause long] Under the hood, the reference graph made concrete. [pause short]
+
+Using separate C S proj projects with inward-only references turns the Dependency Rule into a compiler check rather than a polite wish. [pause short] Here's the exact reference map across Order Flow's four projects. [pause short]
+
+Three paths are allowed. [pause short] Order Flow dot Infrastructure points to Order Flow dot Application and Order Flow dot Domain. [pause short] Order Flow dot A P I points to Order Flow dot Application and Order Flow dot Infrastructure, though only for dependency injection setup, never for business logic. [pause short] And Order Flow dot Application points only to Order Flow dot Domain. [pause short]
+
+Three paths are forbidden. [pause short] Order Flow dot Domain can't point to anything, not E F Core, not the payment S D K, and not Order Flow dot Application. [pause short] And Order Flow dot Application can't point straight to Order Flow dot Infrastructure. [pause short]
+
+If someone accidentally adds a new get package for the Stripe S D K to Domain, adding the package alone won't stop them from referencing it inside Domain. [pause short] However, the moment Order Service in Application tries to use a concrete Infrastructure class, the build fails outright, because Application doesn't have a project reference to Infrastructure at all. [pause short] A missing project reference, not a manual code-review rule, is what makes the boundary real. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two misunderstandings that catch people out. [pause short]
+
+First, you might wonder if Order Flow dot A P I referencing Order Flow dot Infrastructure breaks the Dependency Rule. [pause short] It doesn't automatically. [pause short] The outermost layer is allowed to reference Infrastructure for one purpose only, wiring concrete classes to interfaces in the composition root inside Program dot C S. [pause short] What it must never do is let a controller call an Infrastructure class directly instead of going through Order Service or another Application abstraction. [pause short] Having the reference isn't the problem, using it for business logic instead of dependency injection setup is. [pause short]
+
+Second, you might assume Payment Service, Inventory Service, Shipping Service, and Notification Service belong in Application because they're named like use cases. [pause short] They actually live in Infrastructure. [pause short] Those four services are hosted background processors that talk to real outside systems, like a payment vendor or an email service, through concrete implementations of interfaces defined in Application. [pause short] That puts them in Infrastructure for the exact same reason E F Order Repository lives there, they're the technical how, not the business what. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is reshaping Order to please E F Core just to make database mapping easier. [pause short] Adding a public empty constructor and public setters to Order because E F Core's change tracker prefers them weakens your domain rules. [pause short] Instead, configure E F Core's Fluent A P I inside Order Flow dot Infrastructure so it works with your entity's real, protected shape. [pause short] Your business rules drive the entity's design, not convenience for the O R M, the tool that maps objects to database tables. [pause short]
+
+The second mistake is letting Order Service accept I Payment Gateway's concrete Infrastructure class just for one quick call. [pause short] Taking Stripe Payment Gateway directly in Order Service's constructor because the team already knows they use Stripe breaks the boundary. [pause short] Every dependency Order Service receives must be an interface owned by Application or Domain, with zero exceptions. [pause short]
+
+The third mistake is splitting Domain and Application into two separate projects before your app actually needs it. [pause short] Creating both projects on day one just because Clean Architecture diagrams show four boxes isn't always helpful. [pause short] Order Flow earns the four-project split because it has five services, outside integrations, and a background pipeline. [pause short] A much smaller system can put Domain and Application in one project and still respect the Dependency Rule. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Order Flow's external payment provider and its database choice are real swappable details, so the four-project structure here isn't extra ceremony, it's doing real work. [pause short] That split pays off because Order Flow is designed for multiple developers and has real complexity ahead, like background pipelines and messaging, not because every app needs four projects by default. [pause short]
+
+For any smaller project, keep the core habit everywhere, never let business logic depend on framework details, and save the multi-project setup for applications that will actually benefit from it. [pause short] Here's a handy rule of thumb. [pause short] If you can name a real Infrastructure dependency your app might genuinely need to swap or fake in tests, like a payment provider, a database, or an email sender, that's your sign the Dependency Rule is earning its keep. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Order Flow dot Domain holds Customer, Product, Order, Order Item, and the interfaces they own, and references nothing. [pause short] Order Flow dot Application holds Order Service and the interfaces that Payment Service, Inventory Service, and the other processors will need, referencing only Domain. [pause short] Order Flow dot Infrastructure holds E F Core, the payment vendor, and email, the concrete how, pointing inward. [pause short] Order Flow dot A P I holds controllers and the composition root, the one place every abstraction meets its concrete class. [pause short]
+
+Remember, the real payoff isn't the folder layout itself. [pause short] It's that swapping your payment provider or database touches only one new class and one line in Program dot C S. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Order Flow is built from four real projects, Domain, Application, Infrastructure, and A P I, with project references pointing strictly inward. [pause short] Order, Customer, Product, and Order Item live in Domain with zero framework references, while Order Service lives in Application and depends only on interfaces owned by Domain and Application. [pause short]
+
+Payment Service, Inventory Service, Shipping Service, and Notification Service live in Infrastructure, even though they're named like use cases, because they're the concrete how behind Application interfaces. [pause short] That structure lets Order Flow swap its payment provider or database by changing just one new Infrastructure class and one line in the composition root. [pause short] Everything else you'll build in Order Flow fits inside this exact skeleton, from database repositories to background workers. [pause short]
+
+That's the end of this lesson on Clean Architecture in Order Flow. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

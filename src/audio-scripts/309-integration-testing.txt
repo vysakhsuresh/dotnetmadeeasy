@@ -1,0 +1,135 @@
+Integration testing. [pause short] By the end of this lesson, you'll know what integration tests verify that unit tests structurally can't, [pause short] how A S P dot net Core's Web Application Factory spins up your entire application in-process for testing, [pause short] and how to keep integration tests reliable by giving each one a clean, isolated slice of state. [pause short]
+
+Back in the previous lesson, you built a suite of fast, isolated unit tests for a Discount Calculator. [pause short] Every single test passed. [pause short] You felt ready to ship it. [pause short] But what if the web endpoint calling that calculator was registered with the wrong route? [pause short] What if the jason serializer silently renamed a field in the response? [pause short] Or what if a piece of middleware swallowed an error before it ever reached your calculator at all? [pause short]
+
+None of those problems can ever be caught by a unit test. [pause short] By design, unit tests run logic in artificial isolation, completely separate from the real system pipeline. [pause short] That gap, between each piece working in isolation and the pieces actually working together, is exactly why integration testing exists. [pause short] It's the next layer up the testing pyramid, [pause short] and it's where a huge number of real-world bugs get caught. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short explanation. [pause short] An integration test checks that several real pieces of your system genuinely work correctly together. [pause short] That means a real H T T P request traveling through your real middleware pipeline into a real controller, [pause short] or a repository talking to a real database, [pause short] rather than testing one piece in isolation. [pause short]
+
+Now for a little more detail. [pause short] An integration test exercises the real collaboration between components. [pause short] It uses real dependency injection wiring, [pause short] real middleware, [pause short] and a real data store, which might be in-memory or temporary. [pause short] You deliberately trade away a little of the speed and isolation of a unit test [pause short] in exchange for total confidence that the assembled system actually works, [pause short] not just its individual parts in a vacuum. [pause short]
+
+Let's compare unit tests and integration tests side by side. [pause short] A unit test covers one isolated piece of logic, [pause short] does no real input or output ever, [pause short] runs in milliseconds, [pause short] and catches broken business logic. [pause short] An integration test covers several real components wired together, [pause short] uses a real H T T P pipeline or database, [pause short] takes tens to hundreds of milliseconds, [pause short] and catches broken wiring, routing, middleware, and serialization. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why we need integration tests, look at a whole category of bugs that live only in the wiring. [pause short]
+
+Unit tests deliberately exclude real dependencies. [pause short] That's what makes them fast, [pause short] but it also leaves them blind to real infrastructure bugs. [pause short] For example, a service registered with the wrong lifetime in dependency injection, [pause short] a typo in a route attribute, [pause short] an authorization rule attached to the wrong endpoint, [pause short] middleware placed in the wrong order so it never runs, [pause short] or a jason property that serializes under a name your client doesn't expect. [pause short] A unit test that never touches the real pipeline will never see these bugs, [pause short] so they slip silently into production. [pause short]
+
+The solution is to test the real, assembled system in a controlled way. [pause short] Integration tests run the actual startup configuration, [pause short] the real middleware pipeline, [pause short] and the actual routing table, [pause short] while still staying fast enough to run routinely. [pause short] A S P dot net Core provides a built-in tool for this called Web Application Factory of T Entry Point. [pause short] It boots your real application inside memory, [pause short] without opening a real network port or needing a deployed server, [pause short] and gives your test an H T T P Client that talks to your app as if it were fully deployed. [pause short]
+
+[pause long] The big picture: one layer up the pyramid. [pause short]
+
+Let's look at where integration tests fit on the testing pyramid. [pause short] They sit directly above unit tests. [pause short] You write fewer of them, [pause short] each one is slower, [pause short] and each one covers a broader slice of the system. [pause short]
+
+First, why write fewer? [pause short] You don't need an integration test for every single edge case of your business rules. [pause short] Unit tests already cover those. [pause short] Integration tests exist to check the wiring, [pause short] not to re-test business logic you've already proven in isolation. [pause short]
+
+Second, why are they slower? [pause short] Spinning up an in-process host, [pause short] executing real middleware, [pause short] and touching a database takes real work. [pause short] It takes tens or hundreds of milliseconds per test, instead of a tiny fraction of one. [pause short]
+
+Third, why are they broader? [pause short] A single integration test implicitly checks routing, [pause short] model binding, [pause short] authorization, [pause short] several middleware steps, [pause short] and your controller action, all in one go. [pause short]
+
+A healthy test suite respects this trade-off. [pause short] Use unit tests for the large volume of business logic edge cases, [pause short] and reserve integration tests for verifying real end-to-end collaborations. [pause short] Later in the course, you'll learn about mocking and Testcontainers, [pause short] which are tools to help keep these broader tests fast and reliable. [pause short]
+
+[pause long] How Web Application Factory works. [pause short]
+
+Web Application Factory of T Entry Point is the standard type in A S P dot net Core for in-memory integration testing. [pause short] That generic parameter T Entry Point represents your application's entry class, [pause short] which in modern A S P dot net Core is your Program class. [pause short] You make it accessible to your test project by adding a line at the bottom of Program dot C S declaring a public partial class Program. [pause short]
+
+Here's what Web Application Factory actually does behind the scenes in four steps. [pause short]
+
+Step one, it boots your real Program dot C S in-process. [pause short] It runs the exact same service registrations, [pause short] middleware pipeline, [pause short] and configuration that your real app uses. [pause short] You don't have to maintain a separate test version of your startup code that could get out of sync. [pause short]
+
+Step two, it hosts your app on an in-memory test server. [pause short] No real T C P port is opened. [pause short] Requests travel through memory, [pause short] which is faster and avoids port conflicts when running tests in parallel. [pause short]
+
+Step three, it hands you a real H T T P Client. [pause short] Calling factory dot Create Client gives you a standard H T T P Client wired directly to your in-memory server, [pause short] so your test code calls it just like a real web client would. [pause short]
+
+Step four, it lets you override services for the test run. [pause short] Using With Web Host Builder, a test can swap out real services, [pause short] such as replacing a real database provider with a test database, [pause short] or swapping an external service for a mock. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a simple integration test that checks a GET endpoint. [pause short]
+
+On the page, we have a test class called Products Api Tests. [pause short] It implements I Class Fixture of Web Application Factory of Program. [pause short] That fixture tells x Unit to create the factory once and share it across all tests in the class, [pause short] saving the performance cost of booting the application for every single test method. [pause short]
+
+The constructor takes the factory and calls factory dot Create Client to store an H T T P Client in a private field. [pause short]
+
+The first test method is called Get Product Existing Id Returns 200 With Product Body. [pause short] In the Arrange and Act phase, it calls client dot Get Async passing the route slash api slash products slash 1. [pause short] Then in the Assert phase, it checks that the response succeeded, [pause short] reads the content as a Product D T O using Read From Json Async, [pause short] and verifies that the product isn't null and has an Id of 1. [pause short]
+
+The second test method is called Get Product Unknown Id Returns 404. [pause short] It calls client dot Get Async with a non-existent product Id, slash api slash products slash 999999, [pause short] and asserts that the response status code equals HttpStatusCode dot NotFound. [pause short]
+
+Notice what happened here. [pause short] Every request in these two tests genuinely traveled through routing, [pause short] model binding, [pause short] the controller action, [pause short] and every registered middleware component. [pause short] That's the exact wiring a unit test could never exercise. [pause short]
+
+[pause long] A real-world example: swapping the database for a test run. [pause short]
+
+In a real application, an integration test needs a database to query. [pause short] But you should never point your tests at a shared development database. [pause short] With Web Host Builder lets you swap the real database registration for a test-specific one. [pause short]
+
+On the page, we have Orders Api Tests, which takes the factory in its constructor. [pause short] It calls factory dot With Web Host Builder and passes a setup action. [pause short] Inside builder dot Configure Services, it calls services dot Remove All for Db Context Options of Orders Db Context. [pause short] That strips out the real database registration. [pause short] Right after that, it calls services dot Add Db Context for Orders Db Context, [pause short] configuring it to use an in-memory database with a unique name generated by goo id dot New Goo id. [pause short]
+
+The test method Post Order Valid Order Returns 201 With Location Header creates a client from that modified factory. [pause short] It sends a Post request using client dot Post As Json Async to slash api slash orders, [pause short] passing a payload with Product Id 1 and Quantity 2. [pause short] It asserts that the response status code is Created, [pause short] and verifies that the Location header isn't null. [pause short]
+
+Using a unique database name for each test class guarantees isolation. [pause short] An honest detail worth noting is that Entity Framework Core's in-memory database doesn't behave identically to a real relational database engine like SQL Server or PostgreSQL. [pause short] In a later lesson on Testcontainers, you'll learn how to run tests against real database engines inside disposable containers when that difference matters. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between a line rehearsal and a dress rehearsal in a theater. [pause short]
+
+A unit test is like one actor rehearsing their lines alone in a room. [pause short] It's fast and focused, [pause short] and it proves that actor knows their lines perfectly. [pause short] But it tells you nothing about whether their entrance cue actually works, [pause short] whether the stage lighting turns on at the right moment, [pause short] or whether a prop is on the table when they reach for it. [pause short]
+
+A dress rehearsal brings together the full cast, [pause short] the real set, [pause short] and the real lighting board. [pause short] It's slower and more expensive to run, [pause short] so you wouldn't do it for every single tiny script change. [pause short] But it's the only rehearsal that catches problems that exist purely in how the pieces come together. [pause short] That's exactly what integration testing does for your software. [pause short]
+
+[pause long] Under the hood: test isolation between runs. [pause short]
+
+The single hardest part of writing reliable integration tests isn't making H T T P calls. [pause short] It's ensuring one test's data never leaks into another test. [pause short] Imagine one test creates an order with Id 1, [pause short] and a second test runs right after and assumes Id 1 doesn't exist yet. [pause short] That suite will pass when you run the tests alone, [pause short] but fail randomly when you run them together. [pause short] That's a non-deterministic bug, and it's terribly frustrating to debug. [pause short]
+
+Here are three isolation strategies you can use. [pause short]
+
+First, a fresh database per test class. [pause short] You create a uniquely-named database for each test class, like in our example, and tear it down at the end. [pause short] It's simple and reliable, though it incurs a small setup cost per class. [pause short]
+
+Second, transaction rollback per test. [pause short] You wrap each test in a database transaction and roll it back at the end instead of committing. [pause short] This is very fast, but it requires that the application code under test doesn't rely on committed transactions. [pause short]
+
+Third, respawn or reset between tests. [pause short] A helper library truncates and reseeds known database tables between test runs. [pause short] This works great against real database engines, though it adds a quick reset step per test. [pause short]
+
+Remember the F I R S T testing principles from unit testing. [pause short] Being Isolated and Repeatable isn't just for unit tests. [pause short] It's just as vital when real state enters the picture, [pause short] because missing isolation in integration tests creates failure modes that are far harder to diagnose. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, does an integration test have to open a real network socket? [pause short] Usually not when using Web Application Factory. [pause short] Its in-memory test server avoids opening a real T C P port. [pause short] Requests are passed directly to the A S P dot net Core pipeline in memory. [pause short] It's still a genuine integration test because it exercises real middleware, [pause short] real routing, [pause short] and real dependency injection, [pause short] without the flakiness and overhead of actual network sockets. [pause short]
+
+Second, is having two of your own classes talk to each other an integration test? [pause short] Not quite. [pause short] If a test instantiates two of your plain C sharp classes and lets them collaborate without any real input or output, that's still a unit test. [pause short] It's still fast, isolated, and deterministic. [pause short] In this course, the term integration test specifically means crossing a real infrastructure boundary, [pause short] like a real H T T P pipeline, [pause short] a real database, [pause short] or an external system. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake number one is pointing integration tests at a shared development database. [pause short] If you run tests against a database that another developer or a dev server is using, [pause short] tests will fail randomly when data changes out from under them. [pause short] Give every test run its own isolated database state, [pause short] using an in-memory database, [pause short] a uniquely-named temporary database, [pause short] or a dedicated container. [pause short] Never share mutable state outside the test. [pause short]
+
+Mistake number two is letting integration tests depend on execution order. [pause short] If a test assumes a previous test created some data, running it by itself will fail. [pause short] Every test must set up its own required state in its Arrange step, [pause short] and never rely on leftover data from other tests. [pause short]
+
+Mistake number three is writing an integration test for logic that unit tests already cover. [pause short] Re-testing every business rule edge case through a full H T T P request is slow and redundant. [pause short] Let integration tests verify the wiring and collaboration with one or two representative cases, [pause short] and leave exhaustive business logic checks to fast unit tests. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use integration tests when you want to verify that an endpoint's full pipeline works together, [pause short] including routing, model binding, authorization, middleware, and controller actions. [pause short] Use them to verify that dependency injection registrations resolve correctly with the right lifetimes in the composed app. [pause short] And use them to check that your database queries execute correctly against a real or realistically-behaving database. [pause short]
+
+You should avoid them for exhaustively testing business logic edge cases. [pause short] That's a job for unit tests, which do it much faster. [pause short]
+
+Here's a good rule of thumb. [pause short] If a bug could exist because of how pieces are wired together, it belongs in an integration test. [pause short] If it's about what a single piece computes, it belongs in a unit test. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+An integration test means real components, wired together, verified through the real pipeline. [pause short] Web Application Factory of Program gives you your real app booted in-process as an H T T P Client. [pause short] Isolation still matters, so use fresh disposable state per test and never a shared database. [pause short] Unit tests prove each piece is correct, [pause short] integration tests prove the assembled system actually holds together. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+An integration test checks real collaborating components, [pause short] catching wiring bugs that unit tests are structurally unable to see. [pause short]
+
+Web Application Factory of T Entry Point boots your actual A S P dot net Core app in-process and gives your test an H T T P Client. [pause short] With Web Host Builder lets you swap out specific services, like your database, for testing. [pause short]
+
+Integration tests sit one layer above unit tests on the pyramid. [pause short] They are fewer, slower, and broader, [pause short] focused on verifying collaboration rather than business logic edge cases. [pause short]
+
+Test isolation is essential. [pause short] Always give tests fresh, disposable state, and avoid sharing databases between test runs. [pause short]
+
+Coming up next, you'll learn how to handle dependencies that shouldn't be part of an integration test using mocking, [pause short] and how to test against real database engines using Testcontainers. [pause short]
+
+That's the end of this lesson on integration testing. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

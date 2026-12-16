@@ -1,0 +1,101 @@
+Database bottlenecks. [pause short] By the end of this lesson, you'll know how to tell if your app's slowness is actually coming from the database, [pause short] and how to fix the most common causes. [pause short]
+
+Not every slow app incident is actually inside the app. [pause short] Sometimes every symptom points at your dot net code, [pause short] but the real problem is sitting one network hop away in the database. [pause short] We've talked about how blocking calls can starve your app's threads from the inside. [pause short] This lesson is about a similar problem triggered from the outside. [pause short] It happens when your code is waiting for a slow query, [pause short] or waiting for a database connection that never arrives. [pause short] You'll learn to tell two different problems apart: [pause short] connection pool exhaustion and queries that are just plain slow. [pause short] We'll also look at how to see the real sequel code your app is sending, [pause short] and the handful of reasons databases slow down. [pause short]
+
+[pause long] What is it? [pause short]
+
+Think of a database bottleneck as a slowdown where the root cause is in the data layer, [pause short] but it feels like ordinary slowness to your users. [pause short] It usually takes one of two shapes that people often confuse. [pause short] Either your app is waiting for a free connection from its pool because too many are already busy, [pause short] or a query is genuinely slow to run once it actually reaches the database. [pause short]
+
+Every time you access a database using E F Core or A D O dot net, you go through a connection pool. [pause short] This is a fixed set of open connections that your app reuses, [pause short] because opening a brand new one every time would be way too slow. [pause short] Connection pool exhaustion happens when every single connection is checked out and busy. [pause short] This forces new requests to wait in line for one to become free. [pause short] A slow query is different. [pause short] Getting the connection is fine, but the database engine itself takes a long time to finish the work. [pause short] While that slow query runs, it holds onto its connection, [pause short] which is often how slow queries end up causing pool exhaustion for everyone else. [pause short]
+
+Here's how they compare. [pause short] For connection pool exhaustion, every connection is already checked out by other work. [pause short] New requests wait for a free one, then run quickly once they get it. [pause short] The cause is usually too much work for the pool size, or holding connections longer than you need to. [pause short] You fix it by sizing the pool correctly or shortening how long you hold connections. [pause short] For a genuinely slow query, getting the connection is fine, but the query itself takes a long time to run. [pause short] Every request using that query is slow, no matter how busy the rest of the app is. [pause short] The cause is usually a missing index or too much data. [pause short] You fix it by adding an index or changing the query. [pause short] Changing the pool size won't help here. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+There are a few recurring reasons these bottlenecks happen. [pause short] First, missing indexes. [pause short] If a query filters or joins data on a column that isn't indexed, [pause short] the database has to scan through way more rows than it should. [pause short] Second, the N plus one query problem. [pause short] This is when you run one query to get a list, [pause short] then one more query for every single item in that list to get related data. [pause short] That's N plus one trips to the database instead of just one or two. [pause short] Third, data growth. [pause short] A query that was fast with a thousand rows might crawl when the table grows to ten million. [pause short] And fourth, holding connections longer than needed. [pause short] This happens when a connection is checked out for a long piece of work, [pause short] even when it isn't actively talking to the database. [pause short] We should pay extra attention to the N plus one problem. [pause short] It looks innocent in your code, but it's very expensive when you have a lot of data. [pause short]
+
+[pause long] The big picture. [pause short]
+
+It's worth being precise about how this relates to what we learned about thread pool starvation. [pause short] The symptoms often overlap. [pause short] A slow or full database connection pool can be the root cause behind thread pool pressure. [pause short] If your code blocks while waiting for a database call, and that call is slow, you get two problems at once. [pause short] You have thread pool starvation on top of a database problem. [pause short] The important distinction is that thread pool starvation is about your app's own capacity. [pause short] This lesson is about the database your threads are waiting on. [pause short] Fixing the database bottleneck often clears up the thread pressure, [pause short] but fixing the threads won't fix the database. [pause short]
+
+[pause long] How it works. [pause short]
+
+Here's the flow for finding the root cause. [pause short]
+
+Step one. Notice the shape. [pause short] Is it specifically the parts of the app that touch the database that are slow? [pause short] If unrelated parts are still fast, that's a strong signal this is a database bottleneck. [pause short]
+
+Step two. Capture the real sequel code. [pause short] Use E F Core logging or an interceptor to see exactly what sequel is being sent and how long it takes. [pause short] Don't just look at the code you wrote, look at what it turns into. [pause short]
+
+Step three. Look for the N plus one signature. [pause short] If you see many near-identical queries in a tight burst, differing only by an I D, that's the fingerprint of a loop querying per item. [pause short]
+
+Step four. Check the execution plan for any single slow query. [pause short] Run the sequel directly against the database and ask for its query plan. [pause short] A table scan where an index was expected is the classic sign of a missing index. [pause short]
+
+Step five. Check your pool metrics separately. [pause short] Is the wait happening before the query even starts? [pause short] If you're waiting a long time just to get a connection, that's pool exhaustion. [pause short] That's a different problem that an index won't fix. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the N plus one problem in a log. [pause short]
+
+Imagine code that gets two hundred orders by calling db dot Orders dot Take two hundred dot To List Async. [pause short] Then it loops through them and prints order dot Customer dot Name. [pause short] This looks ordinary, but for two hundred orders, it runs one query for the orders, and then two hundred more queries to load each customer. [pause short] That's two hundred and one round trips for something that should only take one or two. [pause short]
+
+You can fix this by using the Include method. [pause short] You call db dot Orders dot Include, pointing to the Customer, then Take two hundred dot To List Async. [pause short] This eager-loads the related data up front in one round trip. [pause short] If you enable E F Core logging, you'll see the difference. [pause short] The slow version shows one query for orders and two hundred queries for customers. [pause short] The fixed version shows just one query using an inner join. [pause short] Both versions give you the same results. [pause short] If you only have five orders in a test database, you won't notice a difference. [pause short] But with two hundred real orders, the first version makes two hundred and one trips to the database. [pause short] That makes it the main reason your app feels slow. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Think of a customer's order history page. [pause short] It used to be instant, but over several months, it's become slow. [pause short] There wasn't a new deploy or a traffic spike. [pause short] That's a clue that data growth is the problem. [pause short] When we check the E F Core logs, we see that N plus one signature. [pause short] There's one query for the customer's orders, followed by a separate query for every single item in those orders. [pause short] Nobody noticed this before because it worked fine when customers only had a few orders. [pause short] But now, some customers have thousands. [pause short]
+
+The fix is using the Include method to eager-load the data, [pause short] and adding an index to the database. [pause short] We confirmed the index was missing by looking at the execution plan, which showed a full table scan. [pause short] In this case, we needed both fixes. [pause short] The N plus one pattern was multiplying the cost of the missing index for every order. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Imagine a bank with a long line out the door. [pause short] There are two different reasons this could be happening. [pause short]
+
+Reason one is that the bank only has three teller windows open. [pause short] The tellers are fast, but there just aren't enough of them for the crowd. [pause short] This is connection pool exhaustion. [pause short] The fix is opening more windows, or making each transaction shorter. [pause short]
+
+Reason two is that every window is open, but one type of transaction, like a complex loan, takes forty-five minutes. [pause short] That one process is clogging every window it touches. [pause short] This is a slow query. [pause short] The fix is redesigning that one process, not opening more windows. [pause short]
+
+From the outside, both look like a long line. [pause short] You have to walk inside and watch the windows to see which one it is. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+An E F Core I D B Command Interceptor hooks directly into the pipeline. [pause short] It lets you see the fully-formed sequel command and its parameters right before it's sent. [pause short] It also tells you exactly how long it took to come back. [pause short] You don't have to change any of your query code to see this. [pause short] This is how E F Core's logging works. [pause short] It's not guessing what sequel your code turned into, it's reporting the literal command sent over the wire. [pause short]
+
+Underneath that, a connection pool is just a fixed-size collection of open connections. [pause short] When every connection is checked out, a new request doesn't fail right away. [pause short] It waits for a bit to see if one is returned to the pool. [pause short] This is why slow queries and pool exhaustion are so closely linked. [pause short] The pool has a fixed size, and the longer any one connection is busy, the fewer are available for everyone else waiting in line. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think they should just increase the connection pool size. [pause short] This can help if you really have a lot of users, [pause short] but your database server has its own hard limit. [pause short] If you increase the pool in your app, you might just move the pressure to the database instead. [pause short] You might even starve other services that use the same database. [pause short] It's a real lever, but it's not a free fix. [pause short]
+
+Second, don't assume the database is slow just because your app is waiting. [pause short] Connection pool exhaustion happens on your app's side. [pause short] The database server might be completely idle while your app's requests are stuck in a queue waiting for a connection. [pause short] Always check the database's own load before you assume it's overloaded. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is relying on lazy loading in a loop. [pause short] This happens when you access related data inside a foreach loop. [pause short] E F Core silently runs one query for every single item. [pause short] It's invisible in a code review, but it's terrible when you have a lot of data. [pause short] Use the Include method to fetch your data all at once. [pause short] You might even want to disable lazy loading so these mistakes fail loudly in testing. [pause short]
+
+The second mistake is guessing which query is slow. [pause short] Don't just assume you know which piece of code is the problem. [pause short] Use E F Core logging or an interceptor first. [pause short] You should always profile your code before you try to optimize it. [pause short]
+
+The third mistake is never checking your indexes as your data grows. [pause short] A query that works fine with a small test dataset might fail as real data grows over months or years. [pause short] You should periodically check the execution plans for your busiest parts of the app against real data. [pause short] A plan that was fine at launch can quietly get worse as your tables grow. [pause short]
+
+[pause long] When should you use this? [pause short]
+
+Use this lesson whenever a trace shows that most of a slow request's time is spent inside a database call. [pause short] Always separate waiting for a connection from a slow query before you choose a fix. [pause short] As the bank analogy showed, they need very different remedies. [pause short]
+
+This isn't the right lesson if every part of your app is slow, even the parts that don't touch the database. [pause short] That usually points to thread pool starvation or high C P U. [pause short] Remember the rule of thumb. [pause short] Capture the real sequel before you touch anything. [pause short] E F Core logging turns a guess into real evidence. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+You have two different problems with the same symptom. [pause short] Connection pool exhaustion is waiting for a free connection. [pause short] A slow query is when the connection is fine, but the work is slow. [pause short] You diagnose it by tracing the app to confirm it's a database issue, [pause short] then using E F Core logging or interceptors to see the real sequel. [pause short] You look for the N plus one signature, which is many identical queries. [pause short] Then you check the execution plan for any slow query, [pause short] and check pool metrics to see if you're waiting for connections. [pause short] The main causes are missing indexes, N plus one queries, data growth, and holding connections longer than you need. [pause short] Remember that a database bottleneck can trigger thread pool starvation. [pause short] If you fix the bottleneck, the starvation often goes away on its own. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+First, database bottlenecks show up as app slowness, but they have two distinct causes. [pause short] Pool exhaustion is waiting for a connection, and a slow query is when the execution itself is slow. [pause short] You have to tell them apart because they need different fixes. [pause short]
+
+Second, diagnose with real evidence. [pause short] Use E F Core logging or interceptors to see the actual sequel and its timing. [pause short] Look for the N plus one signature, and use an execution plan to see if an index is missing. [pause short]
+
+Third, remember the common causes. [pause short] These are missing indexes, N plus one queries, and data growth over time. [pause short]
+
+Fourth, increasing the pool size isn't a free fix. [pause short] The database has its own limit, and you might just move the pressure there. [pause short]
+
+And fifth, a database bottleneck can trigger thread pool starvation. [pause short] If you fix the database cause, the thread problems often clear up with it. [pause short]
+
+That's the end of this lesson on database bottlenecks. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,117 @@
+Bulk operations. [pause short] In this lesson, you'll learn how to update or delete huge numbers of database rows in a single command, [pause short] without loading every single row into memory first. [pause short]
+
+Ten thousand tracked entities means ten thousand separate insert or update statements. [pause short] E F Core seven gave you a way to update or delete a million rows with exactly one. [pause short]
+
+Picture a routine cleanup job where you need to mark every order older than two years as archived. [pause short] You reach for the pattern you already know cold. [pause short] You load the matching orders using Where and To List Async, [pause short] loop through them to set Is Archived to true, [pause short] and call Save Changes Async. [pause short]
+
+This code is completely correct, idiomatic E F Core. [pause short] But if that list holds forty thousand rows, it's also quietly expensive, [pause short] through no fault or bug in your code. [pause short] Every single one of those forty thousand order objects gets fully materialized into memory. [pause short] The change tracker starts watching all forty thousand of them. [pause short] And when Save Changes Async runs, E F Core doesn't send one update covering all matching rows. [pause short] It sends forty thousand individual update statements, [pause short] one per tracked, modified entity, [pause short] each taking its own round trip through the change-tracking and command-generation pipeline. [pause short]
+
+In this lesson, you'll learn why that per-entity pattern gets expensive at scale, [pause short] how the Execute Update and Execute Delete methods in E F Core seven and later solve this with a single set-based sequel statement, [pause short] why there's still no built-in bulk insert equivalent, [pause short] and when reaching for bulk operations is actually worth it. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A bulk operation is a change applied to many rows at once, in a single database round trip, [pause short] without E F Core loading each affected row into memory as a tracked entity first. [pause short] Instead of fetching forty thousand objects, changing each one, and saving each one individually, [pause short] you tell the database in one statement exactly which rows to change and how. [pause short] Then you let the database do the actual work, in one pass, on its own side of the connection. [pause short]
+
+Now for the technical definition. [pause short] E F Core seven introduced two link methods purpose-built for this, called Execute Update and Execute Delete, [pause short] along with their async variants. [pause short] You call them directly on an I Queryable. [pause short] Both methods translate the entire operation, including the filter and any new values, into a single server-side sequel update or delete statement with a matching Where clause. [pause short] Neither method loads matching entities into the change tracker at any point. [pause short] The database applies the change directly to every matching row, [pause short] and E F Core translates your link into that one sequel statement and reports back how many rows were affected. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why bulk operations exist, let's look at the real cost of the tracked-entity path at scale. [pause short]
+
+The standard load-modify-save pattern is the right default for everyday operations, [pause short] like one user editing one order or submitting a single form. [pause short] But it stops being the right default the moment one record turns into tens of thousands. [pause short] Three separate costs stack up. [pause short] First, turning every row into a full C sharp object costs memory and processor time. [pause short] Second, the change tracker taking snapshots and comparing every one of those objects costs even more processor time. [pause short] And third, the part that usually dominates, [pause short] Save Changes Async sends one update statement per changed entity. [pause short] That means one database round trip per row, even when every row is being changed in the exact same way. [pause short] None of that overhead is a bug. [pause short] It's the necessary cost of a system designed to track individual object graphs precisely, [pause short] applied to a job that never needed object-level precision in the first place. [pause short]
+
+Here's the solution. [pause short] Skip loading entirely, and let the database apply the change as a single set. [pause short] Changing every row matching a filter in the same way doesn't need per-row tracking. [pause short] It matches the exact shape of a plain sequel update or delete statement with a Where clause. [pause short] Relational databases have always been able to execute those as a single set-based operation on the server, no matter how many rows they touch. [pause short] E F Core seven gave you a direct, link-native way to write that, [pause short] instead of forcing every bulk change through a tracking pipeline never meant for it. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Think of this as the same goal reached by two completely different paths. [pause short]
+
+In the tracked-entity path, you filter with Where, fetch rows with To List Async, modify them in a loop, and call Save Changes Async. [pause short] This uses one select query to fetch rows into memory, [pause short] creates and tracks an object for every row, [pause short] and sends an individual update statement to the database for each entity. [pause short] The cost scales directly with the number of rows, both in application memory and in database round trips. [pause short]
+
+In the bulk path, you chain Where into Execute Update Async. [pause short] Zero rows are loaded into application memory. [pause short] Zero entities are tracked. [pause short] Exactly one update statement goes to the database, with a Where clause covering every affected row. [pause short] The cost is dominated by the database's own set-based execution, not by thousands of round trips from your application. [pause short] You get the same end result on your data, but with a radically different cost profile that becomes more noticeable as your data grows. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at how to use these methods in code. [pause short]
+
+First, Execute Update, which sets new values directly in sequel. [pause short] You start with your query, like context dot Orders dot Where, matching orders where Created At is older than the cutoff date. [pause short] Then you chain Execute Update Async. [pause short] Inside, you use Set Property to describe the change. [pause short] The first part names the property being changed, like Is Archived, and the second part gives its new value, such as true. [pause short] E F Core translates the entire call into a single sequel statement that updates the orders table, sets Is Archived to one, and adds the matching Where clause. [pause short]
+
+You can also chain multiple Set Property calls to update several columns at once. [pause short] For example, on a Products table filtered to a discontinued category, [pause short] you can call Set Property once to set Is Discontinued to true, [pause short] and chain a second Set Property to set Discontinued At to Date Time dot U T C Now. [pause short] Both columns are updated in that same single statement. [pause short]
+
+Next is Execute Delete, which removes every matching row in one go. [pause short] You write context dot Orders dot Where, filtering for cancelled orders created before a cutoff, and directly call Execute Delete Async. [pause short] There's no entity loading, no change tracking, and no call to Save Changes Async. [pause short] It translates straight into a sequel delete statement with that Where clause, [pause short] and returns an integer telling you how many rows were removed. [pause short]
+
+Now for the one gap you need to know about. [pause short] There's no built-in Execute Insert. [pause short] That gap makes sense when you look at the structure of these operations. [pause short] Both Execute Update and Execute Delete start from an existing query of rows that are already in the table. [pause short] A bulk insert doesn't start from an existing database query. [pause short] It's fundamentally about taking a collection of brand new in-memory rows and pushing them into the table efficiently. [pause short] E F Core doesn't currently provide a built-in method for this. [pause short] For genuinely high-volume inserts, like database seeding, large imports, or data migrations, [pause short] developers commonly reach for a dedicated third-party library, most notably E F Core dot Bulk Extensions. [pause short] It adds efficient bulk insert, update, and delete support right on top of your existing database context and entity models. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the before and after, side by side. [pause short]
+
+In the tracked-entity approach, you query products matching an old category ID using To List Async. [pause short] You loop over the collection, update each product's Category ID to the new ID, and call Save Changes Async. [pause short] If fifteen thousand products match, you execute one select query, followed by fifteen thousand separate update statements. [pause short]
+
+With Execute Update, you take that same filtered query and call Execute Update Async, using Set Property to assign the new category ID. [pause short] You get back the number of rows updated. [pause short] It sends exactly one update statement, whether it matches fifteen rows or one and a half million rows. [pause short] The final data in the table is identical either way. [pause short] The only difference is the massive amount of work you spared your application and database. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Consider a nightly cleanup job in a background service that purges stale, abandoned shopping carts. [pause short] The service receives the database context and a logger through its constructor. [pause short] Inside its purge method, it sets a cutoff date thirty days in the past. [pause short] Then it calls context dot Shopping Carts dot Where, looking for carts marked as Abandoned whose Last Updated At date is older than the cutoff, [pause short] and directly awaits Execute Delete Async. [pause short] Finally, it logs the number of deleted carts. [pause short]
+
+On a quiet night, this might delete a dozen rows. [pause short] After a busy month, it might delete several hundred thousand. [pause short] Either way, it executes as one delete statement in one round trip, [pause short] with zero risk of running out of memory trying to load every cart object first. [pause short] For scheduled cleanups, migrations, and mass status updates, bulk operations are the right tool from day one. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a mail merge letter versus opening ten thousand individual envelopes. [pause short]
+
+The tracked-entity path is like taking ten thousand envelopes, opening every single one, reading the letter inside, crossing out a line with a pen, and resealing each envelope by hand. [pause short] It's accurate, but your effort scales directly with every envelope you touch. [pause short]
+
+Execute Update is like handing a mail-merge command directly to the print shop. [pause short] You tell them to change that one line on every letter matching your rule. [pause short] The print shop applies the instruction directly at the source in a single pass, [pause short] and you never have to open an envelope yourself. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's see why Execute Update and Execute Delete bypass the change tracker entirely. [pause short]
+
+First, both are terminal link operators, not query builders. [pause short] Calling them immediately translates your filter and setters into a sequel statement and sends it to the database. [pause short] There's no intermediate step where matching rows are brought back into your application. [pause short]
+
+Second, the change tracker never sees these rows. [pause short] Because no objects are created in memory, there's nothing for the change tracker to snapshot or inspect. [pause short] This also means that if your current database context has already loaded some of those same rows earlier, [pause short] their in-memory values won't automatically update to reflect the bulk operation. [pause short] The database changes immediately, but your existing in-memory tracked objects can become stale until you re-query or reload them. [pause short]
+
+Third, no call to Save Changes Async is involved. [pause short] These bulk methods execute on their own the moment they are awaited. [pause short] They aren't staged changes waiting to be committed later. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common misunderstandings. [pause short]
+
+The first is thinking that Execute Update still needs Save Changes Async afterward. [pause short] It doesn't. [pause short] Bulk methods run and commit their sequel immediately when awaited. [pause short] There are no pending changes waiting in the change tracker. [pause short]
+
+The second is thinking that Execute Update will keep previously loaded entities in sync. [pause short] It won't do that automatically. [pause short] Because the bulk operation bypasses the tracker, any entity instances you already loaded in that same context keep their old values. [pause short] E F Core doesn't know those objects were modified in the database underneath them. [pause short] If you still need to work with those rows in memory, query them again explicitly. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is reaching for bulk operations during normal, single-row updates. [pause short] If a user edits one record in a form, loading that entity and calling Save Changes Async is simpler, [pause short] keeps the updated object handy in memory, [pause short] and runs your regular validation rules. [pause short] Reserve bulk operations for changing many rows at once. [pause short]
+
+The second mistake is assuming bulk updates trigger the same hooks as Save Changes. [pause short] Custom logic inside Save Changes overrides, interceptors, or domain events will not run during an Execute Update call, [pause short] because Save Changes is never called. [pause short] If your bulk changes require auditing or side effects, handle that explicitly in your code or via database triggers. [pause short]
+
+The third mistake is adding a third-party bulk insert library before confirming that regular inserts are actually a problem. [pause short] Adding tools like E F Core dot Bulk Extensions before checking performance is often unnecessary. [pause short] For moderate volumes, calling Add Range and Save Changes Async works well, [pause short] because E F Core already batches multiple inserts into fewer round trips where supported. [pause short] Only bring in a third-party bulk library once testing proves inserts are a real bottleneck. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's summarize when to use each approach. [pause short]
+
+For a single row changed by a user as part of a normal request, [pause short] reach for an ordinary tracked entity and Save Changes Async. [pause short] It's simpler and keeps your in-memory entity updated. [pause short]
+
+For many rows changed the same way by a filter, such as cleanup tasks or mass status changes, [pause short] reach for Execute Update or Execute Delete. [pause short]
+
+For deleting many rows by filter without loading them, [pause short] reach for Execute Delete. [pause short]
+
+For inserting large volumes of brand new rows, like data migrations or imports, [pause short] reach for a dedicated bulk library such as E F Core dot Bulk Extensions, [pause short] since E F Core lacks a built-in insert method. [pause short]
+
+And for rows changed in bulk that later code in the same request still needs, [pause short] re-query them explicitly after the bulk operation. [pause short]
+
+As a rule of thumb, bulk operations earn their keep at genuine batch scale. [pause short] For everyday single-entity work, ordinary tracked entities remain simpler and just as correct. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Tracked entities mean load it, change it, and save it, [pause short] one object at a time, tracked precisely. [pause short] Execute Update and Execute Delete mean tell the database the rule, [pause short] and let it apply the change to every matching row in one statement. [pause short] And remember, bulk operations skip the change tracker entirely, [pause short] so nothing about them updates the entities you already have loaded in memory. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Loading thousands of entities to change them one by one sends thousands of separate sequel statements, [pause short] creating real overhead that grows with your data. [pause short] Execute Update and Execute Delete translate a filtered query directly into one set-based sequel statement, [pause short] bypassing entity loading and tracking completely. [pause short] They execute immediately when awaited, without needing Save Changes Async. [pause short] There's no built-in bulk insert in E F Core, so look to dedicated libraries like E F Core dot Bulk Extensions when high-volume inserts become a bottleneck. [pause short] And finally, reserve bulk operations for real batch jobs, keeping tracked entities for your everyday single-row work. [pause short]
+
+That's the end of this lesson on bulk operations. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

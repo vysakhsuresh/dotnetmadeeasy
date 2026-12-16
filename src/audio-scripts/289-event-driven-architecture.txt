@@ -1,0 +1,141 @@
+Event-driven architecture. [pause short] By the end of this lesson, [pause short] you'll understand how to scale up in-process events into a full event-driven architecture across separate microservices using message brokers. [pause short]
+
+Earlier in the course, [pause short] you saw how an order service could raise an event inside a single program so other parts of that program could react without tight coupling. [pause short] Later on, [pause short] you met event aggregators and the formal observer pattern. [pause short]
+
+Now imagine that exact same setup, [pause short] except the order service, [pause short] inventory service, [pause short] notification service, [pause short] and analytics service are four completely separate microservices. [pause short] Each one is built, [pause short] deployed, [pause short] and run independently. [pause short] Any one of them could be temporarily offline or running slow at any given moment. [pause short]
+
+This lesson brings all of those ideas together. [pause short] Event-driven architecture takes the core pattern you already know, [pause short] where a publisher announces a fact and subscribers react on their own, [pause short] and stretches it across network boundaries using queues and message brokers. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Event-driven architecture is a design approach where services communicate mainly by publishing and subscribing to events, [pause short] which are records of things that have already happened. [pause short] Instead of calling each other's A P I s directly and waiting for a response, [pause short] services announce facts. [pause short] Just like in a single program, [pause short] the service publishing an event doesn't know or care how many other services are listening. [pause short]
+
+Now for the technical definition. [pause short] An event's name and structure describe a fact that has already taken place, [pause short] so its name is always in the past tense. [pause short] Examples include Order Placed, [pause short] Payment Received, [pause short] or Stock Reduced. [pause short]
+
+This is very different from a command. [pause short] A command is an instruction sent to a specific service telling it to do work, [pause short] written in the present tense like Place Order or Charge Payment. [pause short]
+
+Let's compare them directly. [pause short]
+
+A command is an instruction in the present imperative tense, [pause short] such as Place Order, [pause short] Charge Card, [pause short] or Cancel Order. [pause short] It's sent to exactly one specific, [pause short] known service that must process it. [pause short] Because it's a request rather than a completed fact, [pause short] it can be refused or fail. [pause short]
+
+An event is a fact written in the past tense, [pause short] such as Order Placed, [pause short] Payment Received, [pause short] or Order Cancelled. [pause short] It's published with no specific recipient in mind, [pause short] so any service can listen to it. [pause short] Because it describes something that has already happened, [pause short] it's already true by the time anyone hears it and isn't up for debate. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why we use this pattern, [pause short] consider the problem with direct synchronous calls. [pause short] Imagine your order service had to make direct R E S T calls to the inventory service, [pause short] notification service, [pause short] and analytics service every single time a customer placed an order. [pause short]
+
+Every time you want to add a new reaction, [pause short] like giving loyalty points or checking for fraud, [pause short] you'd have to edit the order service code and add another network call. [pause short] Even worse, [pause short] because these are separate services on a network, [pause short] if any single downstream call fails or times out, [pause short] the entire order process could fail, [pause short] all because an unrelated service was briefly down. [pause short]
+
+Event-driven architecture provides the solution. [pause short] The order service publishes a single Order Placed event to a broker, [pause short] such as a queue or a Kafka topic, [pause short] and immediately moves on. [pause short] The inventory service, [pause short] notification service, [pause short] and analytics service each subscribe independently. [pause short] The order service has zero code referencing any of those downstream services. [pause short]
+
+Here's the key insight. [pause short] In a single program, [pause short] events decouple your code structure. [pause short] But everything still runs in one process. [pause short] If a handler throws an exception or crashes, [pause short] it can still break the main call stack. [pause short]
+
+Event-driven architecture decouples services in deployment and availability as well. [pause short] If a subscriber service is down, [pause short] undergoing a deployment, [pause short] or running slowly, [pause short] it won't block or break the publishing service. [pause short] The order service finishes its job as soon as the broker accepts the event. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's picture how this scales up from a single program to separate microservices. [pause short]
+
+Inside one process, [pause short] the order service raises a standard C sharp event called Order Placed. [pause short] That event directly calls the inventory updater and confirmation emailer on the exact same thread and call stack. [pause short]
+
+Across separate microservices, [pause short] the order service runs in its own deployment and publishes the Order Placed event to a message broker. [pause short] Across the network, [pause short] the inventory service, [pause short] notification service, [pause short] and analytics service each listen to that broker in their own independent deployments. [pause short] They run asynchronously on their own schedules with their own separate uptime. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through an order being placed across four steps. [pause short]
+
+First, [pause short] the order service saves the order to its own database. [pause short] That's its primary job, [pause short] and it does nothing else directly. [pause short]
+
+Second, [pause short] the order service publishes a single event named in the past tense. [pause short] On the page, [pause short] this is a simple data record called Order Placed, [pause short] containing the order I D, [pause short] customer email, [pause short] product S K U, [pause short] and quantity. [pause short] The order service doesn't reference any downstream services by type, [pause short] U R L, [pause short] or name. [pause short]
+
+Third, [pause short] three independent services subscribe to that event, [pause short] each handling its own responsibility. [pause short] The inventory service reduces stock for the requested S K U. [pause short] The notification service emails a confirmation to the customer. [pause short] The analytics service records the sale for business reporting. [pause short]
+
+Fourth, [pause short] each subscriber runs independently in its own process. [pause short] If one subscriber is slow or briefly offline, [pause short] it has zero impact on the other subscribers or on the order service itself. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at how this appears in code. [pause short]
+
+We start with a contract record named Order Placed that holds the order I D, [pause short] customer email, [pause short] S K U, [pause short] and quantity. [pause short]
+
+Inside the order service class, [pause short] we have a method called Place Order A sync. [pause short] First, [pause short] it calls Save Order A sync on its own database. [pause short] Next, [pause short] it calls Publish A sync on an event bus, [pause short] passing in a new Order Placed event. [pause short] That's where the order service's work ends. [pause short] It doesn't know who receives the message. [pause short]
+
+In a completely separate deployment, [pause short] an inventory event handler class defines a Handle A sync method. [pause short] When it receives an Order Placed event, [pause short] it calls Reduce Stock A sync on its inventory system using the S K U and quantity from the event. [pause short]
+
+Notice the shift in mindset. [pause short] In a single program, [pause short] you'd wire these up together using C sharp event syntax. [pause short] Here, [pause short] the inventory handler connects to a topic or queue name entirely outside the order service's code base or deployment process. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Consider what happens when business needs expand in a real system. [pause short]
+
+The order service publishes an Order Placed event exactly once. [pause short] The inventory service, [pause short] notification service, [pause short] and analytics service handle it independently. [pause short]
+
+Suppose the business decides to add a brand new feature, [pause short] such as a loyalty service that awards customer points. [pause short] You create a new microservice that subscribes to the existing Order Placed event. [pause short] You don't need to edit, [pause short] retest, [pause short] or redeploy the order service at all. [pause short]
+
+Now imagine the notification service is being redeployed and goes offline for two minutes. [pause short] In a direct synchronous design, [pause short] customer orders would fail during those two minutes. [pause short] In an event-driven architecture, [pause short] the Order Placed message waits safely in the message queue. [pause short] The customer's order succeeds right away, [pause short] and the notification service processes the queued messages as soon as it comes back online. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a notice board shared between separate companies. [pause short]
+
+In a single office building, [pause short] putting a notice on a board lets anyone inside the office walk past and read it when they're ready. [pause short]
+
+Event-driven architecture expands this idea into a shared bulletin board across an entire business park of independent buildings. [pause short] Each building represents an independently managed company. [pause short] If one building is closed for renovations, [pause short] notices can still be posted on the shared board. [pause short] The closed building reads its notices whenever it reopens, [pause short] without delaying any of the other buildings. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+When your code publishes an event over an event bus, [pause short] it isn't making an in-memory method call. [pause short] It's executing a network call to a message broker, [pause short] which stores the message in a queue or a partitioned log. [pause short]
+
+Each subscriber service runs its own process, [pause short] managing its own thread pool and memory space. [pause short]
+
+This gives you total failure isolation. [pause short] If an unhandled exception occurs inside the notification service while processing an event, [pause short] it has zero effect on the inventory service or the analytics service. [pause short] Every subscriber succeeds or fails completely on its own. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clarify two areas where developers often get confused. [pause short]
+
+First, [pause short] naming an event as a command is a common design flaw. [pause short] If a service publishes an event named Place Order instead of Order Placed, [pause short] it's trying to issue an imperative command to a specific target rather than announcing a past fact. [pause short] If a message is intended for one specific recipient to perform an action, [pause short] model it as a command. [pause short] If it's a fact meant for any interested listener, [pause short] name it in the past tense as an event. [pause short]
+
+Second, [pause short] event-driven architecture doesn't mean every single interaction should become an event. [pause short] Real-world systems use a blend of both approaches. [pause short] Use direct synchronous R E S T calls when a service needs an immediate response to continue, [pause short] like checking if a credit card is valid during checkout. [pause short] Use asynchronous events when announcing facts where downstream reactions can happen on their own schedule. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is letting the publisher secretly depend on a subscriber's result. [pause short] If your order service publishes Order Placed and then waits to verify that the inventory service updated successfully, [pause short] you've reintroduced synchronous coupling. [pause short] The publisher's job must end once the event is safely saved and published. [pause short]
+
+The second mistake is assuming a subscriber will only ever process an event once. [pause short] Network blips or service restarts can cause message brokers to redeliver a message. [pause short] Subscriber logic must be idempotent, [pause short] meaning it can process the exact same message twice without causing duplicate data or errors. [pause short]
+
+The third mistake is shaping events around internal database implementation details. [pause short] Publishing an event like Orders Table Row Inserted leaks internal database structures to external services. [pause short] Always shape events around meaningful business concepts like Order Placed. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use event-driven architecture when a single event naturally triggers multiple independent reactions across different microservices. [pause short]
+
+Use it when you want the ability to add new subscriber reactions in the future without modifying existing publisher services. [pause short]
+
+Use it when you need to ensure that downtime or slowness in a downstream subscriber cannot block or crash your main user-facing operations. [pause short]
+
+Skip event-driven architecture and stick with direct synchronous calls when the calling service genuinely requires an immediate answer before it can proceed. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+An event is a past-tense fact that has already happened. [pause short]
+
+The publisher announces the fact and doesn't track who is listening. [pause short]
+
+Subscribers run independently, [pause short] processing events on their own schedule and managing their own errors. [pause short]
+
+This gives you full decoupling in deployment and system availability. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Event-driven architecture connects microservices by publishing and subscribing to past-tense events rather than making direct synchronous network calls. [pause short]
+
+It expands the in-process event and observer patterns across network boundaries using message brokers. [pause short]
+
+Services gain decoupling in deployment and availability, [pause short] meaning down or slow subscribers don't impact the publisher. [pause short]
+
+Events represent completed business facts, [pause short] whereas commands represent requests for a specific service to act. [pause short]
+
+In a typical workflow, [pause short] an event like Order Placed is published once and consumed independently by inventory, [pause short] notification, [pause short] and analytics services without the publisher ever needing to know they exist. [pause short]
+
+That's the end of this lesson on event-driven architecture. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

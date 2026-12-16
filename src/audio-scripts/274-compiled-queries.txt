@@ -1,0 +1,135 @@
+Compiled queries. [pause short] In this lesson, you'll learn what compiled queries add on top of automatic caching, [pause short] how to write them, [pause short] and when they're actually worth using. [pause short]
+
+E F Core already caches the query shape for you. [pause short] Compiled queries shave off the last, small, per-call cost of finding that cache entry, [pause short] and only that. [pause short]
+
+Earlier in the course, you learned that E F Core caches a query's translated shape automatically, [pause short] for free, [pause short] on every ordinary link query. [pause short] So what's left to teach? [pause short] The honest answer is: not very much, [pause short] and that's the whole point. [pause short] E F dot Compile Query is a narrow, opt-in tool for trimming the last tiny sliver of overhead that automatic caching leaves behind. [pause short] Nothing more dramatic than that. [pause short]
+
+In this lesson, you'll see what E F dot Compile Query and E F dot Compile Async Query do, [pause short] how to write and call one, [pause short] and how to tell whether you actually need it or whether it's just premature optimization. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the plain explanation. [pause short] A compiled query is a link query that you pre-compile into a reusable delegate ahead of time, [pause short] just once. [pause short] Instead of letting E F Core look up and dispatch the cached shape on every single call, [pause short] you call that delegate directly. [pause short] There's no expression tree to build, [pause short] and no cache lookup to perform, [pause short] because that work already happened when you compiled it. [pause short]
+
+Now for the technical side. [pause short] E F dot Compile Query, which is synchronous, [pause short] and E F dot Compile Async Query, which is asynchronous, [pause short] take a lambda expression describing a query. [pause short] Any value that changes between calls becomes an explicit parameter. [pause short] They return a compiled Func delegate that you store, [pause short] usually as a static readonly field, [pause short] and invoke directly wherever you'd normally write an inline link query. [pause short]
+
+On the page, there's a small example. [pause short] It defines a static readonly field called Get Product By Id, [pause short] created using E F dot Compile Async Query. [pause short] The lambda accepts an App Db Context and an integer id, [pause short] and finds the first product matching that id. [pause short] When you call it with await Get Product By Id, [pause short] passing the context and the product id, [pause short] no link expression tree is built at the call site at all. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem. [pause short] Automatic caching already removes the cost of re-translating your query. [pause short] The first time a query runs, [pause short] E F Core translates it into sequel and caches that plan. [pause short] Future calls reuse that cached translation, [pause short] which is a huge win and why standard queries perform well out of the box. [pause short]
+
+But it isn't completely free. [pause short] Every ordinary call still has to build a fresh link expression tree, [pause short] allocating new tree nodes each time even when the shape hasn't changed. [pause short] Then it has to walk and compare that expression tree to find the matching entry in the cache. [pause short] Both steps are small. [pause short] For the vast majority of queries in almost every application, [pause short] that small cost doesn't matter at all. [pause short]
+
+Here's how compiled queries solve it. [pause short] E F dot Compile Query does the tree-building and the cache lookup once, [pause short] when you set it up. [pause short] It hands you back a delegate that runs that exact plan immediately on every call. [pause short] There's no tree to build, [pause short] and no cache to check. [pause short]
+
+If a query runs millions of times on a blistering hot path, [pause short] eliminating that tiny per-call cost adds up to a real, measurable saving. [pause short] But if a query only runs every now and then, [pause short] it doesn't make any difference, [pause short] because there's almost nothing to save. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Think of this as three layers of avoiding repeated work. [pause short]
+
+Layer one is automatic query-shape caching. [pause short] This is always on. [pause short] E F Core caches the translated sequel generation plan for a given shape, [pause short] keyed by the tree structure. [pause short] It takes zero code from you, [pause short] and covers nearly every link query you write. [pause short]
+
+Layer two is compiled queries, [pause short] which you opt into explicitly. [pause short] E F dot Compile Query and E F dot Compile Async Query remove that last bit of tree-building and cache lookup for one specific, fixed query shape. [pause short] In return, you write extra setup code, [pause short] and you're locked into a fixed shape. [pause short]
+
+Layer three is knowing whether layer two was even worth doing. [pause short] You use Benchmark Dot Net and dot net profiling tools to find out if the query is actually hot enough to justify the extra code. [pause short] Never guess on performance. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through defining and calling a compiled query, [pause short] step by step. [pause short]
+
+Step one: write the query as a lambda, [pause short] making every changing value an explicit parameter. [pause short] The Db Context itself is always the first parameter, [pause short] because a compiled query isn't tied to one context instance. [pause short] It can be reused across any context of that type. [pause short]
+
+Step two: pass that lambda to E F dot Compile Query or E F dot Compile Async Query. [pause short] Store the resulting Func delegate in a static readonly field. [pause short] That way, the one-time compilation cost is paid once for the entire life of the application, [pause short] never per request. [pause short]
+
+Step three: call the delegate wherever you need the query. [pause short] Pass in the current Db Context and any needed values. [pause short] The delegate runs the pre-compiled plan directly against that context. [pause short]
+
+Step four: measure before you commit. [pause short] Benchmark the compiled version against the normal link version with Benchmark Dot Net, [pause short] and use a profiler to make sure the query is genuinely hot before keeping the extra code. [pause short]
+
+[pause long] A simple example. [pause short]
+
+On the page, there's a Product Repository class comparing both styles side by side. [pause short]
+
+At the top, there's a static readonly field called Get By Id Compiled, [pause short] created with E F dot Compile Async Query. [pause short] It takes an App Db Context and an integer id, [pause short] queries the Products table with As No Tracking, [pause short] and returns the first product whose Id matches. [pause short]
+
+The repository has an ordinary method called Get By Id Async, [pause short] which writes the link query inline using First Or Default Async. [pause short] That relies on layer one's automatic caching. [pause short]
+
+Right below it is Get By Id Compiled Async, [pause short] which invokes the static compiled delegate, [pause short] passing the current context and the id. [pause short]
+
+Both methods return the exact same product. [pause short] The only difference is what happens under the hood before the sequel executes. [pause short] The plain version builds an expression tree and checks the cache on every call. [pause short] The compiled version skips both, [pause short] jumping straight to the plan. [pause short]
+
+[pause long] A real-world example of a hot path. [pause short]
+
+Imagine a high-throughput pricing A P I powering an e-commerce checkout. [pause short] It does one simple lookup: [pause short] get the current active price for a specific product S K U. [pause short] During peak sales, this runs tens of thousands of times every minute, [pause short] and every microsecond of latency adds up across that massive volume. [pause short]
+
+This is the exact scenario compiled queries were made for: [pause short] a fixed, simple query shape, [pause short] huge call volume, [pause short] and a real, measured cost worth cutting. [pause short]
+
+In the code on the page, a Pricing Service sets up a static readonly delegate called Get Current Price using E F dot Compile Async Query. [pause short] It takes the context and the S K U string, [pause short] filters Prices where the S K U matches and Is Active is true, [pause short] selects the decimal amount, [pause short] and takes the first match. [pause short] The service method calls that delegate directly with the current context and the requested S K U. [pause short]
+
+Now compare that with an internal admin search screen, [pause short] where users search products by name, category, or price range. [pause short] That query shape changes constantly depending on what the user types, [pause short] and it only runs a few times a minute. [pause short] Using a compiled query there would be a big mistake. [pause short] It's extra code, [pause short] it doesn't fit a dynamic search, [pause short] and the tiny performance difference will never show up in any benchmark. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of speed dial versus looking up a contact. [pause short]
+
+Automatic query caching is like your phone remembering a contact once you've called them before. [pause short] You still open the app, [pause short] search the name, [pause short] select the contact, [pause short] and dial. [pause short] It's fast, [pause short] but you still go through a few small steps every time. [pause short]
+
+E F dot Compile Query is like a physical speed-dial button. [pause short] You program it once. [pause short] When you tap it, [pause short] the phone dials immediately, [pause short] skipping the app, [pause short] the search, [pause short] and the selection. [pause short] It's faster per call, [pause short] but it's only worth setting up for a number you call all day long. [pause short] Setting up speed dial for a number you call twice a year is a waste of effort. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what compilation actually bypasses. [pause short]
+
+First, E F dot Compile Query runs the whole translation pipeline once, [pause short] right when you define it. [pause short] Building the expression tree, [pause short] translating it, [pause short] and generating the internal execution plan happen when you call Compile Query, [pause short] not when the query is first used. [pause short]
+
+Second, the delegate holds onto that completed plan. [pause short] Every future call runs that fixed plan directly against your context and arguments, [pause short] avoiding memory allocations for expression trees and skipping the cache dictionary lookup. [pause short]
+
+Third, the database round trip doesn't change at all. [pause short] Compiled queries only save time on the dot net side, [pause short] before the sequel is even sent. [pause short] Network delays, [pause short] database query execution, [pause short] and index lookups remain identical. [pause short] This is a small, client-side tuning trick, [pause short] not a way to make your database engine do less work. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Here are two misunderstandings you'll want to avoid. [pause short]
+
+First, some developers think compiled queries are how E F Core avoids re-translating link, [pause short] and that without them, every query translates from scratch every time. [pause short] That's completely backwards. [pause short] As you learned, automatic shape caching already stops full re-translation for standard queries, [pause short] without you lifting a finger. [pause short] Compiled queries don't turn on caching. [pause short] They just shave off the remaining tree-building and lookup costs on top of the caching that already exists. [pause short]
+
+Second, people often assume that if a query runs often, it should be compiled. [pause short] Running often isn't the standard. [pause short] The query must run so often that tiny, client-side C P U costs are your actual bottleneck. [pause short] If a query runs hundreds of times a minute, [pause short] but the database takes five milliseconds to respond, [pause short] compiling the query won't make a noticeable dent. [pause short] The database round trip drowns out the microsecond you saved. [pause short] It only pays off for very simple, lightning-fast queries called millions of times. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using E F dot Compile Query everywhere by default, [pause short] thinking it's just the fast way to write code. [pause short] It makes code harder to read, [pause short] forces every parameter into a lambda, [pause short] and locks the query shape in stone, [pause short] all for a saving that rarely matters. [pause short] Write normal link first, [pause short] profile your app, [pause short] and only compile queries that a benchmark proves are hurting performance. [pause short]
+
+The second mistake is rebuilding the compiled delegate on every call. [pause short] If you call E F dot Compile Query inside a repository method that runs on every request, [pause short] you pay the compilation cost over and over. [pause short] That actually makes your code slower than normal link. [pause short] Always store the delegate in a static readonly field so it compiles once for the entire application lifetime. [pause short]
+
+The third mistake is trying to compile a query whose shape changes. [pause short] If you have a search screen where Where clauses get added conditionally based on user input, [pause short] you can't use a compiled query. [pause short] Compiled queries require a permanently fixed structure. [pause short] Only the parameter values, like an id or a date, [pause short] are allowed to change. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's review the common situations. [pause short]
+
+For a typical data entry screen, [pause short] admin portal, [pause short] or report that runs occasionally to moderately often, [pause short] don't compile it. [pause short] Plain link with automatic caching is plenty fast. [pause short]
+
+For a dynamic search with optional filters that change the query shape, [pause short] don't compile it. [pause short] The structure isn't fixed, so it doesn't fit. [pause short]
+
+For a specific, simple, parameterized lookup that a profiler confirms is running on a massive hot path, [pause short] yes, [pause short] compile it, [pause short] once Benchmark Dot Net proves the saving is worthwhile. [pause short]
+
+If you just guess that a query is called a lot, [pause short] don't compile it yet. [pause short] Profile it first and measure before touching the code. [pause short]
+
+The rule of thumb is simple: [pause short] trust automatic shape caching for almost everything. [pause short] Reserve compiled queries for simple, fixed queries on proven hot paths. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Automatic shape caching is already on, [pause short] completely free, [pause short] and covers nearly every query. [pause short] E F dot Compile Query is a specialized tool that shaves the remaining per-call cost off one fixed query shape. [pause short] Is it worth doing? [pause short] Ask a profiler and Benchmark Dot Net, [pause short] and never guess. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+E F Core already caches query shapes automatically. [pause short] Compiled queries only remove the small remaining costs of building expression trees and looking up that cache entry. [pause short]
+
+A compiled query turns one fixed shape into a reusable delegate. [pause short] Parameter values can change, [pause short] but the query structure cannot. [pause short]
+
+Always store the compiled delegate in a static readonly field, [pause short] so you only compile it once. [pause short]
+
+Only reach for compiled queries when a simple query runs on a genuine hot path, [pause short] and always verify that need with profiling tools and Benchmark Dot Net. [pause short]
+
+For nearly every other query you write, [pause short] plain link with automatic caching gives you all the performance you need. [pause short]
+
+That's the end of this lesson on compiled queries. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

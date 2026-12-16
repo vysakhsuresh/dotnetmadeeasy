@@ -1,0 +1,121 @@
+Debugging production issues. [pause short] By the end of this lesson, you'll know exactly how to figure out what's happening when a live system breaks, [pause short] even when you can't use a debugger to stop the code and look inside. [pause short]
+
+Load testing shows you how a system breaks under traffic you generated on purpose. [pause short] But production shows you how it breaks for real. [pause short] It happens at two in the morning, [pause short] with no debugger attached, [pause short] and a real customer waiting on the other end. [pause short]
+
+In a previous lesson, we put an application under simulated load and watched it bend and then break. [pause short] That was a controlled, deliberate rehearsal of failure, [pause short] run against a system you fully control with every tool available to you. [pause short] That's a necessary step to verify that a system holds up under realistic traffic, [pause short] but it's not nearly the whole story. [pause short]
+
+Every system you build will eventually misbehave in production. [pause short] It won't happen during the rehearsal, [pause short] it'll happen during the real performance, in front of real users, [pause short] on a Tuesday afternoon with no warning. [pause short] The traffic won't be the traffic you generated yourself. [pause short] The failure won't be the one you anticipated. [pause short] And most importantly, the tool you've relied on since the very beginning of this course, [pause short] the interactive debugger with its breakpoints and stepping, [pause short] mostly won't be available to you at all. [pause short]
+
+This lesson opens a new chapter. [pause short] We're moving from how we make sure it doesn't break, [pause short] to how we figure out what's actually happening when it does. [pause short] You'll learn precisely why you can't debug production the way you debug your laptop, [pause short] the toolbox that replaces breakpoints when a process can't be paused, [pause short] and a general framework for sorting through the mess. [pause short] We'll use this framework in the lessons that follow to look at memory leaks, high C P U usage, deadlocks, and database bottlenecks. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Production debugging is the art of figuring out why a live, real, currently running system is misbehaving, [pause short] without stopping it to look. [pause short] You can't freeze it on a breakpoint the way you've learned before. [pause short] Freezing it means every request currently being handled, [pause short] and every request that arrives while you're staring at the code, [pause short] gets dropped or times out. [pause short] The system has to keep serving traffic while you investigate it. [pause short]
+
+Now for the technical definition. [pause short] Production debugging is the practice of diagnosing a running application's behavior using non-invasive observability data. [pause short] This is data that was already being collected, [pause short] or can be collected without meaningfully pausing or disrupting the process. [pause short] That data comes in a few well-established forms. [pause short] There are structured logs written as the application runs. [pause short] There are distributed traces and metrics sent out through a system called Open Telemetry. [pause short] And there are point-in-time diagnostic captures, [pause short] like a C P U trace, a memory snapshot, or a full process dump. [pause short] These are taken from a live process using dot net's own diagnostics tools. [pause short]
+
+There's one big constraint that everything else follows from. [pause short] You cannot attach an interactive debugger with breakpoints to a live, customer-facing production process and expect the system to keep working normally. [pause short] Hitting a breakpoint means the thread stops. [pause short] If that thread is serving a real customer's real request, [pause short] that request now hangs until someone notices and resumes the code. [pause short] Every tool in this lesson exists specifically because that trade-off is unacceptable in production. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that local debugging's whole premise doesn't hold up once you ship your code. [pause short] Earlier in the course, we built a very valuable skill on top of one assumption that quietly stops being true the moment code ships. [pause short] That assumption is that pausing the program is free. [pause short] On your laptop, pausing execution to stare at a variable costs you nothing. [pause short] Nobody else is depending on that process to answer a request right now. [pause short] In production, that same process might be handling hundreds of concurrent requests from real people. [pause short] Also, you might have a container manager watching a health check. [pause short] If it decides a process has become unresponsive, [pause short] even because of a breakpoint pause, [pause short] it will kill and replace it. [pause short] Interactive, step-through debugging doesn't survive contact with a live production environment. [pause short]
+
+The solution is to observe without pausing and capture without disrupting. [pause short] The fix isn't just a better debugger. [pause short] It's a different category of tool entirely. [pause short] These tools are built around a single design goal. [pause short] They let you see what's happening inside a running process without stopping it, [pause short] or with a disruption so brief that it's an acceptable, deliberate trade rather than an accidental outage. [pause short]
+
+Four kinds of tooling cover almost every production investigation you'll ever run. [pause short] First, structured logs. [pause short] These are already being written as the app runs. [pause short] They're the record of what the application itself decided was worth reporting. [pause short] Second, Open Telemetry traces and metrics. [pause short] These show how one request moved across different services and how the system's vital signs are trending over time. [pause short] Third, dot net dash trace and dot net dash counters. [pause short] These attach non-invasively to a running process for a live vitals check or a timed capture of events, [pause short] with no pause required. [pause short] And fourth, dot net dash dump and dot net dash G C dump. [pause short] These take a single, brief snapshot of the process or the memory heap. [pause short] This is the closest thing to pausing, [pause short] but it's deliberate, short, and safe by design. [pause short]
+
+Every one of these tools is part of the official, free dot net diagnostics suite. [pause short] You can install them as dot net global tools. [pause short] For example, you'd type dot net tool install dash dash global dot net dash trace. [pause short] Every one of them is designed from the ground up to attach to a process that's already running. [pause short] You don't have to start the app under a debugger, [pause short] and you don't have to do a full stop. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare local debugging to production debugging. [pause short] With local debugging, you control exactly when and where execution pauses. [pause short] Pausing costs nothing because no real user is waiting. [pause short] You have full interactive state, [pause short] meaning you can see the Locals window, the Watch window, and the Call Stack while stepping through live. [pause short] The bug is usually something you can reproduce on demand right now. [pause short] The tool you use is the I D E debugger. [pause short]
+
+Production debugging is different. [pause short] The process must keep serving real traffic throughout your work. [pause short] Pausing, even briefly, is a deliberate and costly trade, [pause short] not a default move. [pause short] The state of the app is reconstructed from logs, traces, metrics, and point-in-time captures. [pause short] The failure might be intermittent, it might depend on the load, [pause short] or it might even be over by the time you look. [pause short] The tools you use are structured logging, Open Telemetry, and the dot net diagnostic commands. [pause short]
+
+Neither approach replaces the other. [pause short] They solve problems at different points in a system's life. [pause short] Your local debugging skills stay exactly as useful as they ever were for the code you're actively writing. [pause short] This lesson picks up where those skills structurally can't follow you. [pause short] It takes you onto a server where you don't control the pause button, [pause short] serving people who are depending on it staying up at this exact moment. [pause short]
+
+[pause long] How it works. [pause short]
+
+Before reaching for any specific tool, every production investigation starts with the same three questions in the same order. [pause short] This is what separates finding the cause in ten minutes from staring at a screen for two hours chasing the wrong thing. [pause short] This is the triage framework. [pause short]
+
+Step one. [pause short] What changed recently? [pause short] Was there a new deploy or a configuration change? [pause short] Did a dependency version get bumped, [pause short] or did the traffic pattern shift? [pause short] Maybe a new customer onboarded with an unusual volume of data. [pause short] Most production incidents correlate with something that changed shortly before symptoms began. [pause short] Check the deploy history and recent config changes before anything else. [pause short]
+
+Step two. [pause short] What do the error rate and latency graphs show? [pause short] Is it a hard failure, like a spike in five hundred errors? [pause short] Or is it a soft one, where the latency is climbing while errors stay flat? [pause short] Is it a sudden step change or a slow drift? [pause short] The shape of the graph, built from the metrics Open Telemetry has been emitting all along, [pause short] narrows the space of plausible causes dramatically before you've even opened a tool. [pause short]
+
+Step three. [pause short] Which specific dependency or endpoint is implicated? [pause short] Is it every endpoint, or just the ones that touch one specific part, [pause short] like a database, a payment service, or a cache? [pause short] A distributed trace that follows one slow request across every service it touched is usually the fastest way to answer this. [pause short] It turns the feeling that everything is slow into the fact that one specific call to one dependency is where the time goes. [pause short]
+
+Only then should you reach for a specific diagnostic tool. [pause short] By this point, you usually already know roughly what kind of problem you're facing. [pause short] You'll know if it's memory, C P U, a hang, or a database issue. [pause short] That tells you exactly which tool applies, instead of guessing blindly. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Here's the concrete difference in practice. [pause short] A local debugging session requires starting the process under the debugger, [pause short] or attaching before the interesting code runs. [pause short] A production diagnostic session attaches to a process that's already been running for days, [pause short] without altering its behavior. [pause short]
+
+First, you might do a quick, live vitals check against an already running process. [pause short] This requires no restart and no pause, [pause short] so it's safe to run against real production traffic. [pause short] You use the command dot net dash counters monitor dash p followed by the process I D, like four one two one three. [pause short]
+
+The output streams continuously to your terminal. [pause short] It shows the percentage of time spent in the garbage collector since the last run. [pause short] It shows the allocation rate in bytes per second. [pause short] It shows the thread pool thread count and the queue length. [pause short] It also shows the C P U usage percentage. [pause short]
+
+Once dot net dash counters tells you roughly what kind of problem this is, [pause short] you can capture a timed trace for deeper analysis later. [pause short] You'd use the command dot net dash trace collect dash p four one two one three dash dash duration thirty seconds. [pause short]
+
+Neither command required stopping the process, restarting it, or attaching an interactive debugger. [pause short] The process kept answering real requests the entire time. [pause short] One tool streamed live vitals while you watched, [pause short] and the other recorded a thirty-second window of detailed events to a file for you to analyze afterward, offline. [pause short] The process itself never paused. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+An on-call engineer gets paged because the checkout latency has doubled over the last twenty minutes. [pause short] There's no exception in the logs, [pause short] so nothing is crashing. [pause short] Requests are slower. [pause short] Local debugging isn't an option because this is happening on a production server right now, [pause short] serving real customers mid-checkout. [pause short]
+
+So the triage framework runs first. [pause short] The engineer sees that a deploy went out forty minutes ago. [pause short] That's a strong lead. [pause short] The latency graph shows a gradual climb, not a sudden step change, [pause short] and the error rate is flat. [pause short] This rules out a hard crash and suggests something is gradually degrading, [pause short] like a growing backlog. [pause short] A distributed trace on one slow request shows almost all the time is sitting inside a single call to the order database. [pause short]
+
+At that point, the engineer already knows exactly where to look. [pause short] They reach for the database logs to see the actual generated S Q L. [pause short] They didn't have to open five different tools at random and hope one of them pointed somewhere useful. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of this like a flight recorder, not an interview. [pause short] When something goes wrong on a flight, investigators can't pause the plane mid-air and interview the pilot about what they were thinking at that exact second. [pause short] The plane has to keep flying or land safely regardless. [pause short]
+
+What they have instead is instrumentation that was recording the whole time. [pause short] They have the altitude, the speed, and the control inputs. [pause short] They have a black box that can be pulled and analyzed afterward, offline, [pause short] without needing the aircraft to still be in that exact moment. [pause short]
+
+Production debugging works the same way. [pause short] You can't pause the flight to interrogate it live. [pause short] So you lean on the telemetry that was already streaming, like logs and metrics, [pause short] and the recorders you can pull a snapshot from after the fact. [pause short] You're reconstructing what happened rather than watching it happen in real time. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+These tools aren't magic. [pause short] They rely on a real mechanism built into the dot net runtime called Event Pipe. [pause short] It's a cross-platform, always-on event-streaming channel that every dot net process exposes. [pause short] It uses a local diagnostic port alongside a small communication socket that the runtime opens automatically. [pause short]
+
+The diagnostic tools like dot net dash trace and dot net dash dump are separate client tools. [pause short] They connect to that same diagnostic port and either subscribe to a stream of events or request a one-time snapshot. [pause short] None of them require the target process to have been started in any special debug mode. [pause short] The diagnostic port is there by default on any recent dot net runtime. [pause short] This is precisely what makes attaching to an already running production process possible at all, [pause short] even days or weeks after it started, with zero prior setup. [pause short]
+
+This is also why earlier lessons could describe sampling profilers as safe to run against real, live processes. [pause short] The low-overhead approach and the Event Pipe mechanism are the same infrastructure we lean on here during a live incident. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, you might think you'll just remote-debug into the container. [pause short] Most I D Es can attach a remote debugger to a process inside a running container with enough setup. [pause short] But attaching is only half the story. [pause short] The moment you hit a breakpoint, that specific process pauses exactly the way it would locally. [pause short] Any real traffic it's serving pauses with it. [pause short] Even if you can reach it technically, [pause short] it doesn't change the fundamental problem. [pause short] A paused process can't serve requests, [pause short] and a customer-facing process can't afford that pause. [pause short]
+
+Second, don't assume that because you have logs, you don't need anything else. [pause short] Structured logs are very valuable, but they only tell you what a developer decided was worth writing down in advance. [pause short] A memory leak or a thread pool queue backing up rarely announces itself in a log line someone thought to add ahead of time. [pause short] Metrics, traces, and snapshots exist to answer the questions nobody anticipated needing to ask. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is skipping straight to a diagnostic tool without triaging first. [pause short] If you open dot net dash trace immediately on a hunch, [pause short] you might burn twenty minutes analyzing a C P U profile for a problem that turns out to be a database timeout. [pause short] Run the triage framework first so the tool you reach for is the right one for the actual failure. [pause short]
+
+The second mistake is shipping without structured logging or tracing. [pause short] You don't want to discover this gap during an incident. [pause short] Realizing mid-incident that a service has no correlation I Ds and no metrics leaves you with nothing but guesswork. [pause short] These things are prerequisites for production debugging, not optional extras. [pause short] They need to be in place before the incident happens. [pause short]
+
+The third mistake is restarting the process before capturing any diagnostic evidence. [pause short] The instinctive first move under pressure is to just restart it. [pause short] That often relieves the symptoms, but it also destroys any in-memory evidence. [pause short] It wipes away a growing heap or a stuck thread that a dump could have captured moments earlier. [pause short] If the situation allows it, capture a trace or a dump before you restart. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Use these tools whenever a live, running system is misbehaving and you cannot reproduce the problem locally. [pause short] This is the default state of any real production incident. [pause short] Use them whenever attaching an interactive debugger would pause a process serving real traffic. [pause short]
+
+You should also use them as a matter of routine, not just during incidents. [pause short] Dot net dash counters is cheap enough to check periodically as a health sanity check, [pause short] well before anything is visibly on fire. [pause short]
+
+As a rule of thumb, if you can reproduce the bug on your own machine on demand, reach for the debugger. [pause short] It's faster and gives you more detail. [pause short] But the moment the bug only shows up under real production conditions, [pause short] switch to this toolbox instead. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Local debugging means you pause and inspect. [pause short] It's free to do because nobody real is waiting. [pause short] Production debugging means you observe without pausing or capture one deliberate snapshot. [pause short] This is because real people are waiting the entire time. [pause short] Remember the triage order. [pause short] What changed, then what the graphs show, then which dependency is involved, [pause short] and only then reach for a tool. [pause short] Your toolbox is logs, traces, metrics, and snapshots, all riding on Event Pipe. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+You cannot attach an interactive, breakpoint-driven debugger to a live production process and expect it to keep serving real traffic normally. [pause short] Pausing execution pauses whatever real request is running on that thread. [pause short]
+
+Production debugging relies instead on non-invasive tools. [pause short] These include structured logs, Open Telemetry traces and metrics, [pause short] and the dot net diagnostics suite, which includes dot net dash trace, counters, dump, and G C dump. [pause short] All of these attach to an already running process without requiring it to pause. [pause short]
+
+Every investigation should start with the same triage framework. [pause short] Ask what changed recently, check the error rate and latency graphs, [pause short] and find which specific dependency or endpoint is implicated. [pause short] Do this before reaching for any specific diagnostic tool. [pause short]
+
+This framework and this toolbox are what we'll apply in the next few lessons to specific failure modes. [pause short] We'll look at memory leaks, high C P U, deadlocks, thread pool starvation, and database bottlenecks. [pause short] Finally, we'll do a full incident walkthrough tying all of it together. [pause short]
+
+That's the end of this lesson on debugging production issues. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

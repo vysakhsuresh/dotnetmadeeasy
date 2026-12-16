@@ -1,0 +1,191 @@
+Idempotency. [pause short] By the end of this lesson, [pause short] you'll know what idempotency means, [pause short] why messaging systems make it essential, [pause short] and the practical techniques you can use to make your code safe when the exact same message arrives more than once. [pause short]
+
+Let's start with a situation that happens all the time. [pause short] A customer clicks Pay Now. [pause short] Your background service successfully charges their card. [pause short] But as the service tries to tell the message broker that the work's finished, [pause short] the network glitches for half a second. [pause short] The message broker never gets that confirmation, [pause short] so it assumes your service crashed and sends the exact same payment request a second time. [pause short] Your service picks it up again, [pause short] and charges the customer's card a second time. [pause short] Nothing crashed, [pause short] no error was thrown, [pause short] every piece worked exactly as designed, [pause short] yet the customer was overcharged. [pause short]
+
+This isn't a rare glitch. [pause short] It's normal behavior in messaging systems. [pause short] The fix isn't trying to make network delivery perfect. [pause short] The fix is making your consumer not care how many times the same message shows up. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] An operation is idempotent if doing it once and doing it five times leaves the system in the exact same final state. [pause short] Not roughly the same state, [pause short] but completely identical. [pause short] If you look at the system afterwards, [pause short] you can't tell whether the operation ran once or five times. [pause short]
+
+Now for the technical definition. [pause short] In mathematics, [pause short] an operation is idempotent if applying it multiple times produces the exact same result as applying it once. [pause short] In software systems, [pause short] we focus on its effect on stored data, [pause short] rather than what value it returns. [pause short] For example, [pause short] setting an order's status to Shipped is idempotent. [pause short] Setting it to Shipped once or one hundred times leaves the order in the exact same Shipped state. [pause short] But incrementing a shipped counter by one isn't idempotent. [pause short] If you run that one hundred times, [pause short] the counter increases by one hundred. [pause short]
+
+Let's compare some common idempotent operations against non-idempotent ones. [pause short]
+
+Idempotent operations include setting an order status to Shipped, [pause short] updating a user's email address to a specific value, [pause short] deleting a specific database row by its ID, [pause short] performing an U P S E R T on a record using its key, [pause short] and using H T T P verbs like P U T and D E L E T E. [pause short]
+
+Non-idempotent operations include charging a customer's card for fifty dollars, [pause short] incrementing an item counter, [pause short] unconditionally inserting a new row with a fresh ID, [pause short] sending an email notification, [pause short] and using the H T T P P O S T verb unless you specifically design it otherwise. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+In messaging and event-driven systems, [pause short] services talk to each other without waiting around for immediate responses. [pause short] A producer sends a message, [pause short] and a consumer processes it when it's ready. [pause short] But that freedom comes with a trade-off in how message delivery works. [pause short]
+
+There are three theoretical delivery guarantees a system can offer. [pause short]
+
+First, at-most-once delivery. [pause short] This promises a message is delivered zero or one times, [pause short] never more. [pause short] It's achievable, [pause short] but if something fails, [pause short] messages can be silently lost. [pause short]
+
+Second, exactly-once delivery. [pause short] This promises a message is delivered and processed precisely one time. [pause short] This is extremely hard to guarantee across separate systems, [pause short] and most real message brokers don't support true exactly-once processing for custom consumer code. [pause short]
+
+Third, at-least-once delivery. [pause short] This promises a message is delivered one or more times, [pause short] and never silently dropped. [pause short] This is the pragmatic guarantee real message brokers actually provide. [pause short] Brokers would rather redeliver a message you already processed than risk losing one you missed. [pause short] That puts the responsibility on you to make sure your code is safe to run more than once. [pause short]
+
+Let's look at exactly how a duplicate message happens step by step. [pause short]
+
+First, the broker delivers a message to the consumer, [pause short] like charge fifty dollars for order eight eight three one. [pause short]
+
+Second, the consumer successfully processes it, [pause short] and the payment goes through. [pause short]
+
+Third, the consumer sends an acknowledgment back to the broker, [pause short] saying it handled message eight eight three one. [pause short]
+
+Fourth, the network drops that acknowledgment message. [pause short] The broker waits, [pause short] hears nothing back, [pause short] and assumes the message was never handled. [pause short]
+
+And fifth, the broker redelivers the exact same message. [pause short]
+
+Notice that nobody made a mistake here. [pause short] Every piece did what it was supposed to do under network failure. [pause short] That's why idempotency is the only guard protecting your customer from being charged twice. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at what happens with and without idempotency. [pause short]
+
+Without idempotency, [pause short] a message arrives, [pause short] charges fifty dollars, [pause short] and when redelivered, [pause short] charges fifty dollars again. [pause short] The customer ends up paying one hundred dollars for a fifty dollar order. [pause short]
+
+With idempotency, [pause short] the consumer checks if it's seen operation eight eight three one before. [pause short] The first time, [pause short] the answer's no, [pause short] so it charges fifty dollars and records the operation. [pause short] The second time, [pause short] the answer's yes, [pause short] so it skips the charge and returns success. [pause short] The total charged is fifty dollars, [pause short] exactly as expected. [pause short] Redelivery isn't the problem, [pause short] re-applying the side effect blindly is. [pause short]
+
+[pause long] How it works. [pause short]
+
+There are two main techniques to make operations idempotent. [pause short]
+
+The first technique uses an idempotency key with a processed operations table. [pause short]
+
+Every message carries a unique identifier called an idempotency key, [pause short] which is often a goo id created when the request was first made. [pause short]
+
+Here's the check-then-apply flow. [pause short]
+
+First, extract the idempotency key from the incoming message. [pause short]
+
+Second, check a database table of processed operations for that key. [pause short] If it's already there, [pause short] stop immediately and return success without repeating the work. [pause short]
+
+Third, if the key hasn't been seen before, [pause short] apply the side effect and record the key in the database table at the same time, [pause short] using a single database transaction. [pause short]
+
+Let's trace the code for this technique. [pause short]
+
+Inside an asynchronous method called Process Payment Message Async, [pause short] we start a database transaction using Begin Transaction Async. [pause short]
+
+Next, we query our Processed Operations table using Any Async to see if an entry already exists with message dot Idempotency Key. [pause short]
+
+If already processed is true, [pause short] we commit the transaction and return early, [pause short] skipping the payment step entirely. [pause short]
+
+If it hasn't been processed, [pause short] we call our payment gateway using Charge Async to charge the card. [pause short]
+
+Then, we add a new Processed Operation record containing the message dot Idempotency Key and the current U T C time to our database context. [pause short]
+
+Finally, we call Save Changes Async and commit the transaction. [pause short]
+
+To make this completely safe against concurrent runs, [pause short] the Idempotency Key column in the database must have a unique constraint. [pause short]
+
+The second technique uses natural idempotency with U P S E R T style operations. [pause short]
+
+Sometimes you don't need a tracking table if you phrase the database update naturally. [pause short]
+
+For example, running an U P D A T E statement that increments Shipped Item Count by one isn't idempotent, [pause short] because running it twice adds two. [pause short]
+
+But running an U P D A T E statement that sets Status equals Shipped is naturally idempotent, [pause short] because setting status to Shipped once or five times gives the exact same result. [pause short]
+
+You can also use an U P S E R T statement, [pause short] like I N S E R T O N C O N F L I C T D O U P D A T E in PostgreSQL, [pause short] or M E R G E in Sequel Server. [pause short] This inserts a row if it's missing, [pause short] or updates it with the final intended value if it already exists, [pause short] giving you the exact same state either way. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's compare a vulnerable message handler with an idempotent one. [pause short]
+
+In the vulnerable version, [pause short] the handler finds an order by its ID, [pause short] increments its Shipped Count property directly, [pause short] calls an email service to send a shipped email, [pause short] and saves changes. [pause short] If this message gets redelivered, [pause short] the count increases again and another email is sent. [pause short]
+
+In the idempotent version, [pause short] the handler finds the order, [pause short] then immediately checks if order dot Status equals Order Status dot Shipped. [pause short] If it's already Shipped, [pause short] it returns early without doing anything. [pause short] If not, [pause short] it sets order dot Status to Order Status dot Shipped, [pause short] enqueues an Order Shipped Event to an outbox, [pause short] and saves changes. [pause short]
+
+Checking the status directly provides a natural idempotency check without needing a separate table. [pause short] Moving the email step out of the handler and into an outbox also prevents duplicate emails. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Idempotency keys are also widely used in web A P Is where clients might retry timed-out requests, [pause short] such as checkout endpoints. [pause short]
+
+In an A S P dot net Core controller method called Charge Async, [pause short] we accept an Idempotency Key header and a Charge Request body. [pause short]
+
+First, we check our Charge Results database table to see if an entry with this idempotency key already exists. [pause short]
+
+If it exists, [pause short] we immediately return an O K response with the existing result formatted using To Response, [pause short] without calling the payment gateway again. [pause short]
+
+If it doesn't exist, [pause short] we call our payment gateway using Charge Async, [pause short] record a new Charge Result in the database containing the idempotency key, charge ID, and amount, [pause short] save changes, [pause short] and return an O K response with the charge ID. [pause short]
+
+This is how services like Stripe handle payments. [pause short] If a client loses connection or times out and retries, [pause short] the server sees the repeated key and safely returns the original response without charging again. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a light switch versus a tally counter. [pause short]
+
+Flipping a light switch to the ON position is idempotent. [pause short] Flip it once, [pause short] and the room lights up. [pause short] Flip it four more times towards ON, [pause short] and the room stays lit in the exact same state. [pause short] Looking at the room, [pause short] you can't tell if the switch was flipped once or five times. [pause short]
+
+A tally counter at a museum door is the opposite. [pause short] Every press adds one to the total count. [pause short] That's great for counting visitors, [pause short] but it's not idempotent. [pause short] Treating a tally counter operation like a light switch operation is how duplicate messages turn into double charges. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why a database unique constraint is required for deduplication, [pause short] not just an application check. [pause short]
+
+First, a simple check-then-insert code pattern has a race condition. [pause short] If two redelivered copies of a message arrive at two consumer instances at the same time, [pause short] both instances might query the database, [pause short] both see that the key hasn't been saved yet, [pause short] and both proceed to charge the card. [pause short]
+
+Second, adding a unique constraint on the Idempotency Key database column solves this race condition. [pause short] When two consumers try to insert the same key concurrently, [pause short] the database engine forces one insert to fail with a constraint violation. [pause short] The losing consumer catches that exception and safely treats it as already processed. [pause short]
+
+Third, the database's own transaction atomicity guarantees do the heavy lifting here. [pause short] You don't need complex distributed locking across servers, [pause short] just standard database single-instance A C I D rules. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let me clear up two common misunderstandings about idempotency. [pause short]
+
+First, idempotency doesn't mean an operation has no side effects. [pause short] It means side effects don't accumulate when repeated. [pause short] Changing an order status to Shipped changes database data, [pause short] but repeating it doesn't change data further. [pause short]
+
+Second, returning the exact same response body doesn't mean an operation is idempotent, [pause short] and returning a slightly different response doesn't mean it isn't. [pause short] Idempotency is strictly about the operation's effect on stored system state, [pause short] not surface-level response formatting like timestamp fields. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let's look at three mistakes to avoid. [pause short]
+
+The first mistake is keeping processed IDs in application memory, [pause short] such as a Hash Set of strings. [pause short] In-memory sets disappear when the application restarts, [pause short] and they don't work when you scale out to multiple server instances. [pause short] Processed operation keys must be stored in a shared database table. [pause short]
+
+The second mistake is checking for duplicates and saving the result as separate steps without a transaction or database constraint. [pause short] This leaves a race window open for concurrent duplicate messages. [pause short] Always check and record the key within a single database transaction backed by a unique constraint. [pause short]
+
+The third mistake is generating a brand new idempotency ID on every retry attempt inside the handler itself. [pause short] If you create a new goo id on every attempt, [pause short] every redelivery looks new and bypasses deduplication. [pause short] The idempotency key must be generated once by the original sender and passed along unchanged on every retry. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use idempotency for every message consumer running on at-least-once message queues, [pause short] because redeliveries are standard behavior. [pause short]
+
+Use it on H T T P endpoints that clients might retry, [pause short] such as checkout and payment A P Is. [pause short]
+
+Prefer natural idempotency like status flags and U P S E R T operations when possible, [pause short] because they don't need an extra tracking table. [pause short]
+
+Use explicit idempotency key tables when operations can't be made naturally idempotent, [pause short] like charging a payment card. [pause short]
+
+You can skip extra deduplication machinery for operations that are already harmless to repeat, [pause short] such as read-only queries or deleting rows that are already gone. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Idempotent means once or five times, [pause short] the end state is identical. [pause short]
+
+At-least-once delivery means message brokers redeliver duplicates rather than losing messages. [pause short]
+
+Idempotency keys and deduplication tables ask, [pause short] have I done this exact operation before? [pause short]
+
+Natural idempotency phrases the update so repeating it changes nothing. [pause short]
+
+Remember, [pause short] receiving a duplicate message isn't the bug, [pause short] applying its side effect blindly is. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+An operation is idempotent if applying it any number of times leaves the system in the exact same state as applying it once. [pause short]
+
+Real message brokers provide at-least-once delivery, [pause short] so redelivered messages are normal and expected. [pause short]
+
+Checking an idempotency key against a processed operations table with a unique database constraint lets a consumer safely skip duplicates. [pause short]
+
+U P S E R T operations and status updates are naturally idempotent, [pause short] while counters and unconditional inserts aren't. [pause short]
+
+Making your consumers idempotent is a vital requirement for reliable messaging systems. [pause short]
+
+That's the end of this lesson on idempotency. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

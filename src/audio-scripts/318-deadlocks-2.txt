@@ -1,0 +1,135 @@
+Finding deadlocks in production. [pause short] By the end of this lesson, you'll know how to confirm a deadlock in a live program where you can't step through the code, [pause short] using a process dump and the S O S debugging extension, [pause short] and how to tell a real deadlock apart from thread pool starvation. [pause short]
+
+In an earlier lesson, you learned what a deadlock is and why it happens. [pause short] You saw the two classic shapes in full, [pause short] the two-lock ordering deadlock, [pause short] and the sync-over-async deadlock built on a captured Synchronization Context. [pause short] On your own machine, you can usually make that bug happen again while watching it under a debugger. [pause short] In production, on a real server, you usually can't. [pause short]
+
+Imagine a live service that's suddenly gone completely unresponsive. [pause short] Requests come in, hang there, and never return. [pause short] There's no exception, no crash, and nothing in the logs pointing anywhere useful. [pause short] You strongly suspect a deadlock. [pause short] The trouble is, you can't attach an interactive debugger with breakpoints to a live production process the way you learned for local debugging. [pause short] And even if you technically could, the deadlock has already happened by the time you'd get there. [pause short] Everything is frozen, so there's no line of code moving forward to put a breakpoint on. [pause short]
+
+This lesson is all about closing that gap. [pause short] We'll look at how you actually confirm a deadlock happened in a process you can't step through. [pause short] Just as important, we'll look at how to tell a real deadlock apart from thread pool starvation, which you'll meet in full in the next lesson. [pause short] Both produce the exact same symptom where everything seems to hang, [pause short] yet they happen for completely different reasons. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the plain explanation. [pause short] Diagnosing a live deadlock means taking a frozen snapshot of a hung process's entire state. [pause short] That snapshot captures every thread, every call stack, meaning the trail of methods each thread was running, and every lock currently being held. [pause short] Then you read that snapshot afterward to find the exact cycle of threads waiting on each other. [pause short] You're not watching the deadlock happen live. [pause short] You're photographing the aftermath, and reconstructing the scene from that photograph. [pause short]
+
+Now let's put the technical terms on it. [pause short] That snapshot is called a process dump. [pause short] It's a complete, point-in-time capture of a running program's memory. [pause short] For a dot net application, it includes every managed thread's call stack, every object sitting on the memory heap, and the C L R's own internal notes about locks and synchronization objects. [pause short]
+
+To capture that snapshot, we use a tool called dot net dump. [pause short] It belongs to the same family of diagnostics tools as dot net trace and dot net counters, which you saw in earlier lessons. [pause short] You use dot net dump to grab the snapshot from the running process, [pause short] and then you analyze it afterward using S O S. [pause short] S O S is the C L R's own debugging extension. [pause short] Unlike a generic memory viewer that only sees raw bytes, S O S understands dot net's managed threads, stacks, and lock objects well enough to answer questions about what your C sharp code was doing. [pause short]
+
+Here's an honest and helpful difference from what you learned earlier about production tracing. [pause short] Normally, you can't just pause a live production process to inspect it, because pausing drops real user traffic. [pause short] A genuinely deadlocked process is the one situation where that worry mostly disappears. [pause short] If the threads serving requests are already permanently stuck, they aren't making any progress anyway. [pause short] Capturing a dump doesn't cost you work those threads were still doing. [pause short] That's why running dot net dump collect is a safe, standard first move the moment you suspect a real hang. [pause short] You aren't interrupting healthy work. [pause short] You're documenting work that had already stopped. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The core problem is that by the time you're paged, the moment has already passed. [pause short] Interactive debugging works wonderfully when you can reproduce the exact timing that causes a deadlock, on demand, on your own laptop. [pause short] Production deadlocks are rarely that cooperative. [pause short] They often depend on a tiny, rare timing window under real concurrent traffic that never shows up when you try to repeat it locally. [pause short] By the time an alert fires and an engineer logs in to look at the system, the deadlock has already formed. [pause short] There's no option to step forward one line, because nothing is stepping forward at all, forever. [pause short]
+
+The solution is to freeze the whole picture, and then read it offline. [pause short] Instead of trying to catch the deadlock in the act as it forms, dot net dump grabs everything at once, after the fact. [pause short] It captures every thread's exact call stack and the C L R's record of which synchronization objects are held by which thread. [pause short] You can then inspect that snapshot calmly on your own machine, offline, without the original process even needing to stay running. [pause short] The investigation and the live incident are separated in time, [pause short] which is exactly what an unrepeatable live hang demands. [pause short]
+
+[pause long] The big picture, deadlock versus thread pool starvation. [pause short]
+
+Before we touch any commands, it's worth settling one distinction up front. [pause short] This is the single most common misdiagnosis in this area, and the next lesson builds right on top of it. [pause short] To a user waiting on a web page or an A P I call, both a real deadlock and thread pool starvation look identical. [pause short] The request goes in, and it never comes back. [pause short] Yet they aren't the same failure, they don't share a root cause, and they don't share a fix. [pause short]
+
+Let's look at a genuine deadlock first, which is what this lesson covers. [pause short] Here, specific threads are permanently blocked. [pause short] Each one is waiting on a lock or monitor that another one of them is holding. [pause short] It's a real circular wait. [pause short] Those hung requests will never recover on their own, not in a second, and not in an hour. [pause short] Meanwhile, plenty of other threads in the app may be completely free and healthy the whole time. [pause short] You confirm a genuine deadlock by finding an actual cycle inside a process dump. [pause short]
+
+Now compare that with thread pool starvation, which comes up in the next lesson. [pause short] Remember that the thread pool is dot net's shared group of worker threads that pick up incoming work. [pause short] In starvation, no thread is waiting on any other thread's lock. [pause short] There just aren't enough free worker threads available to clear the backlog of queued work. [pause short] Requests get very slow or time out, [pause short] yet they do eventually complete once a worker thread frees up. [pause short] Genuine progress is still happening, even if it's painfully slow. [pause short] Starvation affects everything competing for the thread pool across the board, not just two specific threads. [pause short] And you confirm it by watching Thread Pool numbers with dot net counters, rather than digging through a dump. [pause short]
+
+Here's the one-sentence version worth memorizing. [pause short] A deadlock is threads waiting on each other, [pause short] while starvation is threads waiting for a free worker thread that isn't there yet. [pause short] In starvation, no thread is being held hostage by another thread's lock. [pause short] There's no cycle to find, because there's nothing circular going on. [pause short]
+
+[pause long] How it works, capturing and reading a dump. [pause short]
+
+Let's trace the six steps that take you from noticing something is hung to confirming a cycle with real evidence. [pause short]
+
+Step one is noticing the signature. [pause short] Requests are hanging, health checks, which tell your hosting system whether the app is healthy, start failing, and yet C P U usage sits near idle. [pause short] Near-zero C P U alongside hanging requests is the classic clue. [pause short] Think back to the high-C P U problem from an earlier lesson. [pause short] A busy loop burns C P U cycles non-stop. [pause short] A deadlock burns nothing at all, because the blocked threads are asleep, waiting, and not executing any instructions. [pause short]
+
+Step two is capturing a dump before you restart anything. [pause short] You run the command dot net dump collect, with the dash p flag followed by the process I D. [pause short] That writes a full memory snapshot of the process to a dump file on disk. [pause short] It's the same rule you saw earlier for production emergencies, capture the evidence before restarting the service. [pause short]
+
+Step three is loading the dump offline. [pause short] You run dot net dump analyze, followed by the path to your dump file. [pause short] That opens an interactive S O S session against your frozen snapshot. [pause short] Once the dump is saved, the original server process can be restarted or even killed to get users back online. [pause short] The dump file is completely self-contained. [pause short]
+
+Step four is listing the threads and inspecting each one's stack. [pause short] Inside the S O S prompt, you type the threads command to list every managed thread in the dump. [pause short] You can switch to a particular thread and run C L R stack. [pause short] That shows the exact chain of methods where that thread was stopped, [pause short] and very often the specific call where it tried to grab a lock and got stuck. [pause short]
+
+Step five is finding who owns what. [pause short] You run the sync block command, written syncblk. [pause short] That lists every active sync block in the process. [pause short] A sync block is the C L R's internal record behind a lock. [pause short] The command shows each lock currently held, which thread owns it, and which threads are waiting in line for it. [pause short] This is the single most direct way to confirm a deadlock, because it spells out ownership and waiting relationships directly, instead of making you guess from separate stack traces. [pause short]
+
+Step six is confirming the cycle. [pause short] You check whether the waiting forms a closed loop. [pause short] If sync block shows Thread A waiting on a lock owned by Thread B, [pause short] and Thread B waiting on a lock owned by Thread A, [pause short] that's the exact circular wait you learned about earlier. [pause short] Only now, it's confirmed from real captured evidence, not guessed from a hunch. [pause short]
+
+[pause long] A simple example, reading a sync block output. [pause short]
+
+On the page, you'll see a simplified example of what the sync block command prints when a two-lock deadlock is frozen inside a dump. [pause short] Exact column names and formatting vary a bit between versions of S O S, [pause short] yet the information it surfaces is always the same. [pause short]
+
+You start by typing syncblk at the S O S prompt. [pause short] It prints a table with columns for Index, SyncBlock, MonitorHeld, Recursion, Owning Thread, Object, and Waiters. [pause short]
+
+In our example, there are two rows. [pause short] Row two has MonitorHeld set to one, Recursion set to zero, Owning Thread listed as Thread A with its hex I D, an Object address, and Thread B listed under Waiters. [pause short] Row three also has MonitorHeld set to one, Recursion set to zero, Owning Thread listed as Thread B with its hex I D, a second Object address, and Thread A listed under Waiters. [pause short]
+
+Just from those two rows, you can already see the standoff. [pause short] Thread A owns the first lock, and Thread B is waiting for it. [pause short] Thread B owns the second lock, and Thread A is waiting for it. [pause short]
+
+Next, the example switches focus to Thread A using the set thread command with Thread A's I D, [pause short] and runs C L R stack. [pause short] The stack trace shows Thread A sitting inside a method called Transfer From Account X To Y, [pause short] parked at System dot Threading dot Monitor dot Enter. [pause short] That's the method C sharp calls behind the scenes for a lock statement, and Thread A is blocked right there, waiting for the second lock. [pause short]
+
+Then the example switches focus to Thread B with set thread, and runs C L R stack again. [pause short] Thread B's stack shows it's inside Transfer From Account Y To X, [pause short] also parked permanently at Monitor dot Enter, waiting for the first lock. [pause short]
+
+Look at what that gives you. [pause short] Each thread is parked inside Monitor dot Enter forever, waiting for a lock the other thread will never release. [pause short] This is the confirmed circular-wait signature. [pause short] It isn't a guess based on the app feeling stuck. [pause short] You're reading it straight off frozen, real evidence. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Picture a live inventory service. [pause short] Its health probe starts failing on and off, and support reports that certain order-processing requests never finish. [pause short] There's no timeout, no error message, and those specific requests never recover. [pause short] At the same time, other endpoints on the very same server keep working fine. [pause short] That immediately rules out a full process crash or the server running out of resources. [pause short]
+
+Following our workflow, an engineer runs dot net dump collect against the hung instance before restarting it, [pause short] and then opens the file offline with dot net dump analyze. [pause short] Running sync block shows exactly two threads holding each other's locks. [pause short] Tracing those threads back through C L R stack points to a recent code change. [pause short] A new reserve-stock code path and an older release-stock code path both grab the same two per-warehouse locks, [pause short] only in the opposite order. [pause short]
+
+That's the exact two-lock ordering bug you learned about earlier. [pause short] It slipped past testing because it only triggers under a very rare concurrent timing window. [pause short] The fix is the same one you already know, making sure both paths always take locks in the same order. [pause short] Still, finding it in production required this dump-analysis workflow, not a local debugger, because nobody could reproduce the bug on demand. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a process dump as a crime-scene photograph, rather than a stakeout. [pause short] You weren't sitting there watching the standoff form. [pause short] There was no live surveillance running the moment things went wrong. [pause short] What you have instead is one sharp, detailed photograph of the frozen scene, taken right after the fact. [pause short] It shows every person's exact position, what's in each person's hands, and who's facing whom. [pause short]
+
+A process dump is that photograph. [pause short] And the sync block output is like a caption printed underneath it, listing who's holding what and who's reaching for what. [pause short] Once you have that caption, tracing the loop is straightforward. [pause short] This person is reaching for what that person is holding, and that person is reaching for what the first person is holding. [pause short] You don't need to have watched the argument start. [pause short] The photograph alone proves the standoff exists. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+When you run dot net dump collect, it relies on the operating system's own native snapshot feature. [pause short] On Linux, that's the C L R's create dump mechanism, and Windows and macOS have matching mechanisms of their own. [pause short] Together, they copy the process's entire memory image at one instant, including all stacks, the managed heap, and information about loaded modules. [pause short]
+
+Here's the catch. [pause short] On its own, that raw memory image is just a giant pile of bytes. [pause short] Raw bytes have no idea what a C sharp thread or a lock even is. [pause short] That's where S O S steps in. [pause short] S O S is a C L R-aware extension that knows how to walk through those raw bytes and rebuild the managed picture from them. [pause short] It matches native operating-system threads back to managed dot net threads, [pause short] reconstructs each thread's C sharp call stack, [pause short] and reads the C L R-level sync blocks, which are the internal data structures backing every lock statement, to see who owns what. [pause short]
+
+Dot net dump analyze is the harness that loads the dump file and hosts those S O S commands interactively. [pause short] That's why threads, C L R stack, and sync block work identically whether the dump was taken five seconds ago or last week. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two mix-ups that catch people out all the time. [pause short]
+
+First, everything is hanging, so it must be a deadlock. [pause short] Not necessarily. [pause short] As we saw in the big picture, hanging requests are also the main symptom of thread pool starvation. [pause short] That has a completely different root cause and a completely different fix. [pause short] The only way to tell them apart is to actually look. [pause short] A dump showing a genuine cycle in sync block confirms a deadlock. [pause short] On the other hand, a dump showing lots of threads not doing anything in particular, paired with dot net counters showing a big, growing queue of waiting work in the Thread Pool, points to starvation instead. [pause short]
+
+Second, zero percent C P U always confirms a deadlock. [pause short] Again, not quite. [pause short] Zero percent C P U only confirms that threads aren't executing instructions, not why they stopped. [pause short] Near-idle C P U fits a genuine deadlock, [pause short] yet it equally fits starvation where threads have no work assigned to run, [pause short] or even a perfectly healthy process waiting on slow external input and output, like a distant database, with nothing broken at all. [pause short] C P U usage narrows down the list of suspects, [pause short] while only sync block and a confirmed cycle actually prove a deadlock happened. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let's look at three mistakes engineers often make during a real hang. [pause short]
+
+Mistake one is restarting the hung process before capturing a dump. [pause short] It's the most natural instinct in an outage. [pause short] Kill the process and restart it, and users get relief right away. [pause short] The problem is that restarting destroys the only evidence that could prove what actually happened, or rule out a deadlock in favor of something else. [pause short] Whenever operations allow, run dot net dump collect first. [pause short] Because the stuck threads weren't making progress anyway, taking a quick snapshot costs you almost nothing you weren't already losing. [pause short]
+
+Mistake two is assuming it's a deadlock and searching the whole codebase for lock statements before confirming anything. [pause short] People sometimes spend an hour reading every lock block in a massive project, hunting for a possible ordering bug, just because the app hung. [pause short] Confirm it with a dump and sync block first. [pause short] Within minutes, it tells you whether a cycle exists at all. [pause short] And if one does, it points straight to the exact objects and threads involved, turning a blind search across the whole codebase into a quick, targeted fix. [pause short]
+
+Mistake three is not knowing dot net dump exists, and trying to attach an interactive debugger to a production container instead. [pause short] When all you've used is your local development debugger, it's tempting to reach for it in production. [pause short] Even when you can connect it, a debugger gives you no way to rewind time to the moment the deadlock formed, and attaching it pauses the process. [pause short] Reach for dot net dump whenever you suspect a hang. [pause short] It's built specifically for this kind of non-interactive, after-the-fact investigation. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use this workflow whenever specific requests hang indefinitely with no error, no timeout, and no recovery, [pause short] and do it before restarting the affected process whenever you can. [pause short] Run it alongside a quick check of your Thread Pool numbers in dot net counters. [pause short] Both checks are cheap to run together, and side by side they cleanly separate a real deadlock from thread pool starvation instead of leaving you guessing. [pause short]
+
+On the other hand, a process dump isn't the right first tool when requests are just slow, yet still eventually finish. [pause short] That pattern of still making progress, just too slowly, points toward thread pool starvation or a database bottleneck, rather than a permanent deadlock. [pause short]
+
+Here's a handy rule of thumb. [pause short] A confirmed deadlock never recovers on its own. [pause short] If you wait five more minutes and the exact same requests are still hung, and a fresh dump still shows the exact same threads stuck in the same place, [pause short] that persistence is strong evidence of a real cycle, rather than a temporary backlog that starvation would eventually chew through. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Can't reproduce a hang live on your laptop? [pause short] Freeze the whole production process instead. [pause short] Capture it with dot net dump collect, [pause short] then read it calmly offline with dot net dump analyze. [pause short]
+
+Keep the three S O S commands straight in your head. [pause short] Threads tells you who's in the building. [pause short] C L R stack tells you what each one was doing when time froze. [pause short] Sync block tells you who's holding what, and who's waiting for it. [pause short]
+
+A deadlock means a real cycle in sync block, threads waiting on each other that never recover. [pause short] Starvation means no cycle at all, just not enough free worker threads, which eventually recovers as threads free up. [pause short] And always remember to capture the dump before you restart, [pause short] because stuck threads aren't losing you anything by staying frozen for a few extra seconds. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+You can't step through a production deadlock the way you step through local examples. [pause short] By the time you notice the outage, the standoff has already formed, and nothing is moving forward to step through. [pause short]
+
+Dot net dump collect captures a full snapshot of a live or hung process's threads, call stacks, and sync blocks. [pause short] Dot net dump analyze loads that snapshot offline so you can inspect it interactively with S O S, the C L R's debugging extension. [pause short]
+
+Inside S O S, the threads command lists every managed thread, C L R stack shows where a specific thread froze, and sync block shows who owns each lock and who's waiting on it. [pause short] That gives you direct, evidence-based proof of a circular wait. [pause short]
+
+Because hung threads aren't making progress anyway, capturing a dump before restarting a suspected deadlocked process costs you almost nothing, [pause short] while saving the only evidence that can confirm what really happened. [pause short]
+
+Finally, hold onto the distinction that matters most. [pause short] A genuine deadlock is a confirmed cycle of threads waiting on each other's locks, and it never recovers on its own. [pause short] Thread pool starvation produces the exact same symptom where everything seems to hang, yet there's no cycle at all, just too few free worker threads to keep up, and it does eventually recover as capacity frees up. [pause short] Same symptom, opposite root cause, and opposite fix. [pause short]
+
+That's the end of this lesson on finding deadlocks in production. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

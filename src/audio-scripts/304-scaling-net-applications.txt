@@ -1,0 +1,167 @@
+Scaling dot net applications. [pause short] By the end of this lesson, you'll understand what changes when an application moves from running on a single machine to running across many instances at once, [pause short] why statelessness is essential, [pause short] how auto-scaling works, [pause short] and why distributed systems patterns become mandatory. [pause short]
+
+Making one instance fast is a different problem from running twenty instances at once, [pause short] and running many instances changes what your code is allowed to assume about itself. [pause short] Earlier, in Part four, you learned how to squeeze more work out of a single process using the ThreadPool and async patterns. [pause short] That work is valuable, but every single machine has a limit. [pause short] Eventually, one process runs out of C P U cores, memory, or raw capacity, no matter how well written it is. [pause short]
+
+Cloud-native scaling asks a different question entirely. [pause short] Not how to make one instance faster, but how to run many copies of your app at once, and spread load across all of them. [pause short] That shift changes more than deployment settings, [pause short] it changes how you write your code. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short version. [pause short] When an app can't handle its current load, there are exactly two directions to go. [pause short] Make the one machine it's running on bigger, or run more copies of it side by side and split the work between them. [pause short] The first is vertical scaling. [pause short] The second is horizontal scaling. [pause short]
+
+Now for the technical definition. [pause short] Vertical scaling, also called scaling up, increases the C P U, memory, or other resources given to a single running instance of an app. [pause short] Horizontal scaling, also called scaling out, increases the number of running instances of an app, using a load balancer to spread incoming traffic across all of them. [pause short]
+
+Let's compare the two in detail. [pause short]
+
+With vertical scaling, you have one instance made bigger with more C P U and R A M. [pause short] It's simple mentally because you don't need distribution logic. [pause short] But there's a hard ceiling, because even the largest machine has a limit. [pause short] Resizing usually requires downtime or a restart. [pause short] And a single point of failure stays a single point of failure. [pause short]
+
+With horizontal scaling, you have many instances of the same size, running side by side. [pause short] A load balancer spreads traffic across all of them. [pause short] There's no hard single-machine ceiling because you can just add more instances. [pause short] It's elastic, so you can scale out and back in as real load changes. [pause short] But it requires your app to be stateless, which is the core point of this lesson. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why horizontal scaling exists, we have to look at the limits of vertical scaling. [pause short]
+
+Vertical scaling is the intuitive first move. [pause short] If your app is slow, give it a bigger machine. [pause short] It works for a while, but runs into two hard limits. [pause short] First, there's a physical and financial ceiling. [pause short] At some point, no larger machine exists, or the ones that do become wildly expensive. [pause short] Second, vertical scaling isn't elastic. [pause short] Resizing a running machine's C P U or R A M typically takes real downtime or a restart. [pause short] It's not something you can do automatically for a five-minute traffic spike. [pause short]
+
+Horizontal scaling solves both problems elastically. [pause short] There's no hard ceiling because you're adding ordinary-sized machines, not waiting for a supercomputer to exist. [pause short] And it's elastic. [pause short] Starting a new container instance takes seconds, not a maintenance window. [pause short] The number of instances can track real demand in real time, scaling out when traffic spikes and scaling back in when it drops, without interrupting machines already serving users. [pause short] This is why horizontal scaling is the primary approach in cloud-native design, and why containers are such a great fit, since container images are made to be launched as identical, disposable copies. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how one fast instance compares to many instances sharing load. [pause short]
+
+In Part four, the focus was on the ThreadPool and high-throughput async code, making one instance handle load well. [pause short] In this lesson, the focus is horizontal scaling and load balancing, running many instances at once. [pause short] Both matter and they work together. [pause short] A well-built cloud-native system makes each individual instance use its resources efficiently, while running many of those efficient instances side by side. [pause short]
+
+[pause long] How it works. [pause short]
+
+Statelessness is what makes horizontal scaling safe. [pause short]
+
+Horizontal scaling only works correctly under one non-negotiable condition. [pause short] Your app must be stateless. [pause short] A stateless instance keeps no data in memory that only it knows about between requests. [pause short] Every request should be servable correctly by any instance, not just the one that handled the user's previous request. [pause short]
+
+Let's see why state breaks horizontal scaling in three steps. [pause short]
+
+First, a user's first request hits Instance A. [pause short] Instance A stores something in its own process memory, like session data or an entry in its own I Memory Cache from lesson two hundred and sixty-five, that only Instance A knows about. [pause short]
+
+Second, the load balancer routes the user's second request to Instance B. [pause short] There's no guarantee the next request goes back to Instance A, and a load balancer shouldn't need to stick users to one instance. [pause short]
+
+Third, Instance B has never heard of what Instance A stored. [pause short] The user's session seems to vanish, or a cached value Instance A already computed gets computed all over again on Instance B. [pause short] Instance B's in-process memory is a completely separate island from Instance A's. [pause short]
+
+As lesson two hundred and sixty-five pointed out, I Memory Cache is scoped to one running process. [pause short] The moment you scale to multiple instances behind a load balancer, each instance's I Memory Cache becomes its own isolated island. [pause short] The fix isn't avoiding horizontal scaling. [pause short] The fix is externalizing state so every instance reads and writes to the exact same shared place. [pause short]
+
+Let's contrast instance-local state with externalized shared state. [pause short]
+
+Instance-local state breaks horizontal scaling. [pause short] This includes in-memory session state stored on one instance, I Memory Cache entries only that instance knows about, and any sticky assumption about which instance a user talks to. [pause short]
+
+Externalized shared state is the correct fix. [pause short] This includes using I Distributed Cache from lesson two hundred and sixty-six as a shared cache every instance reads and writes, applying the data-specific caching strategies from lesson two hundred and eighty against that shared store, and persisting session or user state in a shared database or distributed store instead of process memory. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the exact same product lookup method written two ways. [pause short] One breaks under horizontal scaling, and the other is safe under any number of instances. [pause short]
+
+In the unsafe version, we have a Product Service class taking App Db Context and I Memory Cache. [pause short] Its Get Async method receives an id and calls cache dot Get Or Create Async with the key product colon id. [pause short] Inside, it sets a sliding expiration of ten minutes using Time Span dot From Minutes, and calls db dot Products dot Find Async. [pause short] This breaks the moment you run more than one instance, because each instance builds its own separate copy of this cache, and a write that invalidates the cache on Instance A never reaches Instance B. [pause short]
+
+In the safe version, Product Service takes App Db Context and I Distributed Cache instead. [pause short] Its Get Async method receives an id and first calls cache dot Get String Async with the key product colon id. [pause short] If a cached string is found, it deserializes and returns the product using Jason Serializer dot Deserialize. [pause short] If not found in cache, it fetches the product from the database using db dot Products dot Find Async. [pause short] If the product exists, it serializes it with Jason Serializer dot Serialize and saves it to the shared cache using cache dot Set String Async, setting a sliding expiration of ten minutes in Distributed Cache Entry Options. [pause short] Finally, it returns the product. [pause short]
+
+Every instance reads from and writes to the same shared store from lesson two hundred and sixty-six, so it doesn't matter which instance served the previous request. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let me show you how scaling works during a flash sale for an order and payment A P I. [pause short]
+
+Normally, the service runs three instances, handling routine traffic comfortably. [pause short] A flash sale is announced, and request volume surges to fifteen times normal within minutes. [pause short] Because the service is stateless, order data lives in the shared database, cart and session data lives in a distributed cache from lesson two hundred and sixty-six, and nothing important lives only in one instance's memory. [pause short]
+
+The platform's auto-scaler responds by starting more identical instances, and the load balancer immediately starts routing traffic across all of them. [pause short] No instance needs to know it's now one of twenty instead of one of three. [pause short] Each instance just handles whichever requests the load balancer sends it. [pause short]
+
+When the sale ends and traffic drops back to normal, the auto-scaler scales the instance count back down safely, because no single instance held anything another instance or future instance might need. [pause short]
+
+[pause long] Auto-scaling. [pause short]
+
+Let's talk about how auto-scaling decides when to add or remove instances. [pause short]
+
+Horizontal scaling's elasticity is usually driven automatically by an auto-scaler, which watches signals and adjusts the instance count to match demand. [pause short]
+
+Let's go through the four common triggers. [pause short]
+
+First, C P U utilization. [pause short] This measures the average C P U usage across running instances, scaling out when usage is consistently high and scaling in when it's low. [pause short]
+
+Second, memory utilization. [pause short] This measures memory pressure across instances in the exact same way. [pause short]
+
+Third, request queue depth. [pause short] This measures how many requests are waiting to be handled, giving a direct signal that current capacity isn't keeping up. [pause short]
+
+Fourth, custom application metrics. [pause short] These are domain-specific signals your app exposes, such as pending orders in a processing queue, driving scale decisions tailored to what actually matters for your specific workload. [pause short]
+
+Whichever signal drives it, the mechanism compares the current value against a configured target threshold, adding or removing running instances to maintain balance. [pause short] This is only safe to do automatically because a stateless instance can be created or destroyed at any moment without needing to migrate state off it first. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a bank with teller windows. [pause short]
+
+Vertical scaling is like replacing a bank's single teller with one extraordinarily fast super-teller. [pause short] That helps for a while, until you hit the physical limit of how fast one person can work. [pause short]
+
+Horizontal scaling is like opening more teller windows, each staffed by an ordinary, interchangeable teller, with a line manager directing customers to open windows. [pause short] That line manager is your load balancer. [pause short] You can open or close windows as the line grows or shrinks. [pause short]
+
+This only works if every teller looks at the same central bank ledger, rather than keeping customer account balances in a private notebook in their own drawer. [pause short] If Teller Three wrote down your updated balance in a private notebook, and your next visit goes to Teller Seven, Teller Seven has no idea what happened. [pause short] That private notebook is what in-process memory and I Memory Cache become when you have multiple instances, while the central ledger is what I Distributed Cache and a shared database provide. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Here is where distributed system patterns suddenly become mandatory. [pause short]
+
+Part nine taught you idempotency in lesson two hundred and ninety, retries in lesson two hundred and ninety-one, and eventual consistency in lesson two hundred and ninety-five. [pause short] Once your app runs as more than one instance, these stop being optional design ideas and become facts about how your system operates every day. [pause short]
+
+Let me trace why multiple instances make these patterns necessary in three steps. [pause short]
+
+First, receiving the exact same logical request twice becomes routine. [pause short] A client retries a request that timed out using the pattern from lesson two hundred and ninety-one, but the load balancer sends the retry to a different instance than the original. [pause short] Both instances are healthy and neither did anything wrong. [pause short]
+
+Second, without idempotency, that retry causes a double charge or duplicate order. [pause short] Using an idempotency key checked against a shared deduplication table, as covered in lesson two hundred and ninety, ensures that processing a request on two different instances is completely safe. [pause short]
+
+Third, eventual consistency happens whether you designed for it or not. [pause short] Once state lives in a shared cache or database, there's a brief window where different instances or different reads might temporarily see different data, which is the trade-off lesson two hundred and ninety-five explained how to handle. [pause short]
+
+A single instance handling one request at a time never has to worry about another copy of itself handling a retry simultaneously. [pause short] But with multiple instances, that's a daily reality under real user traffic. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, thinking scaling is just an infrastructure or DevOps concern. [pause short] It's tempting to think horizontal scaling is managed entirely by the platform team without affecting code. [pause short] But statelessness is an application design decision. [pause short] Whether your app can safely scale horizontally depends on where your code stores state. [pause short]
+
+Second, confusing Part four's throughput work with this lesson's scaling concepts. [pause short] Making one instance efficient with thread pools and async code solves a different problem from running many instances. [pause short] An inefficient app scaled horizontally just gives you many inefficient instances side by side. [pause short] You want both efficient code and the right instance count for demand. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to avoid. [pause short]
+
+First, reaching for a bigger machine as the default move. [pause short] Defaulting to vertical scaling whenever load grows ignores elasticity, because a bigger machine must be provisioned in advance and can't easily shrink when traffic drops. [pause short] Instead, default to horizontal scaling for variable or unpredictable load, because it automatically tracks demand up and down. [pause short]
+
+Second, assuming a retried request always lands on the same instance. [pause short] Writing code that assumes retries will hit the same machine fails because load balancers offer no such guarantee. [pause short] Instead, design every operation to be safely idempotent using lesson two hundred and ninety, no matter which instance handles the request. [pause short]
+
+Third, leaving I Memory Cache in place after scaling out. [pause short] Keeping in-process caching because it worked on one machine doesn't cause loud errors, it quietly causes inconsistent data between instances. [pause short] Instead, move shared cache data to I Distributed Cache from lesson two hundred and sixty-six as soon as you have more than one instance running. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use horizontal scaling as the default for any cloud-native service with variable or growing load, because it's elastic and has no single-machine ceiling. [pause short]
+
+Vertical scaling can still be the simpler choice for small, predictable workloads where adding load balancing and stateless design isn't worth the complexity yet. [pause short]
+
+Always make a service stateless before trying to scale it horizontally, because you can't retrofit statelessness after instances start contradicting each other in production. [pause short]
+
+And the moment a service runs across multiple instances, treat idempotency, retries, and eventual consistency as mandatory features, not optional ideas. [pause short]
+
+Remember the one-sentence rule. [pause short] Horizontal scaling doesn't just add more compute power, it turns repeated or retried requests hitting different instances from a rare edge case into an everyday operational reality. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Vertical scaling means a bigger machine for one instance. [pause short] Horizontal scaling means more machines, load balanced and elastic. [pause short] Statelessness is the price of admission for horizontal scaling to work. [pause short] And distributed systems patterns stop being optional the moment you have more than one instance. [pause short]
+
+Before scaling out, always ask yourself, if the very next request from this user lands on a completely different instance, will everything still work? [pause short] If the answer is no, fix that first. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Vertical scaling gives one instance a bigger machine, while horizontal scaling adds more instances of the same size with a load balancer. [pause short]
+
+Horizontal scaling is the main cloud-native approach because it's elastic, tracking real demand up and down with no single-machine limit. [pause short]
+
+Statelessness is essential. [pause short] In-memory session state or per-instance I Memory Cache from lesson two hundred and sixty-five fails when a load balancer routes requests to another instance. [pause short] Use I Distributed Cache from lesson two hundred and sixty-six and the caching strategies from lesson two hundred and eighty instead. [pause short]
+
+Auto-scaling monitors C P U or memory usage, request queue depth, or custom application metrics to adjust instance counts automatically. [pause short]
+
+And running multiple instances makes idempotency from lesson two hundred and ninety, retries from lesson two hundred and ninety-one, and eventual consistency from lesson two hundred and ninety-five required, because identical or retried requests hitting different instances happen constantly. [pause short]
+
+That's the end of this lesson on scaling dot net applications. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

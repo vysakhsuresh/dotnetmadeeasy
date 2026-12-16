@@ -1,0 +1,111 @@
+Configuration for cloud. [pause short] By the end of this lesson, you'll know why cloud environments need a different approach to settings, [pause short] how to strictly separate your code from your configuration, [pause short] and why environment variables are the gold standard for the cloud. [pause short]
+
+You've already learned about I Configuration, [pause short] which is the tool that merges settings from files and environment variables. [pause short] You've seen how the Options pattern turns those settings into typed classes, [pause short] and how the environment variable A S P dot net Core underscore Environment picks the right file. [pause short] All of that's still exactly correct. [pause short] The mechanism hasn't changed. [pause short]
+
+But the moment your app leaves your laptop and starts running in a container in the cloud, [pause short] the way you deploy it changes. [pause short] On an old school virtual machine, [pause short] if you needed to change a setting, [pause short] you could log in, edit a config file, and restart the process. [pause short] In the cloud native world, [pause short] that workflow mostly doesn't exist anymore. [pause short] Understanding why is the foundation for everything else we'll cover in this section. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Configuration for cloud isn't a new A P I. [pause short] It's just a different set of habits for the system you already know. [pause short] Instead of asking which file to put a setting in, [pause short] you start asking how that setting gets into a container that's rebuilt and redeployed, [pause short] rather than edited in place. [pause short]
+
+Now for the technical definition. [pause short] Cloud native configuration is the practice of strictly separating your configuration from the compiled build artifact. [pause short] A build artifact is the final package of your code, [pause short] like your D L L files. [pause short] This means the exact same container image, [pause short] byte for byte, [pause short] can run in development, staging, and production without any rebuild or code change. [pause short] Only the configuration supplied at deploy time or start time differs. [pause short] This is a deliberate discipline. [pause short] I Configuration doesn't force this on you, [pause short] so you have to be careful not to bake environment specific values into your build. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that editing the server just isn't an option anymore. [pause short] On a traditional virtual machine, [pause short] the server is a long lived thing. [pause short] It has an identity and a filesystem you can log into. [pause short] If a connection string needed to change, [pause short] an operator could log in via S S H, [pause short] edit the J S O N file directly on disk, [pause short] and restart the service. [pause short] The disk was the source of truth. [pause short]
+
+A container is fundamentally different. [pause short] It's built from an image, [pause short] and that image is meant to be immutable, [pause short] which means it's designed to never change. [pause short] You don't patch a running container's filesystem. [pause short] When a tool like Kubernetes or Azure Container Apps needs to change something, [pause short] it just replaces the container. [pause short] It stops the old one and starts a fresh one from the image, [pause short] maybe on a completely different physical machine. [pause short] Any hand edits you made to the old container are just gone. [pause short] And if you've got three copies of the same service running, [pause short] there's no single server to edit anyway. [pause short]
+
+The solution is to inject configuration fresh, [pause short] every time a container starts. [pause short] Configuration has to be supplied from the outside, [pause short] not baked into the image. [pause short] The image itself should be agnostic, [pause short] meaning it doesn't know which environment it's in. [pause short] The same image that runs in staging today should be able to move straight to production tomorrow without being modified. [pause short]
+
+[pause long] The big picture. [pause short]
+
+This isn't a new idea. [pause short] It's the third principle of the Twelve Factor App methodology, [pause short] which is a set of rules for building cloud friendly apps. [pause short] Factor three, [pause short] called Config, [pause short] says you must strictly separate configuration from code. [pause short] Configuration is everything that varies between environments, [pause short] like database passwords or service addresses. [pause short] Code is everything else. [pause short] The test is this. [pause short] Could your codebase be made open source right now without leaking any secrets? [pause short] If a password is hardcoded anywhere, [pause short] the answer's no, [pause short] and that's a violation of the rule. [pause short]
+
+Let's look at how this compares in practice. [pause short] If you bake config into the build, [pause short] you'll have different J S O N files committed and compiled into different images for each environment. [pause short] Moving from staging to production means building a new image, [pause short] so you're not testing the exact artifact you're shipping. [pause short] Plus, a hardcoded secret makes your code unsafe to share. [pause short]
+
+But if you separate them, [pause short] you build one image once. [pause short] That same image is promoted unmodified through every environment. [pause short] Only the configuration supplied at startup changes. [pause short] The codebase itself contains no secrets and could be made public safely. [pause short]
+
+[pause long] How it works. [pause short]
+
+Once configuration is external to the image, [pause short] it has to be supplied by something. [pause short] In the cloud, this usually takes one of two shapes. [pause short]
+
+The first shape is static injection at start time using environment variables. [pause short] The system running the container sets these variables as it starts. [pause short] I Configuration already knows how to read these, [pause short] so you don't need any new code. [pause short] To change a value, [pause short] you update the system settings and restart the container. [pause short] It's simple, [pause short] but it's not a live update. [pause short]
+
+The second shape is using centralized, dynamically updatable configuration services. [pause short] A dedicated cloud service holds your settings in one place, [pause short] outside any single container. [pause short] Your app reads from it, [pause short] sometimes at startup, [pause short] and sometimes with a live refresh that picks up changes without a restart. [pause short] This lets multiple services share one single source of truth. [pause short]
+
+Every major cloud has a managed service for this. [pause short] In Azure, [pause short] it's called Azure App Configuration. [pause short] It's a central store for settings and feature flags [pause short] that plugs straight into I Configuration. [pause short] In A W S, [pause short] it's called Systems Manager Parameter Store. [pause short] This is a hierarchical store for values, [pause short] and it can encrypt sensitive ones too. [pause short] The real value here is that you can change a setting in one place, [pause short] and every running instance of your service picks it up, [pause short] instead of rebuilding and redeploying everything. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Here's the most important point. [pause short] Your C sharp code doesn't need to know where a value came from. [pause short]
+
+Let's look at the code. [pause short] First, we have a class called Payment Options. [pause short] It has a string for the Gateway Base U R L [pause short] and an integer for Timeout Seconds, [pause short] which defaults to thirty. [pause short]
+
+Then, in Program dot C S, [pause short] we tell the services to configure Payment Options using a section called Payment from the configuration. [pause short]
+
+Finally, we have a Payment Service. [pause short] It takes I Options of Payment Options in its constructor [pause short] and uses the value. [pause short]
+
+This code is identical whether that U R L arrived from a J S O N file, [pause short] an environment variable, [pause short] or Azure App Configuration. [pause short] I Configuration is just a pipeline, [pause short] and the physical location of the value is a detail the rest of your app never sees. [pause short]
+
+[pause long] A real world example. [pause short]
+
+Imagine an API that processes orders. [pause short] Your pipeline builds the container image once per commit, [pause short] tags it, [pause short] and pushes it to a registry. [pause short] That same image is then deployed three times. [pause short] Once to staging with a test database, [pause short] once to production with the real database, [pause short] and once to a second production region for backup. [pause short] No one rebuilds the image. [pause short] The U R L and connection strings are just supplied as environment variables each time. [pause short] Because production is running the exact same bytes as staging, [pause short] you have much more confidence that it'll work. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of it like a hotel room rather than a house you own. [pause short] A house is like a traditional virtual machine. [pause short] You can repaint a wall or rewire a socket, [pause short] and those changes stay there tomorrow. [pause short]
+
+A hotel room is like a container. [pause short] You don't renovate it. [pause short] You bring what you need, [pause short] like your suitcase, [pause short] which is your configuration, [pause short] when you check in. [pause short] When you check out, [pause short] the room is reset for the next guest. [pause short] If you need the room to have a crib in it, [pause short] you don't repaint the walls, [pause short] you just ask housekeeping to bring one in fresh for your stay. [pause short] That's what injecting configuration at start time means. [pause short] The container stays generic and disposable, [pause short] and the specifics arrive from the outside, [pause short] every time. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+You might wonder why environment variables became the dominant way to do this. [pause short] There are three main reasons. [pause short]
+
+First, they have universal support. [pause short] Every container runtime, [pause short] every orchestrator, [pause short] and every operating system already knows how to handle them. [pause short] There's no special file format to parse and no vendor S D K to install. [pause short]
+
+Second, they're platform agnostic. [pause short] An environment variable works the same on your laptop, [pause short] in Azure, [pause short] or in A W S. [pause short] Even the big cloud services often just turn their settings into environment variables for your app to pick up. [pause short]
+
+Third, they're already a first class source for A S P dot net Core. [pause short] I Configuration reads them out of the box, [pause short] and they can override your J S O N files. [pause short]
+
+Because they're universal, simple, and already supported, [pause short] they've become the standard for injecting configuration into cloud containers. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think this is a whole new system to learn. [pause short] It's not. [pause short] I Configuration and the Options pattern don't change at all. [pause short] Only the deployment discipline changes. [pause short]
+
+Second, some think the environment variable A S P dot net Core underscore Environment solves this. [pause short] It helps, but it's narrower. [pause short] That variable just picks which file gets layered in. [pause short] The Twelve Factor rule goes further. [pause short] It says that sensitive values, [pause short] like passwords, [pause short] shouldn't be in any file that's baked into the image at all, [pause short] regardless of which file is selected. [pause short] The two ideas work together. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is baking a production connection string into a J S O N file and committing it to your code. [pause short] This treats the image as if it's specific to one environment, [pause short] and it puts your secrets in source control, [pause short] which is a huge security risk. [pause short] Use J S O N files for non sensitive defaults, [pause short] and supply real values externally. [pause short]
+
+The second mistake is building a separate image for each environment. [pause short] If you have a staging Dockerfile and a production Dockerfile, [pause short] you're not testing the actual artifact you ship. [pause short] Build one image, [pause short] promote it unmodified, [pause short] and just change the external configuration. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use this discipline for any app that runs as a container in the cloud. [pause short] It's the baseline, not an advanced optimization. [pause short]
+
+Reach for a centralized provider, [pause short] like Azure App Configuration, [pause short] when many services need to share the same setting, [pause short] or when you need a value to update without a redeploy. [pause short]
+
+For most ordinary, non sensitive settings, [pause short] plain environment variables are plenty. [pause short]
+
+A good rule of thumb is to ask, [pause short] would I be comfortable if this exact file were public? [pause short] If the answer's no, [pause short] it doesn't belong in the image. [pause short] It belongs in external configuration, [pause short] injected fresh at start time. [pause short]
+
+[pause long] A mental model. [pause short]
+
+One image, many environments. [pause short] The build never changes, [pause short] only what's injected at start time does. [pause short] Remember the Twelve Factor rule. [pause short] If it varies between dev, staging, and prod, [pause short] it's config, not code. [pause short] Keep them strictly apart. [pause short] Environment variables won because every cloud and I Configuration already understand them. [pause short] And remember, [pause short] a container is redeployed, not hand edited, [pause short] so configuration must arrive fresh from the outside every single time. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Cloud environments treat containers as disposable, [pause short] so the old workflow of editing a server and restarting no longer applies. [pause short]
+
+The Twelve Factor App's config principle demands a strict separation of configuration from code. [pause short] The same build artifact must run unmodified across every environment, [pause short] with only the injected configuration differing. [pause short]
+
+Centralized providers like Azure App Configuration and A W S Parameter Store offer a way to manage settings in one place for many service instances. [pause short]
+
+Environment variables are the dominant way to do this [pause short] because every platform supports them natively [pause short] and I Configuration already reads them. [pause short]
+
+None of this replaces the tools you already know, [pause short] it's just a deployment discipline layered on top of them. [pause short]
+
+That's the end of this lesson on configuration for cloud. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,147 @@
+Containerized A S P dot net Core. [pause short] By the end of this lesson, you'll know how to configure Kestrel to accept incoming traffic inside a container, [pause short] keep your image clean with a dot Docker ignore file, [pause short] and run your app securely as a non-root user. [pause short]
+
+Kestrel listening on localhost works perfectly on your laptop, [pause short] but it silently refuses every request an orchestrator routes to it. [pause short] Getting this one network binding right makes almost everything else in containerizing A S P dot net Core fall into place. [pause short]
+
+In our previous lesson, we covered the general shape of a dot net Docker file, [pause short] multi-stage builds, small runtime images, and layer caching. [pause short] If you build that image and run it on your laptop at localhost port eighty eighty, it works fine. [pause short] But deploy that exact same image behind a load balancer, and requests time out. [pause short] Nothing reaches the app, and there's no error message telling you why. [pause short]
+
+This is one of the most common first-time container traps in A S P dot net Core. [pause short] It comes down to one line of network setup that acts completely differently inside a container than it does on your development machine. [pause short]
+
+In this lesson, you'll learn why Kestrel must bind to zero dot zero dot zero dot zero instead of localhost inside a container, [pause short] how to set that up correctly, [pause short] what a dot Docker ignore file does, [pause short] why running as a non-root user matters, [pause short] and how to combine everything into a complete, production-ready Docker file for an A S P dot net Core Web A P I. [pause short]
+
+[pause long] What is it? [pause short]
+
+Containerizing A S P dot net Core well takes more than just a multi-stage Docker file. [pause short]
+
+Here's the simple explanation. [pause short] It means setting up Kestrel, the web server that handles H T T P requests for A S P dot net Core, [pause short] so it's actually reachable from outside the container. [pause short] It also means keeping unnecessary files out of the image, [pause short] and running the app as securely as official images make easy. [pause short]
+
+Now for the technical explanation. [pause short] Every container gets its own private network space, isolated from the host machine. [pause short] Inside that space, localhost, or one two seven dot zero dot zero dot one, refers only to the container's own loopback interface. [pause short] That's traffic that never leaves that single container. [pause short] Binding a server there means it only accepts connections originating inside the same container. [pause short] To accept connections arriving from outside, like from the host machine, another container, or a load balancer, [pause short] Kestrel must bind to zero dot zero dot zero dot zero. [pause short] That tells Kestrel to listen on every available network interface, not just the internal loopback. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why this happens, let's look at how network traffic enters a container. [pause short]
+
+When an orchestrator routes a request to a container, that traffic arrives over the container's real network interface, not its internal loopback. [pause short] If Kestrel is listening only on localhost, that incoming traffic has nowhere to land. [pause short] The connection gets refused or times out, because nothing inside the container is listening on the interface where traffic actually arrived. [pause short] On a laptop without containers, this distinction is invisible because localhost just means this machine. [pause short] Inside a container, this machine and where external traffic enters are two completely different things. [pause short]
+
+The solution is to bind to all interfaces. [pause short] Telling Kestrel to bind to zero dot zero dot zero dot zero makes it listen on every available interface inside the container, [pause short] including the real interface where outside traffic arrives. [pause short] You configure this with the A S P N E T C O R E underline U R L S environment variable, [pause short] or the modern shorthand A S P N E T C O R E underline H T T P underline P O R T S, which automatically binds to all interfaces on that port. [pause short]
+
+Let's compare the two choices side by side. [pause short]
+
+When you bind to localhost, like setting the U R L s variable to http colon slash slash localhost port eighty eighty, [pause short] the container only accepts connections coming from inside its own private network space. [pause short] Requests from the host, another container, or a load balancer never reach the app. [pause short]
+
+When you bind to all interfaces, like setting the U R L s variable to http colon slash slash zero dot zero dot zero dot zero port eighty eighty, [pause short] or setting the ports variable to eighty eighty, [pause short] the container accepts connections arriving on any of its network interfaces. [pause short] Traffic routed from the host or an orchestrator reaches the app cleanly. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's trace where a request actually travels. [pause short]
+
+At the top, an orchestrator or load balancer routes an external request toward the container's real network interface. [pause short]
+
+Inside the container's network space, there's a real interface and a separate loopback interface for localhost. [pause short]
+
+The incoming request lands on the real interface. [pause short] Kestrel is only reachable there if it's listening on zero dot zero dot zero dot zero. [pause short] A Kestrel bound only to localhost is listening on the loopback interface, which the incoming request never touches. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's build a container-ready A S P dot net Core image step by step. [pause short]
+
+Step one, set the binding using an environment variable. [pause short] In your Docker file, you set the environment variable A S P N E T C O R E underline U R L S to http colon slash slash zero dot zero dot zero dot zero port eighty eighty. [pause short] Whether set in the Docker file or supplied when the container starts, this makes Kestrel reachable from outside. [pause short]
+
+Step two, expose the matching port. [pause short] You add an E X P O S E instruction for port eighty eighty in your Docker file. [pause short] E X P O S E doesn't publish the port by itself, [pause short] which still happens with docker run dash p or orchestrator settings, [pause short] but it documents which port the app expects to use. [pause short]
+
+Step three, exclude local files with a dot Docker ignore file. [pause short] This keeps local build output like the bin folder, obj folder, and dot git folder out of the build context. [pause short] That means faster builds and no stale local build output leaking into your image. [pause short]
+
+Step four, run as the built-in non-root user. [pause short] You add the instruction U S E R app. [pause short] Current official dot net container images ship a built-in non-root user named app specifically for this, [pause short] so switching to it takes just one line. [pause short]
+
+Now let's look at a typical dot Docker ignore file. [pause short]
+
+It directly mirrors the purpose of a dot git ignore file, keeping local dev artifacts out of your container package. [pause short] You list the bin folder, the obj folder, the dot git folder, the dot V S folder, the dot V S Code folder, user files, and development settings like app settings dot Development dot jason. [pause short] Every file sent to Docker gets uploaded before the build starts, [pause short] so excluding bulky local folders makes your builds noticeably faster and cleaner. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the exact symptom and how to fix it. [pause short]
+
+If you set A S P N E T C O R E underline U R L S to localhost port eighty eighty, it works locally without a container, [pause short] but inside a container, it's completely unreachable from outside. [pause short]
+
+If you set A S P N E T C O R E underline U R L S to zero dot zero dot zero dot zero port eighty eighty, [pause short] it becomes reachable from the host, from other containers, and from load balancers. [pause short]
+
+Alternatively, you can use the modern shorthand, setting A S P N E T C O R E underline H T T P underline P O R T S to eighty eighty. [pause short] This implicitly binds all interfaces for H T T P scenarios. [pause short]
+
+Notice that nothing about your application's routing, controllers, or middleware pipeline changed at all. [pause short] The entire fix is which network interface Kestrel is told to listen on. [pause short] That's precisely why this bug is so easy to miss. [pause short] The app starts up cleanly, logs that it's listening, and still never receives a single request. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Here's how this plays out in a real deployment. [pause short]
+
+A team containerizes their notification service and deploys it behind a load balancer. [pause short] Health checks immediately start failing. [pause short] The orchestrator can't reach the health endpoint, times out, assumes the app is broken, and restarts the container. [pause short] The new container fails the exact same way. [pause short]
+
+When the team checks the app logs, it says the app started successfully and is listening. [pause short] That's what makes this bug so disorienting the first time. [pause short]
+
+The fix is a one-line environment variable change, setting A S P N E T C O R E underline U R L S to http colon slash slash zero dot zero dot zero dot zero port eighty eighty. [pause short] The moment that change is deployed, the exact same health probe that was timing out starts succeeding immediately, with no code change anywhere in the app. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an office intercom system. [pause short] It can be set to listen for calls inside one room only, or set to listen for calls arriving at the main switchboard. [pause short]
+
+If you set it to room-only, which is like localhost, it works perfectly when you stand in that room shouting into it. [pause short] But a call routed in from reception downstairs, which is like traffic from a load balancer, never reaches it, no matter how loudly reception tries. [pause short]
+
+If you set it to listen at the switchboard, which is like zero dot zero dot zero dot zero, it picks up calls arriving from anywhere in the building. [pause short] Kestrel works the exact same way. [pause short] Localhost only ever hears requests that originate inside the very same container. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what happens with container user permissions. [pause short]
+
+By default, a process inside a container runs as root, which is an all-powerful admin account. [pause short] If an attacker ever exploits a vulnerability in your app, running as root gives them far more capability inside that container than an unprivileged account would. [pause short]
+
+In the past, running as a non-root user required creating a user and managing file permissions manually. [pause short] Official Microsoft dot net images now make this close to free. [pause short] They ship with a built-in non-root user named app. [pause short]
+
+In your Docker file's final stage, you set your base image to the dot net ten runtime image, set the working directory to slash app, and copy your published files. [pause short] Then you add one line: U S E R app. [pause short] Finally, you set the entry point to run your application's dot D L L file with dot net. [pause short]
+
+That single U S E R app line strips root privileges from the running process, giving you a real security improvement with almost zero effort. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common mix-ups. [pause short]
+
+First, people worry that binding to zero dot zero dot zero dot zero exposes their app to the whole public internet. [pause short] That's not true. [pause short] Zero dot zero dot zero dot zero only controls which internal interfaces Kestrel listens on inside the container. [pause short] Whether public traffic can actually reach that container is governed separately by Docker port publishing, firewalls, and orchestrator network policies. [pause short] Binding broadly inside the container doesn't bypass those outer layers. [pause short]
+
+Second, people think this is a bug in A S P dot net Core. [pause short] It isn't. [pause short] Kestrel is behaving exactly as configured. [pause short] The surprise happens because localhost quietly means something much narrower inside a container's isolated network space than it does on a regular machine. [pause short] Understanding that network space distinction is the actual fix. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is never setting A S P N E T C O R E underline U R L S explicitly and assuming local dev defaults are fine. [pause short] Always set the binding explicitly in your Docker file or container spec so it's intentional and documented. [pause short]
+
+The second mistake is skipping the dot Docker ignore file entirely. [pause short] Leaving it out lets local bin and obj folders ride along into the Docker build context. [pause short] That causes slower builds and risks leaking stale local binaries into your fresh image. [pause short] Add a dot Docker ignore file that excludes local build artifacts. [pause short]
+
+The third mistake is leaving the final container running as root. [pause short] Don't leave your app running as root just because it works. [pause short] Add the U S E R app line in your final stage to drop root privileges. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+You should bind to zero dot zero dot zero dot zero for every A S P dot net Core app running in a container that needs to be reachable from outside. [pause short] There's no scenario in production where localhost-only binding is what you want. [pause short]
+
+You should use a dot Docker ignore file on every containerized project, just as consistently as you use a dot git ignore file. [pause short]
+
+And you should run as the non-root U S E R app by default for all production containers. [pause short]
+
+Here's the key rule of thumb to remember. [pause short] If a containerized A S P dot net Core app starts cleanly, logs that it's listening, and yet every external request times out, check the binding address first. [pause short] It's the single most common cause of that exact symptom. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Localhost inside a container means only that single container's internal loopback interface. [pause short]
+Zero dot zero dot zero dot zero means every interface in the container, including where outside traffic arrives. [pause short]
+A dot Docker ignore file is dot git ignore for Docker builds. [pause short]
+And U S E R app is a built-in, one-line security upgrade to run without root. [pause short]
+Remember, if the app runs fine but nothing can reach it, check the Kestrel binding first. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Kestrel must bind to zero dot zero dot zero dot zero instead of localhost inside a container. [pause short] Localhost only accepts traffic from within that same container's network space, so requests routed from outside never arrive. [pause short]
+
+Configure this using A S P N E T C O R E underline U R L S or the modern shorthand A S P N E T C O R E underline H T T P underline P O R T S. [pause short]
+
+A dot Docker ignore file excludes local artifacts like the bin folder, obj folder, and dot git folder from the Docker build context. [pause short]
+
+Run your container as a non-root user by adding U S E R app in your final stage. [pause short]
+
+Binding broadly inside a container isn't the same as exposing the app to the internet. [pause short] Port publishing, firewalls, and network policies are the outer layers that control actual external reachability. [pause short]
+
+That's the end of this lesson on containerized A S P dot net Core. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,153 @@
+Load testing. [pause short] Passing your performance target at five hundred requests per second tells you nothing about what happens at five thousand, [pause short] or where between those two numbers your system stops coping gracefully and starts failing. [pause short]
+
+In earlier performance testing lessons, [pause short] you gave your system a target, [pause short] like keeping ninety-five percent of requests under two hundred milliseconds at five hundred requests per second, [pause short] and proved it was met. [pause short] That's valuable, [pause short] but it's also a narrow question. [pause short] It only tells you about behavior at one expected load level. [pause short]
+
+It doesn't tell you what happens on the day traffic is triple your forecast, [pause short] or a marketing campaign lands harder than planned, [pause short] or one external dependency slows down and requests start piling up. [pause short] Those are the moments that actually take a system down, [pause short] and basic performance testing never looks there. [pause short]
+
+Load testing, [pause short] and its more aggressive sibling, stress testing, [pause short] exist specifically to look at those extreme moments. [pause short] Instead of asking if your system meets the bar at expected load, [pause short] they ask a harder and more useful question. [pause short] As load climbs toward and past what you expect, [pause short] where and how does this system actually break? [pause short]
+
+In this lesson, [pause short] you'll learn how load and stress testing differ from basic performance testing. [pause short] You'll see the three shapes a load test typically takes: steady, spike, and soak. [pause short] You'll discover what breaking actually looks like in a real dot net web app, [pause short] including thread pool starvation, connection pool exhaustion, garbage collection pressure, and database bottlenecks. [pause short] And you'll see where our story turns from lab testing toward live production diagnosis. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let me start with the simple explanation. [pause short] Load testing pushes concurrent traffic up toward, [pause short] and in stress testing, well past, [pause short] the level your system is expected to handle. [pause short] It does this specifically to find out where it stops coping gracefully, [pause short] and how it fails once it does. [pause short]
+
+Now for the technical definition. [pause short] Where basic performance testing validates a system against a fixed target at expected load, [pause short] load and stress testing deliberately vary load upward, [pause short] often far beyond what's expected. [pause short] Their goal is to find the system's breaking point. [pause short] That's the load level where throughput stops scaling, [pause short] error rates climb, [pause short] and latency degrades sharply rather than gradually. [pause short] It's a search for a boundary, [pause short] not a pass or fail check against one predetermined number. [pause short]
+
+Let me compare performance testing with load and stress testing side by side. [pause short]
+
+Performance testing uses a fixed, expected load level. [pause short] It asks whether the system meets its target, [pause short] and produces a pass or fail result against a known threshold. [pause short]
+
+Load and stress testing deliberately ramp load up past expected levels. [pause short] They ask where and how the system breaks, [pause short] and produce a characterized breaking point and failure mode. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+First, let's look at the problem load testing solves. [pause short] Real traffic doesn't politely stay at the level you forecast. [pause short] A system that meets its target perfectly at five hundred requests per second can behave in wildly unpredictable ways at fifteen hundred. [pause short] Sometimes it degrades gracefully, getting just a little slower while remaining correct. [pause short] Other times it falls off a cliff. [pause short] Timeouts cascade, connection pools run out, [pause short] and the whole system becomes unresponsive far earlier than you'd expect from a straight line calculation. [pause short] You can't know which will happen, [pause short] or at what exact load level, [pause short] without deliberately testing for it. [pause short]
+
+Here's how load testing solves this. [pause short] It finds that boundary deliberately, in a controlled setting, [pause short] before a real traffic spike in production finds it for you. [pause short] Knowing your system starts genuinely struggling around eighteen hundred requests per second, [pause short] and knowing specifically why, [pause short] is exactly the kind of information capacity planning, alerting thresholds, and incident preparation all depend on. [pause short]
+
+[pause long] Big picture: three shapes of load test. [pause short]
+
+Steady, spike, and soak tests ask different questions by using three different load shapes. [pause short]
+
+The first shape is the steady or ramping load test. [pause short] Load increases gradually, adding a few hundred users every minute, [pause short] until throughput stops scaling or errors appear. [pause short] This finds the general capacity ceiling under gradual growth. [pause short]
+
+The second shape is the spike test. [pause short] Load jumps almost instantly from normal to very high, [pause short] then often drops back down. [pause short] This simulates a sudden burst, like a viral post or a flash sale. [pause short] It often surfaces a harsher failure mode than a gradual ramp, [pause short] because there's no time for auto-scaling or connection pools to adjust. [pause short]
+
+The third shape is the soak or endurance test. [pause short] A moderate, sustainable load is held steady for an extended duration, [pause short] running for hours instead of minutes. [pause short] This finds problems that only show up over time, [pause short] like a slow memory leak, [pause short] a connection that's never properly released, [pause short] or a cache that grows without bound. [pause short] A short test at the exact same load level would never reveal any of these. [pause short]
+
+[pause long] How it works: watching the curve bend. [pause short]
+
+A healthy system's throughput rises roughly in step with load for a while. [pause short] The moment it stops doing that, [pause short] throughput plateaus or drops while load keeps climbing, [pause short] and latency starts rising sharply instead of gradually. [pause short] That's when you've found the knee in the curve. [pause short] That knee is the point where the system transitions from coping to struggling. [pause short] Load testing is fundamentally about locating that knee deliberately, on purpose, [pause short] rather than discovering it live. [pause short]
+
+Let's break down the three regions of the load curve. [pause short]
+
+Below the knee, throughput scales roughly linearly with load, [pause short] while latency stays flat and low. [pause short]
+
+Near the knee, latency starts climbing noticeably even as throughput growth slows down. [pause short] This is your earliest real warning sign. [pause short]
+
+Past the knee, throughput stalls or falls even as load keeps increasing. [pause short] Error rates climb, [pause short] and the system is now actively struggling, not just running slower. [pause short]
+
+[pause long] A simple example: a ramping k six script to find the ceiling. [pause short]
+
+Rather than keeping a fixed count of virtual users, [pause short] a load test script ramps upward in explicit stages. [pause short]
+
+On the page, there's a test script written for k six. [pause short] In its options object, we define a list of four stages. [pause short]
+
+The first stage runs for two minutes and ramps up to two hundred virtual users. [pause short]
+
+The second stage runs for two minutes and ramps up further to eight hundred virtual users. [pause short]
+
+The third stage runs for two minutes, pushing well past expected peak up to two thousand virtual users. [pause short]
+
+And the fourth stage runs for two minutes, ramping back down to zero virtual users. [pause short]
+
+Inside the default function, each virtual user sends an H T T P get request to an order A P I endpoint on a staging server. [pause short]
+
+Here's what this means. [pause short] Rather than checking against a fixed pass threshold and stopping, [pause short] this script watches how latency, throughput, and error rates change as virtual users climb from two hundred to two thousand. [pause short] The interesting output isn't a single pass or fail line. [pause short] It's the overall shape of the curve, [pause short] and the specific user count where that curve visibly bends. [pause short]
+
+[pause long] Real-world example: what breaking actually looks like in a dot net web app. [pause short]
+
+The knee in the curve isn't a mysterious, unknowable event. [pause short] In a real A S P dot net Core application, [pause short] it almost always traces back to one of a small set of well-known resource limits. [pause short]
+
+The first is thread pool starvation. [pause short] That happens when there aren't enough worker threads to keep up with incoming work. [pause short]
+
+The second is connection pool exhaustion. [pause short] That happens when every available database or H T T P connection is already checked out, [pause short] leaving new requests to queue up or fail outright. [pause short]
+
+The third is garbage collection pressure, or G C pressure. [pause short] High memory allocation rates under load trigger frequent, increasingly long garbage collection pauses that steal C P U time from real work. [pause short]
+
+And the fourth is a database bottleneck, [pause short] where the database itself becomes the ceiling that caps system performance. [pause short]
+
+A load test's real value is exactly this. [pause short] It doesn't just give you a single summary number. [pause short] It hands you a concrete, reproducible failure to investigate. [pause short] It turns a vague statement like, the system fell over during a traffic spike, [pause short] into a precise finding: throughput plateaued at roughly eighteen hundred requests per second, latency spiked, and error responses started around the exact same point. [pause short] That gives you a clear starting point for diagnosis. [pause short]
+
+[pause long] An analogy: a bridge's rated load versus its breaking load. [pause short]
+
+Think of a bridge engineer. [pause short] They don't just confirm that a bridge holds its expected daily traffic comfortably. [pause short] That's like a basic performance test: necessary, but incomplete. [pause short] Separately, they load test the structure well past its rated capacity, [pause short] deliberately, in a controlled setting. [pause short] That way, they know exactly how much weight it can bear before it genuinely fails, [pause short] and which specific part fails first, whether that's a support beam, a cable, or a joint. [pause short]
+
+That knowledge doesn't mean the bridge is meant to carry that much weight every day. [pause short] It means the engineers know precisely where the real safety margin is, [pause short] and what gives way first if that margin is ever exceeded in real life. [pause short] Load testing a web application follows the exact same discipline, [pause short] aimed at thread pools, connection pools, and database capacity instead of steel beams. [pause short]
+
+[pause long] Under the hood: why a spike fails differently than a ramp. [pause short]
+
+A gradual ramp gives every layer of the system time to adapt. [pause short] Connection pools grow toward their maximum size, [pause short] auto-scaling has time to add extra servers, [pause short] and caches warm up under increasing traffic. [pause short]
+
+A spike test denies the system all of that adjustment time. [pause short] Load jumps from normal to extreme in seconds, [pause short] and every layer has to absorb the shock with whatever capacity it already has provisioned at that exact instant. [pause short]
+
+This is precisely why a system that survives a slow ramp to two thousand requests per second can still fall over during a sudden spike to that exact same number. [pause short] The failure mode isn't purely about the peak load number. [pause short] It's about how much time the system had to prepare for it. [pause short] Testing only one shape, usually the gentler ramp, [pause short] and assuming it covers the other is a common and costly blind spot. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, let's clear up the idea that load testing and performance testing are the same thing. [pause short] They actually ask completely different questions. [pause short] Performance testing checks a fixed target at expected load and gives you a pass or fail result. [pause short] Load testing deliberately climbs past expected load to find where and how the system breaks, [pause short] producing a characterized boundary rather than a simple pass or fail line. [pause short] A team can pass every performance test and still have no idea where their actual breaking point sits. [pause short] The two disciplines work together, rather than replacing each other. [pause short]
+
+Second, another common mix-up is thinking a short, heavy test can replace a long soak test. [pause short] It can't. [pause short] Some failure modes, like a memory leak, a slowly growing unbounded cache, or a resource that leaks a tiny amount per request, are completely invisible during a two-minute test. [pause short] They only become glaringly obvious over a two-hour test. [pause short] Duration is its own dimension, independent of peak load, [pause short] and a soak test is the only test shape that specifically targets it. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is only ever testing a gradual ramp, and never testing a sudden spike. [pause short] Assuming a system that handles a slow climb to peak load will handle that same peak arriving suddenly is dangerous, [pause short] because as we saw, these are genuinely different failure modes. [pause short] To fix this, test both shapes deliberately whenever a sudden traffic surge is realistic for your system, [pause short] such as a product launch, a marketing push, or a viral moment. [pause short] A spike test will surface problems a ramp never reveals. [pause short]
+
+The second mistake is running soak tests too briefly to catch what they're actually for. [pause short] Running a soak test for only ten minutes is long enough to feel thorough, [pause short] but far too short to reveal a slow leak that only becomes measurable after hours of sustained load. [pause short] The fix is to run soak tests for a duration that genuinely matches the timescale you care about in production. [pause short] Run them for hours, not minutes, [pause short] because that's the timescale a memory leak needs to become visible. [pause short]
+
+The third mistake is assuming the bottleneck will always be raw C P U. [pause short] Watching only C P U usage during a load test and concluding everything is fine because C P U never hit one hundred percent is a trap. [pause short] Meanwhile, the real ceiling was thread pool starvation, connection pool exhaustion, or a database limit the whole time. [pause short] Instead, monitor the full set of real culprits: thread pool queue length, connection pool usage, G C frequency, and database latency, not C P U alone. [pause short] Raw C P U exhaustion is only one of several common ways a dot net web app hits its limit. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+You should use load testing in these key scenarios: [pause short]
+
+First, before any known high-traffic event, like a product launch, sale, or marketing push, where a spike test specifically matters. [pause short]
+
+Second, periodically, as part of capacity planning, to keep an up-to-date and honest picture of where your current breaking point sits as your system and traffic evolve. [pause short]
+
+Third, whenever a long-running process is suspected of leaking resources slowly, since a soak test is the only way to confirm or rule that out. [pause short]
+
+Remember, load testing isn't a substitute for basic performance testing. [pause short] You still need a defined performance target verified at expected load. [pause short] Load testing extends that picture upward, but it doesn't replace it. [pause short]
+
+Here's a simple rule of thumb to remember. [pause short] Use performance testing to prove you meet your target. [pause short] Use load and stress testing to find out what happens beyond it, and specifically why. [pause short] Both belong in a mature testing strategy, and neither replaces the other. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Here's a quick mental model to keep everything straight: [pause short]
+
+Performance testing means pass or fail at expected load. [pause short]
+
+Load and stress testing mean climbing past expected load to find and characterize the breaking point. [pause short]
+
+Steady, spike, and soak are three different shapes, revealing three different kinds of failure. [pause short]
+
+Common breaking points in dot net include thread pool starvation, connection pool exhaustion, G C pressure, and database bottlenecks. [pause short]
+
+Finding your breaking point deliberately on your own terms is always better than having a real traffic spike find it for you in production. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Let me recap what we've learned. [pause short]
+
+Load and stress testing deliberately push traffic toward and past expected capacity to find your system's real breaking point. [pause short] That's a genuinely different goal from a fixed pass or fail performance test. [pause short]
+
+Three test shapes matter for different reasons: [pause short] a steady ramp finds the general capacity ceiling, [pause short] a spike reveals harsh failure modes when there's no time to adjust, [pause short] and a soak test catches problems like slow memory leaks that only show up over hours. [pause short]
+
+In a real dot net web app, the ceiling is usually a specific resource limit, like thread pool starvation, connection pool exhaustion, G C pressure, or a database bottleneck, rather than just raw C P U. [pause short]
+
+Up to now, our testing lessons built the discipline of proving a system is correct and fast enough under controlled test conditions. [pause short] This lesson sits right at the boundary where testing meets real-life production diagnosis. [pause short] In a controlled test environment, you can pause, reset, and run tests again. [pause short] Production doesn't offer that courtesy. [pause short] When a system breaks under real live load, you can't just pause the world. [pause short] You have to diagnose it as it happens. [pause short] That's where we turn next: learning how to find and fix memory leaks, runaway C P U, deadlocks, thread pool starvation, and database bottlenecks when they happen live in production. [pause short]
+
+That's the end of this lesson on load testing. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

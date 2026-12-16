@@ -1,0 +1,89 @@
+Environment variables. [pause short] By the end of this lesson, you'll know how to use environment variables to change your app's settings without touching your code, [pause short] and you'll learn the one naming trick that makes everything work together. [pause short]
+
+Using two underscores to turn a flat environment variable into a nested configuration key is a tiny detail, [pause short] but it's the difference between your settings just working and spending an hour wondering why a value never applied. [pause short] You might remember the variable A S P net Core underscore Environment from an earlier lesson. [pause short] That has one specific job: telling the app which setting file to load. [pause short] This lesson is about the bigger picture. [pause short] We're looking at how an orchestrator, [pause short] which is the tool that manages your running apps, [pause short] uses environment variables to inject real settings into a container the moment it starts. [pause short] Environment variables are the one tool every system supports, [pause short] but they have one specific syntax detail that trips people up, [pause short] and one big security warning you need to know. [pause short] In this lesson, you'll learn how A S P dot net Core layers these variables over your json files, [pause short] the double underscore naming rule, [pause short] and why these variables aren't the right place for your most sensitive secrets. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] An environment variable is a named value that lives in the system where a process is running. [pause short] It isn't in a file that the app opens. [pause short] Instead, it's attached to the process itself before it even starts. [pause short] When your app runs in a container, the orchestrator sets these values at deploy time. [pause short] When your app starts up, the I Configuration system reads them automatically, [pause short] just like it reads your other settings. [pause short]
+
+Now for the technical side. [pause short] You might remember that I Configuration is built like a sandwich of different layers. [pause short] Each layer can override the ones below it. [pause short] By default, the environment variables layer is added after your app settings dot jason files. [pause short] This means if you have the same setting in both places, the environment variable wins. [pause short] This override is exactly what lets an orchestrator change a setting for a specific deployment without you having to change your code or your container image. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+There's a bit of a mismatch we have to solve. [pause short] When an orchestrator puts settings into a container, it doesn't give the container a file to save on a disk. [pause short] It sets values in the process environment, [pause short] because that's the one thing every operating system and tool can agree on. [pause short] But real apps need structured, nested settings. [pause short] You might have a section for database connection strings and another for retry policies. [pause short] Environment variables are just flat pairs of names and values. [pause short] We need a way for a flat list to fill out a nested structure. [pause short]
+
+The solution is a naming convention. [pause short] A double underscore in an environment variable name acts as a separator. [pause short] It tells A S P dot net Core to treat that name as a nested path. [pause short] It maps directly to the colon characters you use inside your configuration keys. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how the same key looks in two different forms. [pause short] In a nested jason file, you might have a section called Connection Strings with a value inside it called Default. [pause short] To write that as an environment variable, you'd write Connection Strings, [pause short] then a double underscore, [pause short] then Default. [pause short] Inside I Configuration, both of these resolve to the exact same key: Connection Strings, colon, Default. [pause short]
+
+It works for deeper nesting too. [pause short] If you have a Payment section, with a Retry section inside it, and a Max Attempts setting inside that, the environment variable would be Payment, double underscore, Retry, double underscore, Max Attempts. [pause short] Again, this resolves to the same colon-delimited key. [pause short] Since environment variables are layered last, they'll automatically override whatever is in your jason files with no extra code needed. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's follow the journey from the orchestrator to your code. [pause short]
+
+Step one. [pause short] The orchestrator sets the environment variables when the container starts. [pause short] For example, it might set Connection Strings double underscore Default to a production database string, [pause short] and Payment double underscore Retry double underscore Max Attempts to the number five. [pause short] No files are placed on the disk. [pause short]
+
+Step two. [pause short] Your app starts, and the configuration pipeline runs. [pause short] It loads your jason files first, and then it loads the environment variables. [pause short]
+
+Step three. [pause short] The environment variables provider sees those double underscores and translates them into colons automatically. [pause short] Connection Strings double underscore Default becomes the key Connection Strings colon Default. [pause short] You don't have to write any custom code to parse this. [pause short]
+
+Step four. [pause short] The options pattern binds these values to your C sharp classes. [pause short] Your payment options object ends up with a Max Attempts value of five, [pause short] even though your code and your classes didn't change at all. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Imagine your app settings dot jason file has a default connection string for local development and a retry count set to three. [pause short] You have a C sharp class for your payment options that has a retry section with a Max Attempts property. [pause short] In your production environment, the orchestrator sets an environment variable for the production database using the double underscore name, [pause short] and another variable for Max Attempts set to five. [pause short]
+
+In your program dot C S file, you register your options just like you always do. [pause short] At runtime in production, when you look at the Max Attempts property, it will be five, not three. [pause short] The override happened automatically. [pause short] This is great because nothing in your C sharp code had to change between your local machine and the production server. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Imagine a team deploying an order-processing A P I to a system like Kubernetes. [pause short] They define the environment variables in a manifest file. [pause short] They might set variables for the database, the retry counts, and the sender's email address. [pause short] Every one of those names uses the double underscore to map directly to the sections in the app's options classes. [pause short] Those classes were written without any special container code. [pause short] When the team needs to change a setting, they just update the manifest and restart the container. [pause short] The new values flow right through the pipeline. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a filing cabinet that only has one drawer with no folders or dividers inside. [pause short] It's just a flat pile of index cards. [pause short] If you wanted to represent a file for a person named Smith, in the accounts folder, in the east region office, you couldn't actually nest a folder. [pause short] But you could agree on a label. [pause short] You could write East Region, double underscore, Accounts, double underscore, Smith on the card. [pause short] Anyone who knows the rule can mentally rebuild the folder structure, [pause short] even though the cabinet itself is flat. [pause short] That's exactly what the double underscore does for environment variables. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+It's important to understand why environment variables are convenient but not actually secure. [pause short] They were built to get values into a process, not to hide them. [pause short] There are three ways an environment variable can leak. [pause short]
+
+First, anyone with access to the host or the orchestrator can use simple commands to inspect a running container and print every environment variable. [pause short] There's no built-in way to hide them. [pause short]
+
+Second, if your app crashes, the environment variables are often captured as part of the crash dump. [pause short] If you share that dump with someone to help debug the crash, you might be sharing your secrets too. [pause short]
+
+Third, they can be accidentally logged. [pause short] If your app logs its configuration state for troubleshooting, it might write a secret straight into a log file. [pause short]
+
+This doesn't mean you shouldn't use them. [pause short] They're fine for things like hostnames, timeouts, or feature flags. [pause short] But a database password or an A P I key is a real risk if it's sitting in plain text in the environment. [pause short] We'll talk about how to handle those in the next lesson. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One thing that trips people up is thinking a single underscore works. [pause short] It doesn't. [pause short] A single underscore is just a normal character. [pause short] If you use a single underscore, the system will look for a flat key with that exact name. [pause short] It won't find it in your nested options classes, and the setting will silently fail to apply. [pause short] You must use exactly two underscores. [pause short]
+
+Another confusion is how this relates to the variable A S P net Core underscore Environment. [pause short] That variable is just an ordinary environment variable. [pause short] It's not special syntax. [pause short] It's just a specific name that the app checks very early to decide which jason file to load. [pause short] The double underscore rule is a general naming rule that you can use for any variable you want to bind to your settings. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using a colon in the environment variable name itself. [pause short] While colons are used inside C sharp, many systems don't allow colons in environment variable names. [pause short] Always use the double underscore in the actual variable name. [pause short] The system will translate it for you. [pause short]
+
+The second mistake is assuming a typo will cause an error. [pause short] If you misspell a variable name, the app won't crash. [pause short] It will just fall back to whatever was in your jason file. [pause short] You should double-check your names carefully and consider using a tool like Validate On Start to make sure your critical settings are correct. [pause short]
+
+The third mistake is putting a real secret in a plain environment variable and thinking it's safe. [pause short] It's convenient, but it's not truly secure. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use environment variables for ordinary, non-sensitive settings like hostnames, timeouts, and retry counts. [pause short] Use the double underscore whenever a value needs to go into a nested section. [pause short] If the key is already at the top level, you don't need any underscores at all. [pause short]
+
+Don't use them for passwords, A P I keys, or certificates. [pause short] A good rule of thumb is this: if it would only be a little annoying to see the value in a log file, an environment variable is fine. [pause short] If it would be a major security incident, it doesn't belong there. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Think of a double underscore in a variable name as a colon in your configuration key. [pause short] It's a flat way to represent a nested structure. [pause short] These variables override your jason files automatically. [pause short] Just remember that convenient doesn't mean secure, [pause short] and a typo in a name will fail silently. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Dot net already layers environment variables over your jason files by default. [pause short] A double underscore maps to a colon in your internal configuration keys. [pause short] This is separate from the environment variable that picks your jason file, [pause short] it's a general rule for any setting. [pause short] Environment variables are universally supported and great for normal settings, [pause short] but they aren't inherently secure because they can leak through logs or system inspections. [pause short] Genuinely sensitive values like passwords need a different approach. [pause short]
+
+That's the end of this lesson on environment variables. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

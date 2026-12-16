@@ -1,0 +1,151 @@
+R E S T API architecture. [pause short] By the end of this lesson, you'll understand how to design R E S T APIs that act as reliable contracts between separate systems, [pause short] how to measure how R E S Tful an API really is, [pause short] and how to change an API over time without breaking the services that depend on it. [pause short]
+
+Up until now, you've looked at APIs from two viewpoints. [pause short] Earlier in the course, you saw R E S T from the outside, as a client calling an A P I, reading its J A S O N responses, and matching H T T P verbs to status codes. [pause short] Later on, you looked at R E S T from the inside, building an A S P dot net Core A P I with routes, controllers, and validation, all running inside a single project. [pause short]
+
+Now, let's turn the picture around. [pause short] Imagine an order service, an inventory service, and a payment service. [pause short] They're three completely separate applications, built by three different teams, deployed on three different schedules, each with its own database. [pause short] In that world, an API isn't just a web interface your app calls. [pause short] It's a contract that other independently deployed services rely on to keep working. [pause short] If you change that API carelessly, you don't just break a local build. [pause short] You break a service running in someone else's deployment pipeline that you might not even know exists. [pause short]
+
+This lesson is the front door to distributed systems. [pause short] Everything from here on, including microservices, message queues, Kafka, event-driven design, and system resilience, is about systems built from many separate pieces that must communicate reliably. [pause short] R E S T API architecture is where that story begins, because H T T P APIs are still the most common way two services first learn to talk to each other. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] R E S T API architecture takes R E S T design conventions and applies them across an entire system, rather than just one endpoint. [pause short] Instead of asking what a single request means, it asks bigger questions. [pause short] How R E S Tful does an API actually need to be to be useful? [pause short] How do you update an API over time without breaking every service that depends on it? [pause short] And how do you design resources so another team can predict your API structure without calling you on the phone? [pause short]
+
+Now for the technical definition. [pause short] Resource-oriented design means every U R L names a noun, which is a thing the system manages, [pause short] and every action on that noun uses standard H T T P verbs and status codes. [pause short] At the architectural level, two extra challenges appear as soon as more than one team or deployable service gets involved. [pause short]
+
+First, how R E S Tful is R E S Tful, really? [pause short] Most production APIs use H T T P as a transport tool and borrow some R E S T habits without building the full theoretical model. [pause short] A scale called the Richardson Maturity Model gives that spectrum clear, named levels. [pause short]
+
+Second, how does an API evolve without breaking its users? [pause short] Once other services depend on your endpoints, you can't edit a response shape and redeploy. [pause short] You need a planned versioning strategy. [pause short]
+
+Let's compare viewing an API as a simple interface versus viewing it as a system contract. [pause short]
+
+When an API is just an interface, you have one API called by clients you mostly control. [pause short] You can usually coordinate a breaking change by telling everyone to update the app. [pause short] Your main focus is on verbs, status codes, and request shapes. [pause short]
+
+When an API is a system contract, you have many independently deployed services, each running on its own release schedule. [pause short] You can't coordinate changes easily because other teams deploy whenever they're ready. [pause short] Your main focus shifts to maturity levels, versioning strategies, and backward compatibility. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why this matters, let me show you two major problems that appeared as systems grew. [pause short]
+
+The first problem is that the word R E S T became a very loose label. [pause short] Over time, the industry started using R E S T to mean almost any J A S O N API sent over H T T P. [pause short] Two APIs can both call themselves R E S Tful while being completely different. [pause short] One might send every request to a single endpoint with an action name in the body, [pause short] while another uses dozens of clear resource U R Ls with correct verbs and status codes. [pause short] Without a clear scale, teams have no precise way to describe how R E S Tful an API actually is. [pause short]
+
+The second problem is that changing a shared contract breaks other teams. [pause short] Inside a single application, changing a method name and updating its callers happens in one single code update. [pause short] But across separate services, that's impossible. [pause short] If the inventory service renames a field in its stock endpoint, [pause short] and the order service, managed by a different team, is still reading the old field name, [pause short] the order service crashes instantly in production. [pause short] There's no compiler warning, no shared build, and no advance signal to catch it. [pause short]
+
+Here's the solution. [pause short] Teams use a named maturity scale to define exactly how R E S Tful an API is, [pause short] and deliberate versioning strategies to update contracts without breaking existing consumers. [pause short]
+
+Here's the key insight. [pause short] Distributed systems consist of independently deployed pieces communicating over a network that can't be redeployed together as one single unit. [pause short] R E S T API architecture is the first example of that theme, using synchronous H T T P request and response messages. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the Richardson Maturity Model, which breaks R E S T design into four distinct levels, numbered zero through three. [pause short]
+
+Level zero is called the Swamp of P O X. [pause short] It has one single endpoint, and everything is sent using a POST request. [pause short] For example, sending a POST request to slash A P I with a J A S O N body containing an action named get order and an order I D of four four seven one. [pause short]
+
+Level one introduces resources. [pause short] You get separate U R Ls for different resources, but operations still mostly rely on POST requests. [pause short] For example, POST slash orders slash four four seven one slash get, or POST slash orders slash four four seven one slash cancel. [pause short]
+
+Level two adds H T T P verbs and status codes. [pause short] This is where most real-world R E S T APIs live. [pause short] A GET request to slash orders slash four four seven one returns a two hundred O K status code. [pause short] A POST request to slash orders creates a new order and returns a two hundred and one Created code. [pause short] A DELETE request to slash orders slash four four seven one returns a two hundred and four No Content code on success, or a four hundred and four Not Found code if the order isn't there. [pause short]
+
+Level three adds hypermedia controls, also known as H A T E O A S, which stands for Hypermedia As The Engine Of Application State. [pause short] The response body includes links that tell the client what actions it can take next. [pause short] For example, an order response includes the order I D and status, along with a links section pointing to U R Ls for cancelling or paying for that order. [pause short]
+
+These levels build on each other. [pause short] Level two assumes you already have Level one resource U R Ls, and adds proper verbs and status codes. [pause short] Almost every API you'll build or use in production sits at Level two. [pause short] That isn't a failure to reach Level three. [pause short] It's the point where the practical benefits usually balance out the effort required. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the four maturity levels step by step, followed by the three main versioning strategies. [pause short]
+
+At Level zero, there's a single endpoint where everything travels through POST requests. [pause short] The U R L never changes. [pause short] The verb and target resource are just text fields buried inside the request body. [pause short] H T T P is used purely as a transport pipe, ignoring all standard verbs and status codes. [pause short] This style is called Remote Procedure Call over H T T P. [pause short]
+
+At Level one, the API introduces resource-based U R Ls. [pause short] Different resources get distinct U R Ls, such as slash orders slash four four seven one, or slash customers slash nine hundred. [pause short] While verb usage may still be basic, the U R L itself now clearly names a specific thing in the system. [pause short]
+
+At Level two, the API uses proper H T T P verbs and status codes. [pause short] GET, POST, PUT, PATCH, and DELETE perform their intended semantic actions. [pause short] Status codes clearly communicate outcomes, using two hundred and one for resource creation, four hundred and four when something is missing, and four hundred and nine for conflicts, instead of returning a two hundred O K code with an error hidden inside the body. [pause short] This is where the vast majority of production APIs live. [pause short]
+
+At Level three, the API uses H A T E O A S. [pause short] Every response embeds hypermedia links showing what actions are currently allowed based on the resource's state. [pause short] In theory, clients don't need hardcoded U R L patterns because they follow links handed to them by the server, just like a web browser. [pause short] In practice, full Level three is rarely implemented. [pause short] It increases message sizes and client complexity, whereas most teams find documented U R L structures with proper versioning much easier to work with. [pause short]
+
+Now let's examine the three strategies for API versioning. [pause short]
+
+The first strategy is U R L versioning, where the version number lives right in the path. [pause short] For example, GET slash v one slash orders slash four four seven one, and GET slash v two slash orders slash four four seven one. [pause short] This approach is simple, highly visible, and easy to cache by U R L. [pause short] It's the most popular strategy in real-world APIs. [pause short]
+
+The second strategy is header versioning, where the version lives in a custom H T T P header. [pause short] For example, sending a GET request to slash orders slash four four seven one with a custom header named X dash A P I dash Version set to two. [pause short] This keeps the U R L stable, but clients can easily forget to send the header, and it's less visible in browser logs. [pause short]
+
+The third strategy is content-negotiation versioning, where the version lives inside the H T T P Accept header. [pause short] For example, setting the Accept header to application slash v n d dot my app dot order dot v two plus jason. [pause short] This uses H T T P's built-in content negotiation mechanism, treating different versions as different representations of the same resource. [pause short] However, it's hard to discover and awkward to test manually. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's compare how cancelling an order looks at Level zero versus Level two. [pause short]
+
+At Level zero, you send a POST request to slash A P I with a J A S O N body containing action cancel order and order I D four four seven one. [pause short] The server always returns a status code of two hundred O K, even when cancellation fails. [pause short] To see if it worked, the client must parse the body and check a boolean success field, which might show false alongside an error message like, Order already shipped. [pause short]
+
+At Level two, you send a DELETE request directly to slash orders slash four four seven one. [pause short] The status code tells the story instantly. [pause short] A two hundred and four No Content code means it was cancelled successfully. [pause short] A four hundred and nine Conflict code means the order already shipped and can't be cancelled. [pause short] A four hundred and four Not Found code means the order doesn't exist. [pause short]
+
+Here's why that difference matters. [pause short] At Level zero, tools like load balancers, proxies, and monitoring systems see every response as a successful two hundred O K. [pause short] They can't tell if an error happened without inspecting the J A S O N payload. [pause short] At Level two, the status code alone communicates success or failure, allowing network infrastructure to monitor API health automatically without knowing anything about your business rules. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Imagine an order service exposing GET slash v one slash orders slash I D. [pause short] This endpoint is used independently by a mobile app, a partner integration, and an internal reporting service. [pause short] The development team needs to split the total amount field into subtotal and tax fields to support new tax rules. [pause short] This is a breaking change to the response shape. [pause short]
+
+In version one, the endpoint returns an order object with order I D four four seven one and total amount set to one hundred and eight dollars. [pause short] Every existing consumer depends on this exact shape. [pause short]
+
+Instead of modifying version one, the team publishes version two alongside it, at slash v two slash orders slash four four seven one. [pause short] This version returns order I D four four seven one, subtotal set to one hundred dollars, and tax set to eight dollars. [pause short]
+
+Because version one remains unchanged, the mobile app and partner integration continue working perfectly without any code updates. [pause short] Meanwhile, the reporting service team switches to version two whenever they're ready. [pause short] Version one is kept running during an announced deprecation window before being retired. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an API as a signed legal contract rather than a casual conversation. [pause short]
+
+When you call code inside your own application, it's like talking to a friend. [pause short] If you misremember something, you can clear it up right away. [pause short]
+
+But when other independently deployed teams rely on your API, it's like a signed business agreement. [pause short] Once the other party builds their software around specific field names and status codes, you can't alter those rules without warning. [pause short] Versioning is how you offer an updated contract in version two while honoring the original contract in version one until everyone has had time to transition. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how A S P dot net Core handles API versioning behind the scenes. [pause short]
+
+In A S P dot net Core, U R L versioning is implemented using standard attribute routing. [pause short] You might place a Route attribute specifying v one slash orders on one controller, and v two slash orders on another. [pause short] Alternatively, you can use a versioning library that reads the version from the route path, header, or media type. [pause short]
+
+Under the hood, there's no special H T T P magic. [pause short] The version string is routing data that the framework's routing middleware uses to pick the right controller action, using the exact same routing engine that handles all requests in A S P dot net Core. [pause short]
+
+When you upgrade from version one to version two, the underlying business logic usually stays the same. [pause short] Both versions call into the same core service layer. [pause short] What changes is the Data Transfer Object, or D T O, that gets converted into J A S O N. [pause short] This highlights the strength of Clean Architecture, where the core domain logic knows nothing about H T T P response shapes. [pause short] Adding a new version response is purely a presentation layer task that leaves the core rules untouched. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, people often think a truly R E S Tful API must implement H A T E O A S. [pause short] While Level three is the complete form of R E S T as originally defined, the vast majority of production APIs stop at Level two. [pause short] In everyday development, Level two APIs are universally called R E S T APIs. [pause short] Understand what Level three is, but don't expect every real-world API to use it. [pause short]
+
+Second, versioning an API doesn't mean versioning your database. [pause short] Creating a version two endpoint doesn't require a second database or two separate server deployments. [pause short] Typically, one single running service exposes both version one and version two endpoints against the same database, altering only the D T O shape returned to the caller. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is editing a published response shape directly without creating a new version. [pause short] Renaming or removing a field on an active endpoint will instantly break every external consumer parsing that field. [pause short] Always treat field removals, name changes, or type changes as breaking changes that require a new version. [pause short] Adding a new optional field, however, is generally safe. [pause short]
+
+The second mistake is building a Level zero or Level one API and calling it a R E S T API. [pause short] Routing every request through a single POST endpoint hides information from infrastructure tools like caches, gateways, and monitoring systems. [pause short] Design for Level two intentionally by using resource U R Ls, proper verbs, and standard status codes. [pause short]
+
+The third mistake is shutting down an old API version the moment a new one is released. [pause short] Deleting version one immediately breaks consumers who haven't updated yet. [pause short] Always announce a deprecation window, keep the old version running during that time, and only shut it down once consumers have successfully migrated. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Aim for Level two maturity on any API that other services or external clients will rely on. [pause short] It delivers the best balance of effort and functionality, and matches what modern tools expect. [pause short]
+
+Choose U R L versioning by default. [pause short] It's clear, easy to inspect, and works well with web caching, unless specific requirements demand header or content negotiation versioning instead. [pause short]
+
+Only invest in Level three hypermedia controls when your clients genuinely benefit from server-guided navigation, such as complex multi-step workflows. [pause short] For standard C R U D operations, the added payload size and complexity are rarely worth it. [pause short]
+
+You can skip formal versioning if your API has only one consumer that you own and deploy at the exact same time. [pause short] Synchronized deployments remove the contract problem. [pause short] But as soon as a second, independently deployed client appears, start versioning your API. [pause short]
+
+Looking ahead, R E S T is a synchronous communication style where the caller sends a request and waits for a response. [pause short] The rest of Part Nine explores what happens when that waiting becomes a bottleneck, introducing asynchronous messaging, message queues, Kafka, and event-driven architecture. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The Richardson Maturity Model measures how R E S Tful an API is from level zero to level three. [pause short] Level two is where most real-world APIs live and is a practical target. [pause short] Level three adds hypermedia controls, but is rarely needed. [pause short] Versioning is how you update contracts without breaking active consumers. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The Richardson Maturity Model defines four levels: Level zero with one POST endpoint, Level one with resource U R Ls, Level two with proper verbs and status codes, and Level three with hypermedia links. [pause short]
+
+Most production APIs operate at Level two, which provides the vast majority of practical benefits. [pause short]
+
+When an API serves as a contract between separate services, breaking changes require a versioning plan, such as U R L versioning, header versioning, or Accept header versioning. [pause short]
+
+This lesson begins Part Nine on Distributed Systems. [pause short] From here on, every topic assumes a system built from independently deployed components communicating across network boundaries. [pause short]
+
+That's the end of this lesson on R E S T API architecture. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

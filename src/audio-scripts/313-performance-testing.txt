@@ -1,0 +1,101 @@
+Performance testing. [pause short] By the end of this lesson, you'll know what performance testing actually measures, [pause short] why you should use percentiles instead of averages, [pause short] which tools to use for generating load, [pause short] and how to make these tests a permanent part of your build process. [pause short]
+
+Imagine you see a report saying the average response time for your system is eighty milliseconds. [pause short] That sounds great, right? [pause short] But that average could be hiding a scary truth. [pause short] It's possible that most users are fast, [pause short] but some real users are waiting two full seconds. [pause short] The average is quietly hiding the exact thing you actually needed to know. [pause short]
+
+In previous lessons, we talked about correctness, [pause short] making sure your A P I returns the right status codes and handles authorization. [pause short] But none of that tells you if the system holds up when five hundred people hit it at the same time. [pause short]
+
+You might remember BenchmarkDotNet, [pause short] which measures one specific method in isolation down to the nanosecond. [pause short] Or profiling, [pause short] which helps you find why a running process is slow. [pause short] Neither of those answers the big question: does my whole, deployed application meet its performance target under real traffic? [pause short] That's a system-level question, [pause short] and it needs its own tools and approach. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Performance testing means throwing realistic, concurrent traffic at your whole application and checking if it meets a specific target. [pause short] For example, you might want ninety-five percent of requests to your orders A P I to complete in under two hundred milliseconds, [pause short] while handling five hundred requests per second. [pause short]
+
+To be more technical, performance testing generates a controlled volume of requests against a running system. [pause short] It measures whether the response times and the overall throughput meet your goals under the expected load. [pause short] This is different from load or stress testing, [pause short] which we'll cover in the next lesson. [pause short] Stress testing deliberately pushes the system until it breaks to find the ceiling. [pause short] Performance testing just asks if the system meets the bar you've set. [pause short]
+
+Let's compare this to the other tools we've seen. [pause short] Benchmarking is for one method in isolation, with no network involved, [pause short] and it uses BenchmarkDotNet to see if one approach is faster than another. [pause short] Profiling looks at a real running process to find out why a specific part is slow, [pause short] using tools like dot net trace or dot net counters. [pause short] Performance testing is different because it looks at the whole, deployed system under realistic traffic. [pause short] It uses tools like k6, NBomber, J Meter, or Apache Bench. [pause short] None of these replace each other, [pause short] they just answer different questions at different layers. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that correctness and speed are independent. [pause short] An A P I can be perfectly correct, [pause short] but it can still be catastrophically slow the moment real traffic hits. [pause short] Maybe your connection pool is too small, [pause short] or you have an N plus one query that was invisible when you only sent one request at a time. [pause short] Microbenchmarks and profiling don't involve this kind of concurrent, realistic traffic. [pause short]
+
+The solution is to define a concrete target, [pause short] generate load that looks like real usage, [pause short] and measure the result. [pause short] This turns a vague feeling that the app feels fast into a repeatable, objective pass or fail claim about how the system behaves in the real world. [pause short]
+
+[pause long] Big picture, percentiles, not averages. [pause short]
+
+This is the most important idea in the lesson. [pause short] Reporting an average response time hides the tail, [pause short] and the tail is where the real pain lives. [pause short]
+
+Let's look at how to read a latency distribution correctly. [pause short] First, there's p fifty, the median. [pause short] This means half of the requests were faster and half were slower. [pause short] It's a good number for the typical case, [pause short] but it doesn't tell you how bad the worst requests are. [pause short]
+
+Then we have p ninety-five. [pause short] This means ninety-five percent of requests completed in this time or less. [pause short] If your p ninety-five is two hundred milliseconds, [pause short] it means one in twenty real users is waiting longer than that. [pause short] That's a meaningful fraction of your users, [pause short] not just a rare fluke. [pause short]
+
+Finally, there's p ninety-nine. [pause short] This covers the worst one percent. [pause short] On a busy system, one percent can still be a lot of people. [pause short] This is called tail latency, [pause short] and it's usually where timeouts and the worst user experiences happen. [pause short]
+
+Averages mislead you because they blend everything together. [pause short] If nine hundred and ninety requests take fifty milliseconds, [pause short] but ten requests take five seconds, [pause short] your average is around one hundred milliseconds. [pause short] That sounds fine! [pause short] But p ninety-nine tells the true story: [pause short] the slowest one percent of your users are waiting five full seconds. [pause short] Always set your targets against percentiles, [pause short] never the average alone. [pause short]
+
+[pause long] How it works, tools for generating realistic load. [pause short]
+
+There are several tools you can use. [pause short] k6 is scripted in JavaScript and run from the command line. [pause short] It's modern, friendly for C I pipelines, [pause short] and has built-in thresholds to automatically pass or fail a run. [pause short]
+
+NBomber is scripted in C sharp or F sharp. [pause short] It's dot net native, [pause short] so you can write your load scenarios in the same language as your app. [pause short]
+
+J Meter is a long-established tool that uses a graphical interface or X M L plans. [pause short] It's very feature-rich and supports many protocols beyond just H T T P. [pause short]
+
+And Apache Bench, or a b, is a simple command line tool. [pause short] It's great for a quick, rough sanity check, [pause short] but it's not built for complex scenarios. [pause short]
+
+For a dot net team, k6 and NBomber are usually the modern defaults. [pause short] J Meter is better for complex, diverse plans, [pause short] and Apache Bench is fine for a five-second check. [pause short]
+
+[pause long] Simple example, a k6 script with a built-in pass or fail threshold. [pause short]
+
+Let's look at what a k6 script does. [pause short] It imports the H T T P and check modules. [pause short] In the options block, it sets up fifty virtual users for a duration of two minutes. [pause short] It also defines thresholds. [pause short] The test will fail if the p ninety-five response time goes over two hundred milliseconds, [pause short] or if the error rate is more than one percent. [pause short] The main function then makes a G E T request to the orders A P I and checks if the status is two hundred. [pause short]
+
+The key here is that the thresholds block makes the tool report a failure automatically. [pause short] A C I pipeline can act on this signal without a human having to look at a report. [pause short]
+
+[pause long] Real-world example, NBomber in C sharp and a regression baseline. [pause short]
+
+NBomber lets you do this in C sharp. [pause short] You create a scenario called get order. [pause short] Inside, it makes an asynchronous call to the orders A P I. [pause short] If the response is successful, it returns an O K result, [pause short] otherwise, it returns a fail. [pause short] The script then sets a constant load of fifty users for two minutes. [pause short] Finally, the NBomber runner registers and runs the scenario. [pause short]
+
+The real value isn't running this once. [pause short] It's running it on every release and comparing it against a baseline from a previous good run. [pause short] If a new change introduces a slow query or removes a cache, [pause short] the C I gate will fail the build automatically. [pause short] This brings the same measure, don't guess discipline to the whole system that we used for single methods. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a marathon's finish times. [pause short] Reporting the average finish time doesn't tell organizers much about the real experience. [pause short] A few elite runners at the front and a long tail of slower runners can create an average that describes almost nobody's actual race. [pause short] Organizers care more about percentiles. [pause short] Saying ninety-five percent of runners finished within five hours tells you something concrete about nearly everyone on the course. [pause short] Latency percentiles work the same way. [pause short] p ninety-five and p ninety-nine describe what a meaningful fraction of your real users actually experienced. [pause short]
+
+[pause long] Under the hood, how a percentile is actually computed. [pause short]
+
+Here's how you get a p ninety-five number from raw data. [pause short] First, the tool records the duration of every single request sent during the run. [pause short] Second, it sorts all those durations from fastest to slowest. [pause short] Third, it reads the value at the ninety-fifth percentile position. [pause short] For ten thousand requests, it looks at the value at position nine thousand five hundred. [pause short] This means ninety-five percent of requests were at or below that time. [pause short] This is why percentiles are honest, [pause short] they describe the actual distribution rather than blending everything into one number. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think this is just BenchmarkDotNet for a whole app. [pause short] It's not. [pause short] BenchmarkDotNet isolates one method with no network or concurrency. [pause short] Performance testing does the opposite: [pause short] it uses real network calls, real concurrency, and the real database. [pause short] They answer different questions with different mechanics. [pause short]
+
+Second, some think a good average means the system is fast enough. [pause short] As we've seen, a healthy average can hide a painful experience for many users. [pause short] Never accept an average alone, [pause short] always check the percentile the target was defined against. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is running a test without a defined target. [pause short] If you just run a load generator and decide the number seems okay after the fact, [pause short] that's an observation, not a test. [pause short] Define your percentile and threshold before you start. [pause short]
+
+The second mistake is testing traffic patterns that aren't realistic. [pause short] Hammering a simple health-check endpoint doesn't tell you how your expensive endpoints will hold up. [pause short] Try to model the real mix of requests and how users ramp up. [pause short]
+
+The third mistake is treating this as a one-time checkbox before launch. [pause short] A performance regression introduced six months later will go unnoticed until users complain. [pause short] Store a baseline and run these tests in your C I pipeline on an ongoing basis. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Use performance testing before major releases, [pause short] and ideally continuously in C I. [pause short] Use it whenever you suspect a change might affect scale, [pause short] like a new query or a changed connection pool setting. [pause short] It's also great for capacity planning to confirm the system handles the traffic you expect. [pause short]
+
+Just remember, this isn't the tool for finding out why a target was missed. [pause short] Once performance testing tells you something is wrong, [pause short] that's when you bring in the profiling tools. [pause short]
+
+Here's the rule of thumb. [pause short] Benchmark a specific candidate method. [pause short] Profile a real process to find out why it's slow. [pause short] Performance test the whole system against a numeric target under realistic load. [pause short] Three different tools for three different questions. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Performance testing asks: does the whole, deployed system meet a defined target under realistic expected load? [pause short] Focus on p ninety-five and p ninety-nine, not the average. [pause short] Use tools like k6 or NBomber to generate traffic and assert thresholds. [pause short] Define the target first, track a baseline, and gate your C I pipeline. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Performance testing checks the whole application under realistic concurrent load. [pause short] This is a different scope than benchmarking a single method or profiling a process. [pause short] Always use percentiles like p fifty, p ninety-five, and p ninety-nine, [pause short] because averages hide the tail latency that ruins the user experience. [pause short]
+
+Modern tools like k6 and NBomber are great for C I pipelines because they use thresholds to provide a pass or fail signal. [pause short] Define your targets before you test, store a baseline, and run tests continuously to catch regressions. [pause short]
+
+Performance testing asks if the system meets the bar under expected load. [pause short] In the next lesson, we'll ask what happens when load climbs past what's expected, [pause short] which is called load and stress testing. [pause short]
+
+That's the end of this lesson on performance testing. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,119 @@
+The Outbox pattern. [pause short] In this lesson, you'll learn how to reliably update your database and publish an event at the same time, [pause short] without ever losing a message or needing a complex distributed transaction. [pause short]
+
+Two separate steps, [pause short] writing to a database and publishing an event, [pause short] can never be truly atomic on their own. [pause short] So instead of fighting that, [pause short] we make it one step, in one database. [pause short]
+
+Earlier lessons on transactions mentioned that the Outbox pattern is the modern, [pause short] resilient answer to this exact problem. [pause short] It tackles one of the trickiest situations in messaging architecture: [pause short] a service needs to update its own database, [pause short] and it also needs to tell the rest of the system about that change by publishing an event. [pause short] That's two distinct operations. [pause short] One can succeed while the other fails. [pause short] Reaching for a full distributed transaction is expensive, [pause short] fragile, [pause short] and often impossible with modern message brokers. [pause short] In this lesson, you'll learn what the dual write problem is, [pause short] why changing the order of the steps can't fix it, [pause short] and how the Outbox pattern solves it using an ordinary database transaction and a small background publisher. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the idea in plain words. [pause short] The Outbox pattern guarantees that updating your database and telling everyone else about it either both genuinely happen, [pause short] or neither does, [pause short] without needing a distributed transaction. [pause short] Instead of publishing directly to a message broker, [pause short] you write a row describing the event into an ordinary table in your own database. [pause short] You do that inside the exact same local database transaction as your real business change. [pause short] Later on, [pause short] a separate background process reads that table and publishes the messages. [pause short]
+
+Now for the technical definition. [pause short] An outbox table lives right inside the same database as your business data. [pause short] When an operation needs to announce an event, [pause short] it inserts a row into this table containing the event type and the data payload, [pause short] using the same local database transaction that changes the business data. [pause short] Because both writes are ordinary rows in a single database, [pause short] you get the exact single-database acid atomicity you've relied on all along. [pause short] Either both rows commit, [pause short] or neither does. [pause short] Then, a separate publisher, [pause short] like a polling background worker or a tool reading the database transaction log, [pause short] finds unpublished rows and sends them to the message broker, [pause short] marking each row as published once the broker confirms receipt. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem this pattern solves: [pause short] the dual write problem. [pause short] Picture an order service that needs to save a new order and publish an Order Created Event so downstream services can handle inventory, [pause short] shipping, [pause short] and customer notifications. [pause short] It's tempting to write this as two steps in your code. [pause short] But having two separate steps means there's a dangerous gap between them. [pause short]
+
+Suppose you write to the database first, [pause short] and then publish to the broker. [pause short] The order saves successfully. [pause short] But then your application crashes, [pause short] or the network call to the broker fails. [pause short] The order exists in your database, [pause short] but nobody downstream ever hears about it. [pause short] It's a silently missed event. [pause short]
+
+What if you flip the order around? [pause short] You publish the event first, [pause short] and then write to the database. [pause short] The event publishes fine, [pause short] and downstream services start reacting immediately. [pause short] But then your database write fails because of a timeout or a constraint violation. [pause short] Now downstream services are processing an order that, [pause short] in the source of truth, [pause short] never actually existed. [pause short]
+
+Neither order is safe. [pause short] This is the dual write problem: [pause short] two independent writes to two independent systems. [pause short] You can't make both happen atomically in plain application code, [pause short] because a failure can always strike right in the gap between them. [pause short]
+
+You might wonder why we don't just reach for a distributed transaction. [pause short] Coordinating an atomic outcome across a database and a broker sounds like a job for a two phase commit. [pause short] But that's where the weaknesses of a two phase commit bite hardest. [pause short] Most message brokers don't support participating in a two phase commit at all. [pause short] And even if one did, [pause short] you'd be introducing heavy, [pause short] slow, [pause short] blocking coordination machinery to solve an everyday problem. [pause short] The Outbox pattern sidesteps that entirely, [pause short] because it never needs a transaction to span across two separate systems in the first place. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the architecture before and after. [pause short] Without the Outbox pattern, [pause short] your business database write happens on resource number one, [pause short] followed by a dangerous gap where crashes happen, [pause short] and then the publish happens on resource number two. [pause short] There's no atomicity between two independent systems. [pause short]
+
+With the Outbox pattern, [pause short] your business database write and a new row in an outbox table happen together inside one local transaction, [pause short] in one database. [pause short] That gives you true single-database atomicity, [pause short] with no exceptions. [pause short] Down below, [pause short] a background publisher reads unpublished rows, [pause short] publishes them to the real message broker, [pause short] and marks the outbox rows as published. [pause short] The atomicity that used to require coordinating two separate systems is replaced by atomicity between two rows in the exact same database, [pause short] which you already get for free. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through the pattern step by step. [pause short]
+
+In step one, [pause short] the business operation writes two rows in a single transaction. [pause short] The real business data, like a new order, [pause short] and a new row in an Outbox Messages table describing the event, [pause short] are saved together inside the exact same local database transaction. [pause short]
+
+In step two, [pause short] the transaction commits or rolls back as a single unit. [pause short] Ordinary database acid guarantees do all the heavy lifting. [pause short] If the transaction commits, [pause short] both rows exist. [pause short] If anything fails, [pause short] neither row exists. [pause short] There's no gap for a crash to fall into, [pause short] because there's no second system involved at this point. [pause short]
+
+In step three, [pause short] an independent publisher process checks the outbox table. [pause short] This can be a background worker on a timer, [pause short] or a change data capture tool watching the database transaction log. [pause short] It periodically queries for rows that haven't been published yet. [pause short]
+
+In step four, [pause short] the publisher sends each unpublished message to the real message broker. [pause short] Once the broker confirms it has received the message, [pause short] the publisher updates the outbox row, [pause short] setting a published timestamp or a flag so it won't be picked up again on the next pass. [pause short]
+
+In step five, [pause short] if the publish step crashes or fails midway, [pause short] it retries later. [pause short] The unpublished row is still sitting safely in the outbox table. [pause short] Nothing was lost, [pause short] because the durable record was committed to the database back in step one, [pause short] long before anything was ever sent over the network. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's see this in C sharp code. [pause short] First, we have an Outbox Message class. [pause short] It has an I D of type goo id, [pause short] an Event Type string, [pause short] a Payload string holding the event data serialized as jason, [pause short] a Created At U T C date and time, [pause short] and an optional Published At U T C date and time that stays null until the message is actually published. [pause short]
+
+Next, look at the Create Order Async method. [pause short] It takes an Order and a cancellation token. [pause short] Inside, it begins an explicit database transaction on the Db Context. [pause short] Then it adds the order to the orders table. [pause short] Right after that, [pause short] in the very same transaction, [pause short] it adds a new Outbox Message. [pause short] It gives it a new goo id, [pause short] sets the event type to Order Created Event, [pause short] serializes the order I D and customer I D into jason, [pause short] and sets the creation time to the current U T C time. [pause short] Then it calls Save Changes Async and commits the transaction. [pause short]
+
+Notice what's happening here. [pause short] Both rows are written together in one Save Changes call through one Db Context. [pause short] The message broker isn't touched anywhere in this method. [pause short] That's the entire secret. [pause short] This code can never leave the system with an order but no event, [pause short] because only one database is involved. [pause short]
+
+Now let's look at the background publisher running separately. [pause short] It's a class called Outbox Publisher Service, [pause short] inheriting from Background Service. [pause short] In its Execute Async method, [pause short] it runs a while loop that keeps checking until the service is stopped. [pause short] On each pass, [pause short] it queries the Outbox Messages table for rows where Published At U T C is null, [pause short] orders them by creation time, [pause short] and takes the top fifty. [pause short] For each message, [pause short] it calls Publish Async on the message bus. [pause short] Once the broker accepts the message, [pause short] it sets Published At U T C to the current time and saves changes to mark it done. [pause short] Then it pauses for two seconds before checking again. [pause short] It's an ordinary background service on a short polling interval, [pause short] and that's all you need to make the pattern work. [pause short]
+
+[pause long] What happens when the publish step fails? [pause short]
+
+Now let's look closely at a real-world edge case: [pause short] what happens if the publisher crashes between publishing and marking the message as published? [pause short]
+
+In step one, [pause short] the publisher sends the event to the broker, [pause short] and the broker receives it successfully. [pause short] From the broker's point of view, [pause short] that event is now live in the system. [pause short]
+
+In step two, [pause short] the process crashes, [pause short] or the database write fails, [pause short] right before the published timestamp can be saved. [pause short] In the database, [pause short] that outbox row still has a null published timestamp. [pause short] As far as the outbox table knows, [pause short] this event was never sent. [pause short]
+
+In step three, [pause short] the publisher restarts or runs its next polling pass, [pause short] and picks up that same row again. [pause short] It has no way of knowing the previous attempt actually reached the broker. [pause short] So it retries, [pause short] and sends the message to the broker a second time. [pause short]
+
+In step four, [pause short] the exact same event has now been legitimately published twice. [pause short] This isn't a bug in the Outbox pattern. [pause short] It's the reality of at-least-once delivery showing up at the publisher layer. [pause short] And it's why downstream consumers must always be idempotent. [pause short] The Outbox pattern guarantees your message will be published at least once, [pause short] never zero times. [pause short] But it doesn't, [pause short] and can't, [pause short] guarantee exactly once. [pause short] Idempotent consumers are what make this guarantee work safely in practice. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an outgoing mail tray on an office desk. [pause short] When you finish writing an important letter, [pause short] you don't drop everything and walk down the street to the post office mailbox right then and there. [pause short] If you did, [pause short] you might get stopped in the hallway, [pause short] distracted by a phone call, [pause short] and leave the letter behind. [pause short] Instead, [pause short] the moment you seal the envelope, [pause short] you drop it into the outgoing tray on your own desk. [pause short] Writing the letter and putting it in the tray happen together, [pause short] in one smooth action, [pause short] right at your desk, [pause short] with nothing external involved yet. [pause short]
+
+Later on, [pause short] the mailroom clerk comes by, [pause short] collects the letters from all the trays across the office, [pause short] and takes them to the post office. [pause short] If the clerk gets held up partway through, [pause short] the letters are still sitting safely in the trays, [pause short] waiting for the next round. [pause short] You don't have to guarantee delivery all the way to the post office yourself. [pause short] You only need to guarantee getting the letter into your own tray. [pause short] That's the Outbox pattern. [pause short] Shrink the atomicity requirement down to what your local database can guarantee on its own, [pause short] and let a separate, [pause short] retry-friendly process handle the part that reaches outside. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Under the hood, [pause short] there are two common ways to build the publisher process. [pause short]
+
+The first way is polling. [pause short] A background worker queries the outbox table on a short timer, [pause short] just like the example we looked at. [pause short] It's straightforward to build and reason about. [pause short] The trade-off is a small delay equal to roughly the polling interval. [pause short] In practice, [pause short] that delay is usually just a couple of seconds, [pause short] which is rarely an issue since messaging is already asynchronous by nature. [pause short]
+
+The second way is Change Data Capture, [pause short] often called C D C. [pause short] Tools like Debezium watch the database's own transaction log directly. [pause short] The moment a new outbox row commits, [pause short] the tool notices and immediately publishes it. [pause short] This offers near real-time publishing, [pause short] but at the cost of running and maintaining an extra piece of infrastructure. [pause short]
+
+Either way, [pause short] the core guarantee is identical. [pause short] Both approaches read from the same durably committed outbox table. [pause short] Choosing between them is a trade-off between latency and operational complexity, [pause short] not a difference in reliability. [pause short] The safety comes entirely from the fact that both rows were written in the same initial database transaction. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common misunderstandings. [pause short]
+
+First, the Outbox pattern doesn't replace the message broker. [pause short] It sits in front of it. [pause short] Your outbox table isn't a substitute for a queue or an event stream. [pause short] Messages still travel through your real message broker. [pause short] The outbox is a temporary staging area inside your database that guarantees the decision to publish an event is recorded atomically with your data change. [pause short]
+
+Second, the Outbox pattern doesn't give you exactly-once delivery. [pause short] It gives you at-least-once delivery. [pause short] If the publisher crashes right after sending a message to the broker, [pause short] it'll send it again when it restarts. [pause short] The guarantee is that the event will never be lost, [pause short] but it might be sent more than once. [pause short] That's why downstream consumers must be idempotent and handle duplicate messages cleanly. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three mistakes to watch out for. [pause short]
+
+Mistake one is publishing directly and writing the outbox row as an afterthought, [pause short] or the other way around. [pause short] If you call the broker first and then insert an outbox row to record it, [pause short] you've brought back the exact dual write gap you're trying to eliminate. [pause short] The business data write and the outbox row insert must happen in the same local database transaction, [pause short] and your business code should never touch the broker directly. [pause short]
+
+Mistake two is forgetting that downstream consumers still need to be idempotent. [pause short] Don't assume that because the outbox uses careful database transactions, [pause short] consumers can skip their own deduplication logic. [pause short] A duplicate publish is a real possibility whenever retries happen. [pause short] The Outbox pattern and idempotent consumers are a matched pair. [pause short]
+
+Mistake three is letting the outbox table grow forever. [pause short] If you never clean up rows that have been published, [pause short] the table will grow without bound. [pause short] That'll eventually slow down the queries your background publisher uses to find new work. [pause short] Make sure to periodically delete or archive published rows after a reasonable retention window. [pause short] The outbox table is meant to be a temporary staging area, [pause short] not a permanent event log. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use the Outbox pattern whenever an operation needs to both change your database and publish an event about that change. [pause short] This is the textbook dual write scenario in modern systems. [pause short]
+
+You should prefer the Outbox pattern over a distributed transaction in almost every case. [pause short] It's simpler, [pause short] it doesn't require your message broker to support a two phase commit, [pause short] and it avoids blocking your database while waiting for outside systems. [pause short]
+
+Always pair it with idempotent consumers, [pause short] so your system safely absorbs the occasional duplicate message. [pause short]
+
+On the other hand, [pause short] if a service only updates its own data and never publishes events to other services, [pause short] you don't need this pattern at all. [pause short] It exists specifically to solve the dual write problem. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Here's the mental model. [pause short] The dual write problem is trying to update a database and publish an event as two separate, [pause short] non-atomic steps. [pause short] The outbox table solves this by writing the event as a row in the same transaction as your business data, [pause short] letting ordinary database acid do the real work. [pause short] The background publisher is a separate process that reads unpublished rows and sends them to the broker, [pause short] retrying safely on failure. [pause short] It delivers at least once, [pause short] not exactly once, [pause short] which is why consumers must be idempotent. [pause short] Remember: the pattern doesn't make the dual write atomic across two resources. [pause short] It removes the second resource from the atomic step completely. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Updating a database and publishing an event as two separate steps has no safe order, [pause short] because failures can always strike right in the gap between them. [pause short] The Outbox pattern fixes this by saving the event inside an outbox table in the exact same local transaction as your business data change, [pause short] giving you true atomicity without needing a distributed transaction. [pause short] A background publisher reads unpublished rows, [pause short] sends them to the real message broker, [pause short] and marks them as published on success. [pause short] If publishing fails partway, [pause short] it retries safely later, [pause short] guaranteeing at-least-once delivery. [pause short] Because duplicates can happen on retry, [pause short] downstream consumers must always be idempotent. [pause short] And don't forget to clean up old published rows so your outbox table stays fast. [pause short]
+
+That's the end of this lesson on the Outbox pattern. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

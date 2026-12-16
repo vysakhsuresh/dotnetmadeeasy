@@ -1,0 +1,131 @@
+Memory leaks in dot net. [pause short] By the end of this lesson, you'll know what a managed memory leak actually is, [pause short] the common patterns that cause them, [pause short] and how to use a tool called dot net g c dump to track them down. [pause short]
+
+Dot net has a garbage collector, [pause short] but that doesn't mean it can't leak. [pause short] It just means that when it leaks, the cause isn't that you forgot to free the memory. [pause short] Instead, the cause is always that something is still holding on to it. [pause short]
+
+Imagine a dashboard where the memory usage line just keeps climbing, [pause short] day after day, [pause short] a little more each time. [pause short] Nothing crashes right away, [pause short] but eventually, the process hits a limit. [pause short] Then, either the runtime throws an Out Of Memory Exception, [pause short] or the system just kills and restarts the app. [pause short]
+
+If you've used C or C plus plus, your instinct might be to think of forgotten m alloc calls. [pause short] But that mental model is wrong here. [pause short] Dot net's garbage collector never forgets to free anything it's allowed to free. [pause short] In this lesson, we'll get the correct definition of a managed memory leak, [pause short] look at the patterns that cause them, [pause short] and learn how to find them using non invasive diagnostics. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A managed memory leak is memory that your app is done using, [pause short] but that never gets reclaimed. [pause short] This doesn't happen because the garbage collector forgot to look at it, [pause short] but because something, somewhere, is still holding a reference to it. [pause short] As far as the G C can tell, [pause short] that object is still in active use. [pause short] It has no way of knowing you intended to stop using it minutes or hours ago. [pause short]
+
+Now for the technical definition. [pause short] The dot net garbage collector reclaims an object exactly when it becomes unreachable. [pause short] This happens when no live chain of references, [pause short] starting from a G C root, [pause short] leads to it anymore. [pause short] A G C root could be a static field, [pause short] a thread's stack, [pause short] or an active handle. [pause short] A managed memory leak is actually unintended reachability. [pause short] It's an object that your app logically no longer needs, [pause short] but it remains reachable from a root. [pause short] So the G C, [pause short] following its own rules, [pause short] keeps it alive indefinitely. [pause short] The G C isn't broken, [pause short] it just can't collect what your own code is still pointing at. [pause short]
+
+Let's compare this to a C or C plus plus leak. [pause short] In those languages, you allocate memory with m alloc and must release it with a matching free call. [pause short] There's no garbage collector, [pause short] so if you miss a deallocation call, [pause short] that memory is gone. [pause short] The fix is to find the missing free. [pause short]
+
+A managed leak is different. [pause short] The G C runs constantly and correctly. [pause short] The memory is still reachable from a G C root because of a reference nobody meant to keep, [pause short] like a subscription, [pause short] a cache entry, [pause short] or a static collection. [pause short] The fix is to find and remove that unintended reference, [pause short] not to call free somewhere. [pause short]
+
+It's important to get this framing right. [pause short] You'll often hear people say dot net can't leak memory because it has a garbage collector. [pause short] That's wrong. [pause short] The G C only collects what's unreachable. [pause short] It can't protect you if your code accidentally keeps something reachable forever. [pause short] For example, a static List of T that only ever grows, [pause short] or an event subscription that's never removed, [pause short] are both perfectly legal in C sharp, [pause short] and both will keep memory alive exactly as designed. [pause short] The bug isn't in the G C, [pause short] it's in which references your code chose to hold. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Real managed leaks aren't exotic. [pause short] They usually come from a short list of recurring patterns. [pause short]
+
+First, there are unbounded static collections. [pause short] This is a static Dictionary or List that has entries added to it, [pause short] but they're never removed. [pause short] It just grows for the entire life of the process. [pause short]
+
+Second, there are event subscriptions that are never unsubscribed. [pause short] A publisher's event holds a reference to every subscriber. [pause short] This means the subscriber stays alive as long as the publisher does, [pause short] even if nothing else wants it. [pause short]
+
+Third, there are undisposed I disposable objects. [pause short] If an object holds a large buffer or an unmanaged handle and is never disposed, [pause short] it keeps that memory alive longer than needed. [pause short]
+
+And fourth, there are long lived closures that capture more than they should. [pause short] A lambda registered with a timer or a callback might capture its enclosing state, [pause short] including the this keyword, [pause short] keeping the whole object alive as long as the callback exists. [pause short]
+
+The event subscription leak deserves special attention [pause short] because it's the most common and the least intuitive. [pause short] When object A subscribes to object B's event, [pause short] the reference actually runs in the direction you might not expect. [pause short] B now holds a reference to A. [pause short] If B lives longer than A was intended to, [pause short] like if B is a singleton service or a static aggregator, [pause short] then A stays alive as long as B does. [pause short] This happens because A never used the minus equals operator to unsubscribe. [pause short] A could be completely finished with its work, [pause short] but it'll never be collected. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Every managed leak has the same shape once you trace it. [pause short] It's a chain of references leading back to a G C root that never gets broken. [pause short]
+
+Let's look at an example of a root chain keeping something alive. [pause short] It starts with a G C root, [pause short] like a static field on an Order Event Bus. [pause short] That field holds a reference to the event's invocation list, [pause short] which contains every subscribed delegate. [pause short] One of those delegates holds a reference to its target, [pause short] which is an Order Processor instance that subscribed. [pause short] That instance then holds references to all its own fields, [pause short] including, for example, a forty megabyte in memory cache. [pause short]
+
+The forty megabyte cache wasn't the original problem. [pause short] It's just reachable because a static root never let go of the object holding it. [pause short] This is why heap diffing is so useful. [pause short] It doesn't just tell you that an object is leaking, [pause short] it shows you the whole chain of why it's still reachable. [pause short] The fix is almost always at the far end of that chain, [pause short] like a missing unsubscribe call, [pause short] rather than at the near end where the large cache is. [pause short]
+
+[pause long] How it works. [pause short]
+
+To diagnose this, we use a tool called dot net g c dump. [pause short] You can install it globally using the command dot net tool install dash dash global dot net g c dump. [pause short] This tool captures a snapshot of the entire managed heap, [pause short] including every object and every reference, [pause short] without pausing the process for more than a brief moment. [pause short]
+
+Here's the two snapshot workflow. [pause short]
+
+Step one is to confirm it's a trend, not a spike. [pause short] Check your memory metrics over hours or days. [pause short] A leak looks like a steady upward line that never comes back down after a G C. [pause short] It's not a sawtooth pattern that rises and falls normally. [pause short]
+
+Step two is to capture a first snapshot. [pause short] You run the command dot net g c dump collect dash p followed by the process ID. [pause short] This saves the full object graph to a dot g c dump file. [pause short]
+
+Step three is to let time and traffic pass, [pause short] then capture a second snapshot. [pause short] Wait an hour or a day, [pause short] long enough for the growth to be unmistakable, [pause short] and run the same command again. [pause short]
+
+Step four is to compare the two snapshots. [pause short] If you open both dumps side by side in Visual Studio or a heap viewer, [pause short] you can see exactly which object types grew in count. [pause short] This gives you a measured answer to what's actually growing. [pause short]
+
+Step five is to follow the path to root for that growing type. [pause short] The heap viewer can show the exact reference chain connecting the object back to the G C root. [pause short] That chain tells you precisely where the unintended reference lives. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at an event subscription leak and how to fix it. [pause short]
+
+First, the leaky version. [pause short] We have a class called Price Feed. [pause short] It's a long lived singleton with an event called Price Changed and a method called Publish. [pause short] Then we have a class called Price Ticker. [pause short] Tickers are created and destroyed constantly, [pause short] like one for every UI panel a user opens. [pause short] In the Price Ticker constructor, [pause short] it subscribes to the Price Feed event using the plus equals operator. [pause short] But it never unsubscribes. [pause short] Every time a user opens and closes a panel, [pause short] a new Price Ticker is created, [pause short] and every single one stays alive forever [pause short] because the Price Feed event still references them. [pause short]
+
+Now, here's the fix. [pause short] We make Price Ticker implement I disposable. [pause short] We store the Price Feed in a private field. [pause short] In the constructor, we still subscribe using plus equals. [pause short] But now we add a Dispose method. [pause short] Inside Dispose, [pause short] we unsubscribe from the Price Changed event using the minus equals operator. [pause short] Now, when the panel closes, the caller disposes the ticker. [pause short] This breaks the reference, [pause short] and the Price Feed no longer keeps the ticker alive. [pause short]
+
+The important part here is that the garbage collector didn't change how it works. [pause short] It always behaved correctly. [pause short] The fix removes the reference that made the ticker reachable. [pause short] Once Dispose runs, [pause short] the next G C will find no live path to the ticker and reclaim it. [pause short]
+
+[pause long] Real world example. [pause short]
+
+Imagine a background worker service that processes orders. [pause short] For auditing, it appends a summary of each order to a static List of Order Audit Record, [pause short] just in case it's needed for debugging later. [pause short] In testing, it works fine because there are only a few orders. [pause short] But in production, [pause short] after six days, [pause short] the memory usage climbs from one hundred and fifty megabytes to four gigabytes. [pause short] The system finally kills the process, [pause short] potentially taking a customer's checkout down with it. [pause short]
+
+If you had taken a dot net g c dump beforehand, [pause short] you'd have seen immediately that Order Audit Record instances outnumbered everything else on the heap. [pause short] They were all rooted in that one static list. [pause short] This is an unbounded collection, [pause short] hiding behind an innocent sounding comment. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a magazine subscription that nobody cancelled. [pause short] A publisher mails an issue to everyone on its list every month. [pause short] You subscribed years ago and stopped reading, [pause short] but you never called to cancel. [pause short] The publisher doesn't know you stopped caring. [pause short] As far as their records show, [pause short] you're still an active subscriber. [pause short] So the magazines keep arriving and piling up in your mailbox forever. [pause short]
+
+The publisher isn't malfunctioning, [pause short] it's doing exactly what its list tells it to do. [pause short] The only way the magazines stop is if you, [pause short] the subscriber, [pause short] explicitly call and cancel. [pause short] That's exactly like unsubscribing from an event. [pause short] A managed memory leak isn't a broken mail system, [pause short] it's a subscription nobody remembered to end. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Remember that the G C decides what to collect by starting from the G C roots. [pause short] It walks every reachable reference, [pause short] marking everything it finds as live. [pause short] Anything left unmarked is garbage and gets reclaimed. [pause short]
+
+An event's invocation list is just a field on the publisher that holds a list of delegate references. [pause short] Each delegate holds a reference to its target object. [pause short] If the publisher is reachable from a root, [pause short] then everything in that list is also reachable. [pause short] The mark phase finds them and keeps them. [pause short] The G C doesn't care if a reference looks unintentional, [pause short] it only asks if it's reachable or not. [pause short]
+
+The tool dot net g c dump works by requesting this graph from the runtime over an Event Pipe channel. [pause short] It performs a full walk of the heap and serializes the references to a file you can analyze later. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, don't confuse high memory usage with a leak. [pause short] If a process uses a large but stable amount of memory, [pause short] like a deliberate cache or the Server G C holding onto reserved segments, [pause short] that's not a leak. [pause short] A leak is specifically a trend, [pause short] where memory keeps climbing and never comes back down. [pause short]
+
+Second, let's address the misconception that managed code can't leak. [pause short] The G C guarantees it will collect anything unreachable. [pause short] It makes no promise about what your own code chooses to keep reachable. [pause short] A managed leak isn't a failure of garbage collection, [pause short] it's a success of garbage collection applied to code that unintentionally kept something alive. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is subscribing to a longer lived object's event without unsubscribing. [pause short] This is the most common cause of leaks. [pause short] The fix is to implement I disposable on the subscriber and unsubscribe in the Dispose method. [pause short]
+
+The second mistake is using a static collection as an unbounded cache. [pause short] Adding to a static Dictionary or List without an eviction policy is a scheduled leak. [pause short] Instead, use a real caching abstraction with a size or time bound. [pause short]
+
+The third mistake is registering a long lived timer or callback with a closure that captures too much. [pause short] A lambda that implicitly captures this keeps the entire object alive. [pause short] Only capture what's necessary, [pause short] and dispose the timer when the object's lifetime ends. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Use these tools whenever a memory metric shows a genuine, sustained upward trend over hours or days that doesn't recover after a full G C. [pause short]
+
+Don't use them when memory is elevated but stable, [pause short] or when it spikes and recovers. [pause short] That's just ordinary G C behavior. [pause short]
+
+Also, distinguish this from high C P U usage. [pause short] A leak is defined by a growing heap, [pause short] regardless of how much processor is being used. [pause short] A leaking process can be perfectly idle right up until it runs out of memory. [pause short]
+
+As a rule of thumb, [pause short] take two dot net g c dump snapshots hours apart and diff them. [pause short] Whatever object type grew the most is your prime suspect. [pause short] Follow its path to root rather than guessing. [pause short]
+
+[pause long] A mental model. [pause short]
+
+A managed leak is unintended reachability, [pause short] not a missing free call. [pause short] The G C always collects what's genuinely unreachable. [pause short]
+
+Remember the four repeat offenders: [pause short] unbounded static collections, [pause short] un unsubscribed event handlers, [pause short] undisposed I disposables, [pause short] and over capturing closures. [pause short]
+
+To diagnose it, confirm a real trend, [pause short] take two dot net g c dump snapshots, [pause short] diff them for the growing type, [pause short] and follow the path to root. [pause short] And always remember that event references run from publisher to subscriber. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A managed memory leak is memory that stays unintentionally reachable from a G C root. [pause short] It's never a missing free call. [pause short] The G C can't know your intent if you're still pointing at an object. [pause short]
+
+Almost every leak comes from one of four patterns: [pause short] unbounded static collections, [pause short] un unsubscribed event handlers, [pause short] undisposed I disposable objects, [pause short] or long lived closures. [pause short]
+
+You can diagnose a leak by confirming a growth trend, [pause short] then taking two dot net g c dump snapshots and diffing them. [pause short] A heap viewer's path to root tells you which reference chain is keeping the object alive. [pause short] The fix usually belongs at the far end of that chain. [pause short]
+
+Finally, a leak is defined by memory growth over time, [pause short] which is independent of C P U usage. [pause short]
+
+That's the end of this lesson on memory leaks. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

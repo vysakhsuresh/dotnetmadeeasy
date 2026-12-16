@@ -1,0 +1,149 @@
+Database connection management. [pause short] In this lesson, you'll learn how database connection pooling actually works with E F Core, [pause short] why a scoped DbContext doesn't hold a connection open for an entire request, [pause short] and how to avoid subtle bugs when pooling your DbContext instances. [pause short]
+
+Earlier lessons taught you two important ideas that seem easy to combine. [pause short] You learned that opening and closing database connections is cheap because of connection pooling. [pause short] And you learned that in dependency injection, a DbContext is usually registered as scoped, [pause short] meaning there's one instance per H T T P request. [pause short] Put those two together, [pause short] and it's tempting to think that one physical database connection stays open for the entire H T T P request. [pause short]
+
+That conclusion is completely wrong. [pause short] Believing it causes real incidents in production, [pause short] where an application that looks like it should easily handle its load suddenly starts throwing connection timeout errors. [pause short] So let's look at what's really happening. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] This lesson covers three different topics that all fall under connection management. [pause short] First, how large your connection pool should be for your app's actual traffic. [pause short] Second, the exact moments when a DbContext borrows and returns a physical connection, [pause short] which is not for its entire lifetime. [pause short] And third, a feature called Add DbContext Pool, [pause short] which pools the C sharp DbContext objects themselves, [pause short] an entirely different resource pooled for an entirely different reason. [pause short]
+
+Now for the technical definition. [pause short] Pool sizing is controlled through your connection string, [pause short] using settings like Min Pool Size, Max Pool Size, and Connection Timeout. [pause short] Connection lifetime refers to the fact that E F Core, under the hood of your DbContext, [pause short] only opens a physical connection from the A D O dot net pool when it actively needs to talk to the database. [pause short] As soon as that query or save finishes, [pause short] it closes the connection and returns it to the pool, [pause short] even though the DbContext object itself stays alive. [pause short] Finally, Add DbContext Pool is a registration method in dependency injection [pause short] that keeps a pool of pre-built DbContext instances ready, [pause short] resetting and handing them out instead of building a brand-new object on every single request. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's start with the problem. [pause short] The default pool size isn't right for every application, [pause short] and the lifetime of a DbContext is easy to misread. [pause short] Connection pooling solves the problem of slow connection setup, [pause short] but every pool has a limit. [pause short] If you size that limit too small, [pause short] requests under real load get stuck in a queue waiting for a free connection, [pause short] and eventually time out. [pause short] If you size it too large, [pause short] your application can open more connections than your database server can actually handle, [pause short] which slows down the server for every application using it. [pause short] On top of that, [pause short] if you believe a scoped DbContext holds a physical connection for an entire request, [pause short] you'll wildly overestimate how many connections you actually need, [pause short] basing your configuration on a false mental model. [pause short]
+
+The solution is to understand how connection lifetimes really work, [pause short] and size your pool to match your real demand. [pause short] E F Core is much smarter than many people assume. [pause short] It borrows a physical connection only for the brief moments it executes a query or saves changes, [pause short] and hands it right back. [pause short] Once you realize that, [pause short] sizing the pool becomes a question of how many database operations could happen at the exact same instant, [pause short] rather than how many H T T P requests are currently being handled. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's contrast the common assumption with what actually happens. [pause short]
+
+The common assumption goes like this: [pause short] DbContext is registered as scoped, which means one per H T T P request. [pause short] Therefore, one physical connection stays open for that whole request. [pause short] And because of that, you should size your connection pool to match the number of concurrent H T T P requests. [pause short]
+
+Here's what actually happens. [pause short] DbContext is scoped, so you have one C sharp object per request. [pause short] But a physical database connection is only opened while a query or save is actively running, [pause short] which is a much smaller window inside that request. [pause short] So your pool size should reflect concurrent in-flight database operations, [pause short] which is almost always much lower than concurrent H T T P requests. [pause short]
+
+Think about an H T T P request that takes forty milliseconds in total. [pause short] It might spend thirty-seven milliseconds running business logic in C sharp, [pause short] and only three milliseconds talking to the database. [pause short] It only holds a physical connection for those three milliseconds, [pause short] not for the whole forty milliseconds. [pause short] Understanding that difference changes everything about how you plan your pool capacity. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at the connection string settings that control the pool. [pause short]
+
+On the page, you'll see a connection string configuring three key values: [pause short] Min Pool Size set to ten, [pause short] Max Pool Size set to two hundred, [pause short] and Connection Timeout set to fifteen seconds. [pause short]
+
+Let's break down those three settings. [pause short]
+
+First is Max Pool Size, which defaults to one hundred. [pause short] This is the maximum number of physical connections kept for each unique connection string. [pause short] If this setting is too small, [pause short] requests queue up waiting for a connection under heavy load, [pause short] and eventually throw a pool timeout exception. [pause short] If it's too large, [pause short] your application can open more simultaneous connections than your database server can support, [pause short] hurting performance for everyone on that server. [pause short]
+
+Second is Min Pool Size, which defaults to zero. [pause short] This is the number of connections kept warm and open even when the app is completely idle. [pause short] If it's too small, [pause short] the first burst of traffic after a quiet period has to wait for new connections to be created from scratch. [pause short] If it's too large, [pause short] you waste database server resources holding open connections that sit around doing nothing. [pause short]
+
+Third is Connection Timeout, which defaults to fifteen seconds. [pause short] This tells the driver how long a caller will wait for a connection to become free before giving up. [pause short] If you set it too short, [pause short] brief, normal spikes in traffic will fail unnecessarily fast. [pause short] If you set it too long, [pause short] an app whose pool is genuinely exhausted will leave users hanging for a long time before finally reporting a failure, [pause short] instead of failing quickly. [pause short]
+
+Now let's trace what actually happens during the life of a single scoped DbContext. [pause short]
+
+In step one, the H T T P request starts, and dependency injection constructs the DbContext. [pause short] At this point, no physical database connection is opened at all. [pause short] Creating a DbContext object is cheap, [pause short] just like creating a Sql Connection object in C sharp. [pause short]
+
+In step two, your business logic runs. [pause short] Maybe it validates some data or calls an internal helper. [pause short] There are still no database calls, [pause short] so no connection is held. [pause short] This could take up a good portion of the request's overall time. [pause short]
+
+In step three, a query runs. [pause short] E F Core now reaches into the A D O dot net connection pool, [pause short] opens a physical connection, [pause short] and runs the query. [pause short] It holds that connection only for the duration of that specific query. [pause short]
+
+In step four, the query finishes. [pause short] E F Core immediately closes the connection and returns it to the pool. [pause short] Another request's DbContext can now borrow that exact same physical connection right away, [pause short] even while your first request's DbContext is still alive and doing other non-database work. [pause short]
+
+Finally, in step five, steps three and four repeat for every subsequent query or Save Changes call. [pause short] When the request ends, dependency injection disposes the DbContext. [pause short] Disposal makes sure any lingering connection is cleaned up, [pause short] but for most of the request's life, no physical connection was held in the first place. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at how you configure the connection pool and DbContext pooling in Program dot C S. [pause short]
+
+First, you define your connection string, [pause short] specifying your server, database, a Min Pool Size of ten, a Max Pool Size of two hundred, and a Connection Timeout of fifteen seconds. [pause short]
+
+When using the standard Add DbContext registration, [pause short] a brand-new DbContext instance is built for every single request. [pause short]
+
+Alternatively, you can call Add DbContext Pool, [pause short] passing your options and setting a pool size of one hundred and twenty-eight. [pause short]
+
+Add DbContext Pool is an entirely separate mechanism from the connection pool. [pause short] It maintains its own pool of pre-built DbContext instances. [pause short] Instead of allocating a fresh object on every request, [pause short] A S P dot net Core rents an existing one from the pool, [pause short] resets its internal E F Core state like the change tracker, [pause short] and gives it to your code. [pause short] When the request finishes, [pause short] it resets the instance again and returns it to the pool, [pause short] avoiding garbage collection. [pause short] Remember, the A D O dot net pool pools physical network connections, [pause short] while Add DbContext Pool pools the C sharp objects that talk to those connections. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's examine a real problem that can bite you when using Add DbContext Pool. [pause short]
+
+Imagine a team creates a custom DbContext called App DbContext. [pause short] To support multi-tenant data isolation, [pause short] they add a public property called Current Tenant Id right on the class. [pause short] They also add a global query filter so that queries on orders only return rows matching that Current Tenant Id. [pause short]
+
+When you register this context using standard Add DbContext, [pause short] everything works safely. [pause short] Every request gets a fresh object, [pause short] so Current Tenant Id always starts as null. [pause short]
+
+But if you switch to Add DbContext Pool, you introduce a serious hazard. [pause short] E F Core's pooling mechanism automatically cleans up its own internal tracking state, [pause short] but it has no idea you added a custom Current Tenant Id property. [pause short] That property keeps whatever value the previous request left behind. [pause short] If a request for tenant A finishes, [pause short] and a request for tenant B gets handed that same pooled instance, [pause short] tenant B could silently see tenant A's data because the tenant ID was never cleared. [pause short]
+
+The fix is to explicitly reset your custom state. [pause short] On the page, you'll see a method called Reset For New Request, [pause short] which accepts the tenant ID and overwrites the property. [pause short] You would call this at the very start of every request, [pause short] perhaps inside custom middleware. [pause short]
+
+This is why Add DbContext Pool is an opt-in feature rather than the default. [pause short] It reduces object creation overhead, [pause short] but it creates a strict responsibility: [pause short] any custom mutable state you add to your DbContext must be manually reset every time the object is reused, [pause short] or data will leak between requests. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a hotel guest using the phone line. [pause short]
+
+Checking into a hotel room for a three-night stay is like the lifetime of a scoped DbContext. [pause short] Just because you're booked in the room for three nights doesn't mean you're hogging the hotel's outside phone line for seventy-two hours straight. [pause short] You pick up the receiver, make a two-minute phone call, and hang up. [pause short] The outside phone line is only yours while you're talking, [pause short] and another guest can use it the second you hang up. [pause short] Over a three-day stay, you might only hold that line for six minutes in total. [pause short] That phone line is your physical database connection. [pause short]
+
+Add DbContext Pool is a completely different concept. [pause short] It's not about the phone line at all. [pause short] It's like the hotel keeping a set of clean, ready-made rooms to hand to arriving guests, [pause short] instead of building a new room from scratch every time someone checks in. [pause short] Check-in is faster, [pause short] but the housekeeping staff must thoroughly clean the room between guests. [pause short] If they forget to reset the room, [pause short] the next guest will find the previous guest's luggage still sitting in the closet. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how E F Core manages connections under the hood. [pause short]
+
+First, E F Core opens connections lazily. [pause short] Constructing a DbContext opens nothing. [pause short] It's the first LINQ query you execute, [pause short] or the first call to Save Changes, [pause short] that triggers E F Core to ask the connection pool for a physical connection. [pause short]
+
+Second, E F Core closes the connection promptly by default. [pause short] Unless you've started an explicit database transaction that remains open, [pause short] or you're actively streaming records using an open DbDataReader, [pause short] E F Core releases the connection back to the pool immediately after the command finishes. [pause short] It doesn't hold onto it just in case you want to run another query later. [pause short]
+
+Third, Add DbContext Pool operates by resetting E F Core's internal state on rent and return. [pause short] It doesn't touch the A D O dot net connection pool directly. [pause short] These are two independent layers. [pause short] The connection pool manages physical network sockets, [pause short] while the DbContext pool manages C sharp objects. [pause short]
+
+Fourth, resetting a pooled DbContext stops at the boundaries of your subclass. [pause short] E F Core knows how to reset its own change tracker and query cache, [pause short] but it can't see the custom properties or fields you added yourself. [pause short] Resetting those custom values is entirely up to you. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+The first misconception is that a scoped DbContext lifetime and a physical connection lifetime are the same thing. [pause short] Scoped tells dependency injection how long the C sharp DbContext object lives, [pause short] which matches the H T T P request. [pause short] The physical database connection is borrowed from the pool only for the moments a query or save is executing, [pause short] and returned immediately. [pause short]
+
+The second misconception is that Add DbContext Pool and the A D O dot net connection pool are the same thing. [pause short] They operate at different levels on completely different resources. [pause short] The A D O dot net pool manages real network connections to your database server, [pause short] and works with any A D O dot net code. [pause short] Add DbContext Pool is an E F Core feature that manages the reuse of C sharp DbContext instances. [pause short] You can use one without the other, [pause short] and tuning one doesn't configure the other. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is sizing your connection pool based on expected concurrent H T T P requests, [pause short] instead of concurrent database operations. [pause short] Because requests only hold connections during active queries, [pause short] setting Max Pool Size to match peak web requests will wildly overshoot what you actually need. [pause short] Measure how many database queries are actually running simultaneously at any given instant. [pause short] That number is usually much smaller. [pause short]
+
+The second mistake is adding custom mutable state to a pooled DbContext without a reset plan. [pause short] If you store something like a tenant ID on a pooled DbContext, [pause short] and don't clear it, [pause short] that state leaks across requests. [pause short] Either pass those values directly into your repository or query methods, [pause short] or use middleware to explicitly reset the property at the start of every request. [pause short]
+
+The third mistake is using Add DbContext Pool everywhere by default, [pause short] assuming it's a free upgrade. [pause short] Standard Add DbContext is safe and works wonderfully for most applications. [pause short] Only reach for Add DbContext Pool if performance profiling shows that object allocation is a real bottleneck, [pause short] and make sure you audit your class for custom state first. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's how to handle common scenarios. [pause short]
+
+When sizing Max Pool Size for a typical web application, [pause short] base it on measured concurrent database operations, [pause short] not raw concurrent request counts. [pause short]
+
+If you see pool timeout exceptions under real load, [pause short] check whether the pool is genuinely too small, [pause short] or if connections are being held open longer than necessary, [pause short] such as by a leaked DbContext or an unusually slow query. [pause short]
+
+When deciding whether a scoped DbContext holds a connection for an entire request, [pause short] remember that it doesn't. [pause short] Trust the lazy open and prompt close behavior. [pause short]
+
+When considering Add DbContext Pool, [pause short] adopt it only when construction overhead is measurably significant, [pause short] and only after checking for and resetting any custom state. [pause short]
+
+If you have a DbContext subclass with no custom properties beyond standard DbSets, [pause short] using Add DbContext Pool is low risk, [pause short] because there's no custom state that could accidentally leak. [pause short]
+
+As a general rule of thumb: [pause short] trust the connection pool, [pause short] size it based on measured in-flight queries rather than guesses, [pause short] and treat Add DbContext Pool as a deliberate opt-in tool that requires careful state management. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+DbContext lifetime is how long the C sharp object lives, which is one request. [pause short] Physical connection lifetime is how long the database network socket is open, [pause short] which is only during an active query or save. [pause short] Pool size is sized against concurrent database operations, [pause short] not concurrent H T T P requests. [pause short] And Add DbContext Pool pools C sharp objects, [pause short] sitting one layer above the connection pool, [pause short] meaning you must reset your own custom state. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Setting Max Pool Size too small leads to connection timeout errors under load, [pause short] while setting it too large can overwhelm the database server. [pause short] Size it against measured, in-flight database operations. [pause short]
+
+A scoped DbContext's object lifetime is completely different from a physical connection's lifetime. [pause short] E F Core opens and closes connections around each individual database operation, [pause short] returning them to the A D O dot net pool promptly. [pause short]
+
+Add DbContext Pool is a separate optimization that reuses C sharp DbContext instances to reduce allocation overhead. [pause short] It operates above the connection pool, not in place of it. [pause short]
+
+Any custom mutable state added to a pooled DbContext subclass will not be reset automatically by E F Core. [pause short] You must reset it yourself, [pause short] or risk leaking data between requests. [pause short]
+
+Finally, standard Add DbContext is a great default. [pause short] Treat Add DbContext Pool as an intentional choice when performance measurements justify it. [pause short]
+
+That's the end of this lesson on database connection management. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

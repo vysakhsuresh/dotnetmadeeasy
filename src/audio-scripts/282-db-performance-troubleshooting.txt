@@ -1,0 +1,149 @@
+Database performance troubleshooting. [pause short] In this lesson, you'll learn how to find out whether a slow endpoint is actually caused by the database, [pause short] how to spot the most common database bottlenecks, [pause short] and how to choose the right fix based on real evidence. [pause short]
+
+Picture this situation. [pause short] An endpoint in your application that used to return in eighty milliseconds suddenly takes four seconds. [pause short] Throughout this part of the course, you've picked up a full toolbox of performance fixes. [pause short] You've learned about split queries and compiled queries for query shape issues. [pause short] You've seen transaction tuning for contention, [pause short] connection pool sizing for high load, [pause short] Execute Update and Execute Delete for bulk changes, [pause short] caching for repeated reads, [pause short] and raw sequel for hot paths. [pause short]
+
+That's a fantastic toolbox. [pause short] But having every tool is completely useless if you reach for one before knowing what the actual problem is. [pause short]
+
+Our earlier lesson on profiling taught a crucial habit: measure first, [pause short] optimize precisely, [pause short] and verify with a benchmark. [pause short] This lesson brings that exact discipline to the database layer. [pause short] Developers often blame the database for slowdowns that live somewhere else entirely. [pause short] And even when the database really is the culprit, guessing which tool to reach for wastes precious time compared to just looking at the evidence. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple idea. [pause short] Database performance troubleshooting is the disciplined process of finding out, with actual evidence, whether a slow app is slow because of the database at all, [pause short] and if so, exactly which part of your database access is taking the time, [pause short] before you change a single line of code. [pause short] It's the measure-first instinct aimed right at the database layer. [pause short]
+
+Now for the technical side. [pause short] In practice, this means three things. [pause short] First, making the sequel that E F Core generates directly visible, [pause short] using dot To Query String, [pause short] structured logging, [pause short] or an interceptor. [pause short] Second, separating database time from application and network time, [pause short] so you know which layer you even need to look at. [pause short] And third, recognizing the unmistakable symptoms of the most common database problems right in your logs, [pause short] like the N plus one query pattern, [pause short] missing indexes, [pause short] and connection pool exhaustion, [pause short] instead of guessing. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why this workflow matters, look at how troubleshooting usually goes wrong. [pause short]
+
+Saying the database is slow is usually just a guess dressed up as a diagnosis. [pause short] When an endpoint drags, the database is the easiest thing to blame, [pause short] but it's frequently wrong or only half right. [pause short] The true bottleneck might be application code doing heavy processing, [pause short] a slow downstream H T T P call, [pause short] or network latency that has nothing to do with sequel. [pause short]
+
+Even when the problem is inside the database layer, [pause short] it could be any one of several distinct issues. [pause short] It could be an N plus one query loop, [pause short] a missing table index, [pause short] connection pool exhaustion, [pause short] or pulling back way too many columns. [pause short] Each of those needs a completely different fix. [pause short] Applying the wrong fix doesn't just waste your afternoon, [pause short] it leaves the real problem untouched while everyone wrongly assumes it was resolved. [pause short]
+
+Here's the solution. [pause short] Make the invisible visible, then match the evidence to the right tool. [pause short] E F Core doesn't hide what it does behind your back. [pause short] Dot To Query String, structured logging categories, and command interceptors exist specifically to reveal the generated sequel, [pause short] the query timings, [pause short] and the connection behavior. [pause short] Once that evidence is sitting in front of you, picking the right fix from your toolbox stops being a guessing game and becomes a straightforward lookup. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how the entire decision tree fits together. [pause short]
+
+Step one asks: is it actually the database? [pause short] Always separate your database time from application and network time before assuming anything about sequel. [pause short]
+
+Step two asks: if it is the database, what does the evidence show? [pause short]
+
+If you see repeated, nearly identical queries in your log, [pause short] that's the classic N plus one pattern, [pause short] and the fix is an Include or a projection. [pause short]
+
+If one query is slow on its own, and the execution plan shows a full table scan or clustered index scan, [pause short] that points to a missing index or over-fetching data, [pause short] which calls for an index, split queries, or a narrower projection. [pause short]
+
+If you have a hot, unchanging query shape running constantly under high traffic, [pause short] that's where a compiled query shines. [pause short]
+
+If your app is timing out while trying to acquire a connection under load, [pause short] that's connection pool exhaustion, [pause short] requiring connection pool tuning and lifetime checks. [pause short]
+
+If a specific job needs to update or delete thousands of rows at once, [pause short] reach for bulk operations like Execute Update or Execute Delete instead of loading tracked entities. [pause short]
+
+If a read query is expensive, repeated often, and can tolerate slightly stale data, [pause short] add caching at the right layer. [pause short]
+
+And finally, if you have genuinely complex reporting sequel, [pause short] or a rare, confirmed, profiled hot path, [pause short] that's when you selectively write raw sequel. [pause short] Raw sequel is the exception, never the default. [pause short]
+
+Step three is to apply the one specific fix the evidence pointed to, [pause short] and then measure again. [pause short] Never apply several techniques speculatively all at once. [pause short] If you change three things at the same time, you won't know which one helped, [pause short] and you'll have spent effort adding complexity that the evidence never asked for. [pause short]
+
+[pause long] How it works: three ways to see what E F Core generates. [pause short]
+
+Let's walk through the three practical ways to inspect the sequel E F Core produces. [pause short]
+
+The first way is dot To Query String, [pause short] which is the fastest way to check a single query right inside your code editor. [pause short]
+
+On the page, you'll see a query built using an I Queryable of Order, [pause short] filtering by customer ID, [pause short] and including Line Items. [pause short] Calling dot To Query String on that query produces a string containing the exact sequel E F Core would send to the database, [pause short] which you can print straight to the console. [pause short] It does this without executing the query against the database. [pause short] It's the quickest sanity check when writing a query, [pause short] and it's the exact tool to use before deciding if E F Core's sequel is actually the problem. [pause short]
+
+The second way is E F Core's built-in logging category, [pause short] which lets you see every query as your application actually runs. [pause short]
+
+In your options builder, you can call Log To, passing Console dot Write Line and an Information log level. [pause short] You can also chain Enable Sensitive Data Logging, which prints the actual parameter values alongside the sequel. [pause short] Keep in mind that sensitive data logging is only for local development and staging, [pause short] never for production. [pause short] You can also wire this into your standard A S P dot net Core logging configuration by filtering the Microsoft dot Entity Framework Core dot Database dot Command category. [pause short] This lets you see the full, real sequence of queries an endpoint triggers under realistic traffic, [pause short] which is exactly how you uncover an N plus one loop. [pause short]
+
+The third way is a query-logging interceptor, [pause short] which puts the interceptor hook we covered earlier to real diagnostic work. [pause short]
+
+An interceptor lets you time every command and log any query that crosses a slow threshold, [pause short] giving you a built-in slow query log without needing external tools. [pause short] In the example, we create a class called Slow Query Logging Interceptor that inherits from Db Command Interceptor. [pause short] It sets a threshold of five hundred milliseconds. [pause short] Inside its Reader Executed Async method, it checks if the event duration was longer than five hundred milliseconds. [pause short] If it was, it logs a warning with the exact duration in milliseconds and the sequel command text. [pause short] You register it once during Db Context setup using options dot Add Interceptors. [pause short] Unlike dot To Query String, which you inspect deliberately for one query, [pause short] this interceptor runs all the time in the background, [pause short] acting as a low-effort early warning system for query regressions. [pause short]
+
+[pause long] A simple example: confirming it's actually the database. [pause short]
+
+Before you tweak a single query, you need to separate where an endpoint's time is actually being spent. [pause short]
+
+Your query log or interceptor gives you the database portion directly. [pause short] You just add up the durations of every query logged for a single request, [pause short] and compare that sum against the endpoint's total response time. [pause short]
+
+Imagine a request where query one takes twelve milliseconds, [pause short] query two takes nine milliseconds, [pause short] and query three takes fourteen milliseconds. [pause short] The total database time is thirty-five milliseconds. [pause short] Meanwhile, your overall endpoint response time logged by your server is twenty-four hundred milliseconds. [pause short]
+
+Thirty-five milliseconds of database time inside a response that took over two seconds is an unambiguous signal. [pause short] The database is not where this endpoint's time went, [pause short] no matter how much you instinctively thought the query was to blame. [pause short] Using whole-application profiling tools like dotnet dash trace, dotnet dash counters, or an A P M tool would point you toward slow application logic, [pause short] an external H T T P call, [pause short] or heavy serialization instead. [pause short] Spending hours tuning those queries wouldn't have shaved down that remaining twenty-three hundred and sixty-five milliseconds at all. [pause short]
+
+On the other hand, if that same log revealed that twenty-one hundred of those twenty-four hundred milliseconds were spent waiting on the database, [pause short] you'd have the exact opposite clear signal. [pause short] Only then is it time to open up the query log and see which query is slow and why. [pause short]
+
+[pause long] A real-world example: reading the red flags. [pause short]
+
+Now let's examine what real database problems actually look like in your evidence. [pause short]
+
+The first red flag is the N plus one query pattern. [pause short] In your log, you'll see a query that selects from Orders for a given customer, returning two hundred rows. [pause short] Immediately following it, you see a query selecting from Customers by ID. [pause short] Then you see that exact customer query run again, [pause short] and again, [pause short] two hundred times in total, once for each order. [pause short] This pattern is unmistakable. [pause short] The fix isn't to make those two hundred small queries faster. [pause short] The fix is to use dot Include or a single projection so everything comes back in one clean database round trip. [pause short]
+
+The second red flag is a missing index, which shows up in execution plans. [pause short] Whether you use SQL Server's Actual Execution Plan, [pause short] PostgreSQL's Explain Analyze, [pause short] or another database tool, [pause short] the symptom is the same. [pause short] A query that should only touch a few rows instead performs a full table scan or a clustered index scan. [pause short] That means the database had to read every single row in the entire table from front to back just to find the few matching records, [pause short] because there was no index to jump directly to them. [pause short] Adding the right index turns that slow, whole-table crawl into an instant, targeted seek. [pause short]
+
+The third red flag is connection pool exhaustion under load. [pause short] This one rarely looks like a slow query in your log. [pause short] In fact, when an individual query runs, it might finish in just a couple of milliseconds. [pause short] Instead, the symptom is requests failing or timing out specifically while waiting to open a connection when your server is busy. [pause short] When all connections in the pool are in use, new requests have to sit in a queue waiting for one to become free. [pause short] If the wait takes too long, they time out. [pause short] The fix here isn't query tuning at all. [pause short] It's revisiting your pool size, [pause short] making sure your Db Context instances aren't kept alive too long, [pause short] and ensuring connections aren't held open during slow external work. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a doctor reading test results instead of guessing from symptoms alone. [pause short]
+
+Diagnosing an endpoint by saying the database is slow based on gut feeling is like a doctor prescribing medication to a patient who just says they feel tired. [pause short] Fatigue is a real symptom, but it's nowhere near enough information to know what's wrong. [pause short]
+
+Query logs and execution plans are your diagnostic lab tests. [pause short] Seeing hundreds of identical queries is like seeing duplicate blood test orders, which points straight to an N plus one issue. [pause short] Seeing a full table scan is like doing a full-body scan when only one finger was injured, which points to a missing index. [pause short] And seeing requests queue for a connection is like a crowded hospital waiting room where patients outnumber doctors, which points to connection pool exhaustion. [pause short] A good doctor orders the right test before prescribing anything, [pause short] rather than handing the patient five different pills at once and hoping one of them works. [pause short]
+
+[pause long] Under the hood: the practical workflow. [pause short]
+
+Let's review the practical four-step workflow that ties all these skills together. [pause short]
+
+Step one: measure first. [pause short] Always check if the bottleneck is even the database. [pause short] Compare the total logged database time for the slow request against the overall response time. [pause short] If database time is only a small fraction of the total, stop looking at sequel. [pause short] Move your investigation to your C sharp code, downstream services, or network calls. [pause short]
+
+Step two: if it is the database, find the real measured bottleneck. [pause short] Turn on query logging or your interceptor. [pause short] Look for the concrete red flags: repeated query loops, a single query dominating the total duration, or connection acquisition timeouts under load. [pause short]
+
+Step three: reach for the one specific tool the evidence points to. [pause short] Use Include or a projection for N plus one. [pause short] Use dot As Split Query if multiple collection includes cause a cartesian explosion. [pause short] Use a compiled query for an unchanging, hot query path under high volume. [pause short] Use Execute Update or Execute Delete for bulk data modifications. [pause short] Add an index if an execution plan reveals a full table scan. [pause short] Adjust your pool size if requests are queuing for connections. [pause short] Add caching for expensive reads that tolerate slight staleness. [pause short] And use raw sequel only for rare, confirmed edge cases where E F Core cannot generate optimal sequel. [pause short]
+
+Step four: verify by measuring again. [pause short] Run the exact same timing comparison after you apply your fix. [pause short] A real fix produces a real, measurable drop in numbers, [pause short] not just a vague feeling that things seem faster. [pause short]
+
+In one sentence: measure first, [pause short] find the bottleneck the evidence points to, [pause short] and reach for the one specific tool you need. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, many developers assume that a slow endpoint always means slow sequel. [pause short] As our earlier timing example showed, that's not true. [pause short] A slow endpoint can easily spend ninety-eight percent of its time serializing large payloads, waiting on third-party A P Is, or running unoptimized loops in C sharp. [pause short] Confirming where the time actually goes before opening your database tools is what makes troubleshooting effective. [pause short]
+
+Second, some teams think turning on Enable Sensitive Data Logging in production will give them better production diagnostics. [pause short] While seeing parameter values inline is wonderful when debugging locally on your machine, [pause short] in production those values contain real customer data, passwords, or personal details that should never be written to log files. [pause short] Keep sensitive data logging strictly in development and staging environments. [pause short] In production, log the parameterized command text and the execution duration, not the raw data. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is applying several techniques speculatively all at once. [pause short] You might be tempted to add a compiled query, put in a cache layer, and create a new index all in the same pull request, just in case. [pause short] But if you do that, you'll never know which change actually helped, [pause short] and if a bug or regression appears later, it'll be three times harder to track down. [pause short] Apply one fix that the evidence specifically calls for, then measure again. [pause short]
+
+The second mistake is treating a busy-looking query log as proof of a problem without checking durations. [pause short] Seeing a wall of text scroll by in your console can feel alarming, [pause short] but if forty fast queries execute in a combined total of ten milliseconds, that might be completely fine for your use case. [pause short] Always evaluate your queries by measured duration and total endpoint time, [pause short] not by how much text flew across your terminal. [pause short]
+
+The third mistake is mistaking connection pool exhaustion for slow queries. [pause short] When developers see timeouts in production, they often jump straight to rewriting queries. [pause short] But if individual queries run in three milliseconds once they get a connection, rewriting sequel won't help. [pause short] The true issue is that requests couldn't get a connection in time. [pause short] That requires looking at connection pool limits and connection lifetimes, not query syntax. [pause short]
+
+[pause long] When should you use this workflow? [pause short]
+
+Here's how to map common situations to the right action. [pause short]
+
+When an endpoint feels slow and the cause is unknown, [pause short] start with step one to confirm whether the database is where the time is actually going. [pause short]
+
+When you see repeated, near-identical queries in your log, one per loop iteration, [pause short] treat it as an N plus one issue and fix it with Include or a projection. [pause short]
+
+When one query dominates your response time and the plan shows a full table scan, [pause short] add the missing database index or narrow down your selected columns. [pause short]
+
+When requests fail or time out specifically while acquiring a connection under load, [pause short] revisit connection pool sizing and Db Context lifetimes. [pause short]
+
+When you have a confirmed, unchanging query shape running at very high volume, [pause short] reach for a compiled query. [pause short]
+
+And when you have a profiled, confirmed hot path where E F Core's generated sequel is genuinely the bottleneck, [pause short] use raw sequel selectively, [pause short] after ruling out every other option. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Keep this four-part loop in mind. [pause short] Measure: is it even the database? [pause short] Diagnose: what does the evidence show? [pause short] Fix: reach for the one specific tool the evidence pointed to. [pause short] And verify: measure the same way again, because a real fix shows up as a real number. [pause short] Remember, having a full toolbox doesn't mean using every tool at once, [pause short] it means having the right one ready once the evidence tells you what's broken. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+You can make E F Core's generated sequel and timing visible using dot To Query String, [pause short] structured logging categories, [pause short] and query-logging interceptors. [pause short] Always confirm the database is actually where the slow time is spent by comparing logged query durations against total response time, [pause short] before touching any sequel. [pause short] Look for clear evidence: repeated query patterns mean N plus one, [pause short] full scans in execution plans mean missing indexes, [pause short] and timeouts acquiring connections mean pool exhaustion. [pause short] Follow the prioritized workflow: measure first, diagnose from evidence, apply the one right tool, and verify with a follow-up measurement. [pause short]
+
+That's the end of this lesson on database performance troubleshooting. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.
