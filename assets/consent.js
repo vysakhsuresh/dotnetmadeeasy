@@ -31,7 +31,7 @@
             'background:#161A23;color:#E2E8F0;border:1px solid #2A3042;box-shadow:0 12px 40px rgba(0,0,0,.45);' +
             "font:400 14px/1.55 'Space Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif}" +
             '.dme-consent p{margin:0;flex:1 1 320px}' +
-            '.dme-consent a{color:#C4B5FD;text-decoration:underline;text-underline-offset:2px}' +
+            '.dme-consent a{color:#C4B5FD;text-decoration:none}' +
             '.dme-consent-actions{display:flex;gap:10px;flex:0 0 auto}' +
             '.dme-consent button{font-family:inherit;font-weight:600;font-size:14px;line-height:1;padding:10px 18px;border-radius:999px;cursor:pointer;' +
             'background:rgba(139,92,246,.14);color:#EDE9FE;border:1px solid rgba(139,92,246,.55)}' +

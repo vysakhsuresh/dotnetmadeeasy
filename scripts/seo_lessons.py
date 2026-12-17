@@ -267,15 +267,16 @@ def main():
         # ---- accessibility -------------------------------------------------
         # One <main> landmark around the lesson itself (the course player
         # unwraps it on injection), a CTA colour with 4.5:1 contrast for its
-        # white label, and underlined links inside footer prose.
+        # white label; links are shown by colour alone, never underlined.
         if '<main id="lesson-main">' not in out:
             out = out.replace('<div class="standalone-lesson-header">', '<main id="lesson-main">\n<div class="standalone-lesson-header">', 1)
         if '</main>' not in out:
             out, n = re.subn(r'\n(?=[ \t]*(?:<aside class="standalone-related"|<nav class="standalone-lesson-nav"))', '\n</main>\n', out, count=1)
             assert n == 1, f'{href}: could not close <main>'
         out = out.replace('.ss-nav a.ss-cta{color:#fff;background:#8B5CF6;', '.ss-nav a.ss-cta{color:#fff;background:#7C3AED;')
-        if '/* a11y */' not in out:
-            out = out.replace('\n</style>', '\n/* a11y */.standalone-site-footer p a{text-decoration:underline;text-underline-offset:2px}\n</style>', 1)
+        out = out.replace('/* a11y */.standalone-site-footer p a{text-decoration:underline;text-underline-offset:2px}', '/* links */a,a:visited,a:hover{text-decoration:none}')
+        if '/* links */' not in out:
+            out = out.replace('\n</style>', '\n/* links */a,a:visited,a:hover{text-decoration:none}\n</style>', 1)
 
         # ---- site navigation: roadmap link ---------------------------------
         if '<a href="/dotnet-developer-roadmap.html">Roadmap</a>' not in out:
