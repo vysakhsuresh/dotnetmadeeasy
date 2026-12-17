@@ -1,0 +1,125 @@
+Partial constructors. [pause short] By the end of this lesson, you'll know how C sharp fourteen lets you split a constructor between a hand-written half and a generated half. [pause short]
+
+Source generators have been splitting classes and methods across these two halves for years. [pause short] C sharp fourteen finally lets a constructor do the same thing. [pause short]
+
+As part of the tour of C sharp fourteen additions, [pause short] we've seen how lambda parameter modifiers removed a small tax on those parameters. [pause short] Now, [pause short] we'll look at a different addition. [pause short] The partial keyword now works on constructors, [pause short] not just classes and methods. [pause short]
+
+You've already seen the shape of this idea. [pause short] In the Source Generators Intro lesson, [pause short] we looked at a source generator using an attribute called LoggerMessage on a partial void method called LogOrderShipped. [pause short] That was a declaration you wrote by hand, [pause short] while the actual body was generated for you behind the scenes. [pause short] This lesson shows that same split, [pause short] now extended to constructors and instance events. [pause short] A constructor's signature can now live in one place, [pause short] while its body is supplied somewhere else, [pause short] most often by a source generator. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A partial constructor is one whose signature is declared in one part of a partial class, [pause short] ending in a semicolon with no body, [pause short] and whose actual body is implemented in another part of that same partial class. [pause short] The compiler merges the two into a single, ordinary constructor. [pause short] It's exactly the same declaring and implementing split you saw for methods in the Source Generators Intro lesson, [pause short] just now available for constructors too. [pause short]
+
+Now for the technical definition. [pause short] C sharp fourteen extends the partial member concept. [pause short] This has been usable on classes since C sharp two, [pause short] methods since C sharp three, [pause short] and properties and indexers since C sharp thirteen. [pause short] Now, [pause short] it works for instance constructors and instance events. [pause short] A declaring partial constructor states the signature only. [pause short] Exactly one matching implementing partial constructor, [pause short] elsewhere in the same partial class, [pause short] supplies the body. [pause short] This is different from the old, optional style of private void partial methods. [pause short] A partial constructor requires both halves. [pause short] A declaration with no matching implementation will fail to compile. [pause short]
+
+Let's look at what's already partial-capable. [pause short] Classes let you split a type's members across files. [pause short] Methods use the declaring and implementing split, [pause short] as seen in the LoggerMessage example from the Source Generators Intro lesson. [pause short] Properties and indexers use the same split for their member accessors. [pause short]
+
+And here is what's newly partial-capable in C sharp fourteen. [pause short] Instance constructors let you declare the signature by hand and let a generator, [pause short] or another file, [pause short] supply the body. [pause short] Instance events get that same split for their declarations. [pause short] They follow the same rules as partial methods: [pause short] exactly one declaring half, [pause short] exactly one implementing half, [pause short] and the signatures must match exactly. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why, we have to look at the problem. [pause short] The Source Generators Intro lesson showed how a generator can contribute a method body to a hand-written partial class cleanly. [pause short] But constructors were a gap. [pause short] Before C sharp fourteen, [pause short] a generator had no way to contribute directly to a constructor's own body. [pause short]
+
+The workarounds were all awkward. [pause short] A generator could create an extra ordinary method, [pause short] like a generated method called Initialize, [pause short] which you then had to remember to call yourself from inside your own hand-written constructor. [pause short] Or, [pause short] it could create a second constructor overload with a different signature, [pause short] hoping the caller picked the right one. [pause short] Either way, [pause short] the clean separation we saw for methods didn't extend to the one member every object construction path runs through. [pause short]
+
+The solution was to use the same split for one more member kind. [pause short] C sharp fourteen closes that gap. [pause short] A constructor can now be split into a declaring half, [pause short] which is the signature written by hand, [pause short] and an implementing half, [pause short] which is the body supplied in a generated file. [pause short] No new mechanism was needed. [pause short] This is the same rule partial methods and properties already followed. [pause short] It just recognizes that a constructor is a member like any other. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's compare the declaring and implementing halves. [pause short] The declaring half is the signature only. [pause short] It ends in a semicolon, [pause short] with no body and no constructor initializer. [pause short] The implementing half has the same signature, [pause short] plus a full body. [pause short] This is where you'd put a call to a base constructor or another constructor in the same class. [pause short]
+
+Both halves must belong to the same partial class, [pause short] which usually means they're in two different files. [pause short] At compile time, [pause short] the two halves become one ordinary constructor. [pause short] Nothing extra exists when the program runs. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how two files become one compiled constructor. [pause short]
+
+Step one. [pause short] The hand-written file declares the signature. [pause short] For example, [pause short] a public partial constructor for a class called ServiceConfig, [pause short] taking a string called connectionString and an int called timeoutSeconds, [pause short] ending in a semicolon with no body. [pause short]
+
+Step two. [pause short] A second file, [pause short] often generated, [pause short] implements that exact signature. [pause short] This matching public partial constructor for ServiceConfig supplies the actual body. [pause short]
+
+Step three. [pause short] The compiler requires exactly one of each. [pause short] No more, no fewer. [pause short] A declaring half with no implementing half is a compile error. [pause short] Two implementing halves is also a compile error. [pause short]
+
+Step four. [pause short] At compile time, [pause short] the two halves become one ordinary constructor. [pause short] Callers using the new keyword for ServiceConfig see one constructor, [pause short] just like always. [pause short] The split only existed in the source code. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the code. [pause short] In a file called ServiceConfig dot C S, [pause short] we have a partial class called ServiceConfig. [pause short] It has two properties, [pause short] ConnectionString and TimeoutSeconds. [pause short] Then we have the declaring half of the constructor. [pause short] It's a public partial constructor taking a connectionString and timeoutSeconds, [pause short] and it ends with a semicolon. [pause short]
+
+In a second file called ServiceConfig dot G dot C S, [pause short] which would be emitted by a generator, [pause short] we have the implementing half. [pause short] It has the same signature, [pause short] but now it has a body. [pause short] Inside, [pause short] it checks if the connectionString is null or white space, [pause short] and if so, [pause short] it throws an ArgumentException. [pause short] Then it assigns the connectionString, [pause short] and sets TimeoutSeconds to the provided value, [pause short] or a default of thirty if the value isn't greater than zero. [pause short]
+
+When you call this in your code, [pause short] you just create a new ServiceConfig with a connection string and a timeout. [pause short] The split is invisible. [pause short]
+
+This means neither file alone is a complete constructor. [pause short] The declaring half has no logic, [pause short] and the implementing half wouldn't be recognized as fulfilling a contract without the declaration. [pause short] Together, [pause short] the compiler treats them as exactly one constructor. [pause short]
+
+[pause long] A real world example. [pause short]
+
+Think about a validation generator. [pause short] In the Source Generators Intro lesson, [pause short] the LoggerMessage generator looked at an attribute and emitted a method body. [pause short] A validation generator can now do the same for a constructor. [pause short]
+
+It reads validation attributes on a class's properties [pause short] and emits the guard clause logic straight into the constructor's implementing half. [pause short] This is logic you'd otherwise have to write by hand and update every time a rule changes. [pause short]
+
+In the hand-written Customer class, [pause short] we have a Name property with Required and MaxLength attributes, [pause short] and an Age property with a Range attribute. [pause short] The constructor is only declared here. [pause short]
+
+In the generated Customer dot G dot C S file, [pause short] the implementing constructor is created. [pause short] It contains the guard clauses. [pause short] It checks if the name is null or too long and throws an ArgumentException. [pause short] It checks if the age is between zero and one hundred and fifty and throws an ArgumentOutOfRangeException if it's not. [pause short] Finally, [pause short] it assigns the name and age. [pause short]
+
+The attributes are the single source of truth. [pause short] The constructor body is just a mechanical consequence of them. [pause short] This is the same generator-friendly split from the Source Generators Intro lesson, [pause short] but now it doesn't stop at the constructor's door. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Imagine a fill in the blank contract. [pause short] Picture a legal contract with a clause left as a blank: [pause short] the tenant shall pay a security deposit of blank. [pause short] One party, [pause short] the landlord's lawyer, [pause short] writes the shape of the clause, [pause short] right down to the exact wording. [pause short] A separate party, [pause short] the actual negotiation, [pause short] fills in the number. [pause short]
+
+Neither half means anything alone. [pause short] A blank with no number isn't a binding clause, [pause short] and a bare number with no clause means nothing. [pause short] Only once both halves exist does the contract have a term. [pause short] A partial constructor works the same way. [pause short] The declaring half fixes the shape, [pause short] and the implementing half fills in what actually happens. [pause short] Leaving either half missing means there's no valid agreement. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+A partial constructor compiles down to exactly one ordinary constructor. [pause short] There's no trace at runtime that the signature and body came from different files. [pause short] This is purely a compile-time feature for organizing your source code. [pause short]
+
+A few strict rules apply. [pause short] The declaring and implementing signatures must match exactly. [pause short] This means the same parameter types, [pause short] the same names, [pause short] and the same modifiers, [pause short] including ref, [pause short] out, [pause short] or in. [pause short]
+
+Only the implementing half can have a constructor initializer, [pause short] like a call to a base constructor. [pause short] The declaring half has no body, [pause short] so an initializer isn't legal there. [pause short]
+
+And unlike those old, optional private void partial methods, [pause short] a partial constructor's declaring half must be implemented. [pause short] Leaving one unimplemented is a compile error. [pause short] This is important, [pause short] because you wouldn't want a constructor call to quietly do nothing because a generator was skipped. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, [pause short] you might think this is a brand new concept. [pause short] It's not. [pause short] If the LoggerMessage partial method from the Source Generators Intro lesson made sense, [pause short] then partial constructors are just the same pattern applied to a constructor. [pause short]
+
+Second, [pause short] you might think leaving the implementation out is fine, [pause short] like with old void partial methods. [pause short] That's not true for constructors. [pause short] They follow the mandatory implementation rule. [pause short] A declaring half with no implementation will fail to compile, [pause short] full stop. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is forgetting the class itself must be partial. [pause short] If you write a partial constructor inside a class that isn't marked partial, [pause short] it won't work. [pause short] This is the same requirement the Source Generators Intro lesson flagged for partial methods. [pause short]
+
+The second mistake is letting the two signatures drift apart. [pause short] If you change a parameter's type or modifier on the declaring half but not the implementing half, [pause short] the build will fail. [pause short] Treat the declaring half as the contract. [pause short] Any change there needs a matching update in the other half. [pause short]
+
+The third mistake is putting a constructor initializer on the declaring half. [pause short] Remember, [pause short] a constructor initializer needs a body to attach to. [pause short] Since the declaring half has no body, [pause short] the initializer belongs exclusively on the implementing half. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use this when writing a source generator, [pause short] building on what you learned in the Source Generators Intro lesson. [pause short] It's great when you need to contribute logic like validation, [pause short] field wiring, [pause short] or instrumentation directly inside a constructor, [pause short] rather than making the user call an extra method. [pause short]
+
+You'll also use it when consuming a generator that uses this pattern. [pause short] You'll see the declaring half in your code and know that the body lives in a generated file you shouldn't edit. [pause short]
+
+However, [pause short] this isn't a feature to use by hand in ordinary application code. [pause short] If both halves are written by you, [pause short] a single, ordinary constructor is simpler. [pause short]
+
+The rule of thumb is this: [pause short] if there's no source generator or automated process involved, [pause short] you almost certainly just want a normal constructor. [pause short] The whole point is letting generated and hand-written code coexist cleanly. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Think of the declaring half as the contract. [pause short] It's the signature, [pause short] the semicolon, [pause short] and no body. [pause short] The implementing half is the fulfillment. [pause short] It has the same signature, [pause short] the real body, [pause short] and any base or this calls. [pause short] The compiler merges both into one ordinary constructor and refuses to compile if either half is missing. [pause short]
+
+Remember, [pause short] this is just the LoggerMessage pattern from the Source Generators Intro lesson, [pause short] but with the gap for constructors now closed. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+C sharp fourteen extends partial to instance constructors and instance events. [pause short] It's the same declaring and implementing split you saw for methods in the Source Generators Intro lesson. [pause short]
+
+A declaring partial constructor is signature only and ends in a semicolon. [pause short] Exactly one matching implementing partial constructor supplies the body. [pause short] Both halves are mandatory. [pause short]
+
+The main reason for this is source generators. [pause short] They can now emit a constructor's actual logic directly, [pause short] instead of forcing you to call a separate initialization method. [pause short]
+
+Both halves compile down to one ordinary constructor. [pause short] The split only exists in your source code, [pause short] not at runtime. [pause short]
+
+Next up, [pause short] we'll look at user defined compound assignment, [pause short] which is a very different C sharp fourteen addition aimed at performance. [pause short]
+
+That's the end of this lesson on partial constructors. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

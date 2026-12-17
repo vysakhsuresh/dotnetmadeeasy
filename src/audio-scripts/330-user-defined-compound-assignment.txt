@@ -1,0 +1,135 @@
+User defined compound assignment. [pause short] By the end of this lesson, you'll learn how C sharp fourteen lets you make your code faster by changing how operators like plus equals work. [pause short]
+
+For as long as C sharp has supported operator overloading, writing a plus equals b on a custom type has quietly meant that the computer should build a whole new value and then reassign it. [pause short] C sharp fourteen finally lets a type say otherwise. [pause short]
+
+As we continue our tour of the new additions in C sharp fourteen, you might have seen partial constructors, which helped close a gap for source generators. [pause short] This lesson isn't about generators, though. [pause short] It's about performance, [pause short] and specifically, what actually happens when your code uses a plus equals b on a type you've defined yourself. [pause short]
+
+Back in the Operators lesson, we looked at operator overloading. [pause short] That's when you define what the plus sign or the equals equals sign means for your own types. [pause short] What we didn't cover then, because it wasn't possible until C sharp fourteen, is that a type can now define its own dedicated behavior for a compound assignment operator, like plus equals. [pause short] This means it can update an existing instance directly, [pause short] instead of always acting as a shortcut for computing a new value with the plus operator and then reassigning it. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with a simple explanation. [pause short] Before C sharp fourteen, writing a plus equals b on your own type always meant exactly the same thing as writing a equals a plus b. [pause short] The compiler expanded it for you every time, [pause short] even if that wasn't the most efficient way to get the job done. [pause short] C sharp fourteen lets a type define its own plus equals directly. [pause short] It becomes an instance operator that updates the value in place, [pause short] so no new value is created and no reassignment is needed. [pause short]
+
+Now for the technical definition. [pause short] C sharp fourteen introduces user defined compound assignment operators. [pause short] These are instance operator declarations, [pause short] which means they don't use the static keyword and they return void, [pause short] meaning they don't return any value. [pause short] This gives a type explicit control over what a compound assignment, like plus equals, minus equals, or times equals actually does, [pause short] separately from the ordinary binary plus operator. [pause short] When a type defines an instance operator plus equals, the compiler calls it directly. [pause short] If it doesn't, the plus equals b continues to work as a shortcut for a equals a plus b, [pause short] just as it always has. [pause short] This is a fully backward compatible, opt in addition. [pause short]
+
+To see the difference, let's look at how things worked before C sharp fourteen. [pause short] Back then, a plus equals b always meant a equals a plus b, no exceptions. [pause short] Only the static binary plus operator could be defined. [pause short] Even if you had a mutable value type, the program would build a brand new value on every plus equals, [pause short] and then copy it back over the original. [pause short]
+
+With C sharp fourteen, this is now optional. [pause short] A type can define its own instance operator plus equals that updates the value directly. [pause short] The regular plus operator still exists separately for plain addition expressions. [pause short] And if you don't define a compound operator, the behavior stays the same as it was before. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that the old shortcut rule can't tell when you have a better option. [pause short] The rule is simple and predictable, but that's the issue. [pause short] Reconstructing a brand new value every single time is a problem in a hot loop, [pause short] which is a piece of code that runs millions of times very quickly. [pause short] This is especially true if the value is a mutable struct or a reference type that you control and could safely update in place. [pause short] For a large mutable struct, the whole thing gets rebuilt and copied back on every iteration, [pause short] which is a lot of avoidable work. [pause short] For a mutable reference type, it's even worse. [pause short] Writing a equals a plus b means the plus operator allocates a brand new object on the heap every single time, [pause short] just so it can be immediately replaced. [pause short] This is exactly the kind of avoidable allocation we try to eliminate in the Memory Allocation lesson and the Zero Allocation Programming lesson. [pause short]
+
+The solution is to let the person who wrote the type decide. [pause short] C sharp fourteen gives the author an escape hatch. [pause short] By defining an instance operator plus equals, the compiler calls it directly in place whenever it can prove the target is being assigned to. [pause short] The author knows whether updating in place is safe and correct for that type, [pause short] so they can opt in where it helps performance, [pause short] while every other type keeps behaving exactly as it always has. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Think of this as two independent operators with two independent jobs. [pause short]
+
+First, we have the plus operator. [pause short] This is static and returns a new value. [pause short] It's used for plain a plus b expressions where the original value must stay untouched. [pause short]
+
+Second, we have the plus equals operator. [pause short] This is an instance operator, it returns void, and it mutates the current object. [pause short] It's used specifically for a plus equals b, where the goal was always to change the value of a anyway. [pause short]
+
+These two can live together on the same type. [pause short] A plain a plus b genuinely needs a new value, [pause short] but a plus equals b was always going to end with a holding the result, [pause short] so updating it directly doesn't lose anything. [pause short]
+
+[pause long] How it works. [pause short]
+
+Here's what happens when the compiler sees a plus equals b. [pause short]
+
+Step one. [pause short] The compiler checks if the type of a defines an instance plus equals operator. [pause short]
+
+Step two A. [pause short] If the answer is yes, it calls that operator directly. [pause short] No new instance is built. [pause short] The state of a is updated, and no reassignment actually happens, [pause short] because there was never a new object to assign. [pause short]
+
+Step two B. [pause short] If the answer is no, it falls back to the original shortcut. [pause short] a plus equals b is treated exactly as a equals a plus b, using the ordinary static plus operator. [pause short] This is unchanged from every version of C sharp before this one. [pause short]
+
+Step three. [pause short] Either way, the result the user sees should be the same. [pause short] A well designed type makes sure that plus equals b means the same thing regardless of which path the compiler took. [pause short] The compound operator is just an optimization of how the result is reached, [pause short] not a way to change what the result is. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a struct called Accumulator. [pause short] It has a property called Total. [pause short]
+
+First, it has the ordinary plus operator. [pause short] This is static and returns a new Accumulator. [pause short] It takes the left Accumulator and an amount, and returns a new Accumulator with the added total. [pause short]
+
+Then, it has the C sharp fourteen instance plus equals operator. [pause short] This is a void method that takes an amount and adds it directly to the Total of the current object. [pause short]
+
+Now, imagine we have a variable called acc. [pause short] If we write var next equals acc plus five, [pause short] it uses the plus operator. [pause short] This builds a new Accumulator, and the original acc is untouched. [pause short] But if we write acc plus equals five, [pause short] it uses the plus equals operator. [pause short] This updates acc dot Total directly, and no new instance is created. [pause short]
+
+Both expressions conceptually add five, [pause short] but they take different paths. [pause short] The first must build a new object because acc is expected to stay the same. [pause short] The second was always going to end with acc holding the new total, [pause short] so C sharp fourteen lets it be a direct update. [pause short]
+
+[pause long] A real world example. [pause short]
+
+Imagine a type that tracks running statistics, updated millions of times in a tight loop. [pause short] This could be a physics calculator in a game or a metrics counter for a high volume data stream. [pause short] This is the kind of hot path we care about in the Zero Allocation Programming lesson. [pause short]
+
+Let's look at a struct called Running Stats. [pause short] It has a Sum and a Count. [pause short] It also has a property for the Average, which is the Sum divided by the Count. [pause short]
+
+The static plus operator takes the current stats and a sample, and returns a new Running Stats value with the updated sum and count. [pause short]
+
+The C sharp fourteen plus equals operator updates the Sum and Count fields directly. [pause short] No new Running Stats value has to be built and copied back. [pause short]
+
+If we use this in a loop over millions of sensor readings, writing stats plus equals sample updates the fields in place every single time. [pause short] With the old way, we'd be constructing a whole new Running Stats value and copying it back over the variable on every single sample. [pause short]
+
+For a reference type, it's even more dramatic. [pause short] Without a defined plus equals operator, stats equals stats plus sample would allocate a brand new object on the heap every single time, [pause short] only to throw it away a moment later. [pause short] This is exactly the kind of memory churn the Memory Allocation lesson warns us about. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of it like repainting a wall instead of rebuilding the house. [pause short] Imagine that every time you wanted to repaint one wall of your house a different color, the only way to do it was to demolish the entire house, [pause short] build an identical new one next door with the new wall color, [pause short] move all your furniture in, and then demolish the old house. [pause short] That's absurd for one wall, [pause short] but it's exactly what a equals a plus b asks a type to do on every compound assignment. [pause short] It reconstructs the whole value from scratch just to change one field. [pause short] A user defined plus equals operator is the sane alternative. [pause short] It's like sending a painter to repaint just that one wall in the house that's already standing. [pause short] The house looks the same in the end, [pause short] but you've avoided a lot of unnecessary demolition and rebuilding. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+A user defined compound assignment operator is an instance member. [pause short] That means it doesn't have the static keyword, unlike the plus operator we saw in the Operators lesson. [pause short] It returns void, [pause short] and it operates on this, [pause short] which refers to the current object. [pause short] There's no return value to reassign because nothing new was ever built. [pause short]
+
+The compiler only uses this operator when it's sure the left hand side is a real, mutable variable being assigned to, [pause short] not a read only expression. [pause short]
+
+This is why this feature has no effect on a readonly struct. [pause short] A readonly struct's members can't mutate this under any circumstances. [pause short] That's a basic rule for readonly structs, and this feature doesn't change it. [pause short]
+
+Also, remember that the plus operator and the plus equals operator are separate. [pause short] Defining one doesn't define the other. [pause short] You can have a plus operator with no plus equals counterpart, [pause short] a plus equals operator with no plus counterpart, [pause short] or both together. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think that defining plus equals changes what a plus equals b computes. [pause short] That's not true. [pause short] It only changes how it's computed. [pause short] A well designed operator should always produce the same result as the old shortcut would have. [pause short] This is about efficiency, not about changing the meaning of the operator. [pause short]
+
+Second, you might think that defining plus equals means you don't need the plus operator anymore. [pause short] But they serve different purposes. [pause short] A plain a plus b expression, where a must stay the same, still needs the static plus operator. [pause short] Defining plus equals only speeds up compound assignments, [pause short] it doesn't let you use a plus b as a standalone expression. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is letting the plus equals and plus operators drift apart. [pause short] If you use different rounding or validation logic in one but not the other, [pause short] you'll end up with different results for a plus equals b and a equals a plus b. [pause short] Keep them conceptually the same. [pause short]
+
+The second mistake is using this on a type that isn't in a hot path. [pause short] Don't add a custom plus equals to a simple data object used a few times per request just because it seems like a best practice. [pause short] This feature is for measurably hot loops, [pause short] like the ones we target in the Zero Allocation Programming lesson. [pause short] For most code, the plain shortcut behavior is simpler and just as good. [pause short]
+
+The third mistake is expecting it to work on a readonly struct. [pause short] You can't define a mutating plus equals operator on a readonly struct because a readonly struct can't mutate its own state. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use this when you have a mutable value type, or a type you fully control, that is assigned to repeatedly inside a genuinely hot loop. [pause short] This is the exact scenario we watch for in the Zero Allocation Programming and Memory Allocation lessons. [pause short]
+
+Use it when you've actually measured that reconstructing the value on every plus equals is a real cost. [pause short] Don't just do it by habit. [pause short]
+
+And remember, it's not a substitute for the plus operator. [pause short] Keep both if your type needs to support both plain addition and efficient compound assignment. [pause short]
+
+As a rule of thumb, if you wouldn't have used the techniques from the Zero Allocation Programming lesson, [pause short] you probably don't need a custom plus equals operator either. [pause short] It's a hot path optimization, not a general habit. [pause short]
+
+[pause long] A mental model. [pause short]
+
+The plus operator is static and returns a value. [pause short] It's for a plus b, where a must stay unchanged. [pause short]
+
+The plus equals operator is an instance operator that returns void. [pause short] It's for a plus equals b, where a was always going to be updated anyway. [pause short]
+
+If no compound operator is defined, nothing changes. [pause short] a plus equals b still means a equals a plus b. [pause short]
+
+Just remember, the outcome is the same either way. [pause short] This feature only changes how you get there, not what the result is. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Before C sharp fourteen, a compound assignment like a plus equals b was always a shortcut for a equals a plus b. [pause short] There was no way for a type to change that. [pause short]
+
+C sharp fourteen lets a type define its own instance plus equals operator. [pause short] It returns void and updates the object directly, [pause short] so it can update in place instead of building a new value. [pause short]
+
+This is fully backward compatible and opt in. [pause short] If you don't define one, your type behaves exactly as it always has. [pause short]
+
+The real benefit is in hot loops with mutable value types. [pause short] It avoids rebuilding a struct or allocating a new object on the heap every time you use plus equals. [pause short]
+
+A well designed compound operator only changes the mechanism, not the result. [pause short] a plus equals b should still mean the same thing it always did. [pause short]
+
+Next, and last in this part, we'll look at modern file based apps. [pause short] That's a very different kind of C sharp fourteen change, [pause short] and it'll be the capstone that closes out this section. [pause short]
+
+That's the end of this lesson on user defined compound assignment. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

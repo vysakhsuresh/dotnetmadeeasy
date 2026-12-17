@@ -1,0 +1,123 @@
+Closures part two. [pause short] By the end of this lesson, you'll see exactly what the compiler does when a variable is captured, [pause short] and you'll understand why that's the reason closures can quietly leak memory. [pause short]
+
+In the Closures lesson, we established a rule you've probably used a hundred times. [pause short] A lambda captures the variable itself, [pause short] not just a snapshot of its value, [pause short] and that variable's lifetime is stretched to match the lifetime of the lambda. [pause short] But there's a question that hasn't been answered yet. [pause short] Where does that captured variable actually live? [pause short] A local variable is supposed to die as soon as its method finishes. [pause short] So if you have a variable called threshold in a lambda, [pause short] how does it survive after the method returns? [pause short]
+
+The honest answer is that it doesn't stay an ordinary local variable at all. [pause short] The compiler quietly turns it into something else entirely before your code ever runs. [pause short] Understanding exactly what that something else is explains how closures work, [pause short] and it reveals a real category of memory leak bugs that only make sense once you've seen the compiler's output. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] When the C sharp compiler sees a lambda that reaches outside itself for a variable, [pause short] it doesn't leave that variable where you wrote it. [pause short] It moves it into a small, invisible class that the compiler generates. [pause short] This class has one field for every captured variable. [pause short] Then, the compiler rewrites both your method and the lambda to read and write through that class instead. [pause short] The closure you've been picturing as a lambda with a backpack of variables is, quite literally, an object on the heap. [pause short] That backpack has a real type, and you can actually inspect it. [pause short]
+
+Now for the technical definition. [pause short] This compiler generated class is informally called a closure class or a display class. [pause short] If you look at the source code for the compiler, or if you use a tool to decompile your code, [pause short] you'll often see it named something like less than, greater than, c underscore underscore Display Class zero underscore zero. [pause short] This class holds one instance field for every variable captured by any lambda in that particular scope. [pause short] The references to those variables in your method are rewritten by the compiler. [pause short] Instead of using a normal local slot, they now go through a field access on an instance of this class. [pause short] The lambda body itself becomes an instance method on that same generated class. [pause short] And the delegate you hold, [pause short] like a Func of T or an Action, [pause short] has its target set to that instance. [pause short] You don't opt into this, and you can't turn it off. [pause short] It happens automatically and silently the moment the compiler sees a lambda reference a variable that isn't its own parameter. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why this happens, we have to look at the problem. [pause short] Stack frames are temporary, but closures aren't. [pause short] An ordinary local variable lives on the stack, inside the stack frame of its method. [pause short] The moment that method returns, its stack frame is popped and every local in it is gone. [pause short] That memory is immediately reused by whatever the CPU calls next. [pause short] This is very fast, and it's exactly what a stack is for. [pause short] But a closure's whole reason for existing is to keep working after the method that created it has returned. [pause short] For example, in the Closures lesson, a method called Create Counter returns a Func of int that keeps incrementing long after Create Counter's own stack frame is gone. [pause short] A plain integer called count allocated on the stack cannot do that. [pause short] The stack just doesn't work that way. [pause short]
+
+So here's the solution. [pause short] The compiler promotes the variable to the heap. [pause short] It stops treating the captured variable as a stack local. [pause short] By moving it into a field on a heap allocated object, [pause short] its lifetime is no longer tied to any stack frame. [pause short] Instead, it's tied to ordinary garbage collection reachability, [pause short] just like any other object field. [pause short] As long as something reachable, [pause short] like a delegate, another object, or a static field, [pause short] still references that closure class instance, [pause short] the field and the value it holds stay alive. [pause short] This is the entire mechanism that makes closures possible. [pause short] A captured local variable becomes a heap allocated field, [pause short] which is precisely why it survives after its enclosing method returns. [pause short]
+
+Here is the key insight. [pause short] The Closures lesson taught you the observable behavior, [pause short] which is that captured variables live by reference and outlive their method. [pause short] This lesson explains the mechanism underneath that behavior. [pause short] The compiler achieves this by silently relocating the variable's storage from a stack frame to a field on a heap object. [pause short] It's the same fact, just one level deeper. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at what you write versus what the compiler generates. [pause short]
+
+First, you write the code. [pause short] You have a static method called Create Counter that returns a Func of int. [pause short] Inside, you declare an integer called count and set it to zero. [pause short] Then you return a lambda that increments count and returns it. [pause short]
+
+Next, the compiler, called Roslyn, generates the hidden code. [pause short] It creates a sealed class called Display Class zero underscore zero. [pause short] This is a hidden, compiler generated class. [pause short] Inside this class, it adds a public integer field called count. [pause short] This is where your captured variable now lives. [pause short] It also adds a public integer method called Lambda zero, [pause short] which contains the code to increment count. [pause short]
+
+Now, your Create Counter method is rewritten. [pause short] It creates a new instance of Display Class zero underscore zero on the heap, [pause short] calling it dc. [pause short] It sets dc dot count to zero. [pause short] Finally, it returns a new Func of int, [pause short] and it sets the target of that delegate to the Lambda zero method on the dc instance. [pause short]
+
+This is why it survives. [pause short] The returned Func of int holds a reference to the dc object. [pause short] As long as anything in your program holds that Func of int, [pause short] the dc object and its count field stay reachable. [pause short] Because of that, the garbage collector will never collect it. [pause short]
+
+[pause long] How it works. [pause short]
+
+There's an interesting detail here. [pause short] One closure class can serve multiple lambdas. [pause short]
+
+Step one. [pause short] Roslyn groups captures by scope, not by lambda. [pause short] This is something the Closures lesson didn't need to mention. [pause short] If you have two or more lambdas in the same enclosing scope that capture the same variables, [pause short] or even overlapping sets of variables, [pause short] Roslyn doesn't generate a separate hidden class for each lambda. [pause short] Instead, it generates one display class for that entire scope. [pause short] It adds one field for each distinct captured variable, [pause short] and one method for each lambda. [pause short] This is a genuine compiler optimization. [pause short] It means fewer allocations and fewer objects for the garbage collector to track. [pause short]
+
+Step two. [pause short] Because both lambdas become methods on the same instance, [pause short] shared fields mean that shared mutation is visible across lambdas. [pause short] If one lambda changes a shared captured variable, [pause short] that change is immediately visible to the other lambda. [pause short] This isn't because closures are communicating in some special way, [pause short] it's because they're two methods reading and writing the same object field. [pause short]
+
+Step three. [pause short] Variables captured by different, non overlapping lambdas get separate classes. [pause short] If a method has two lambdas that don't share any captured variables, [pause short] or if they capture variables from genuinely different scopes, [pause short] like different loop iterations, [pause short] the compiler is free to generate separate display class instances for them. [pause short] It groups by what's actually shared, not just by everything in the method. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at two lambdas in the same method, both capturing a variable called running total. [pause short] Watch how mutating it from one lambda is visible from the other. [pause short]
+
+In the code, we have a method called Create Accumulator. [pause short] It returns a tuple containing an Action of int called add, [pause short] and a Func of int called read. [pause short] Inside the method, we have an integer called running total set to zero. [pause short] This variable is captured by both lambdas. [pause short]
+
+The add lambda takes an amount and adds it to running total. [pause short] The read lambda returns running total. [pause short]
+
+Under the hood, there is one display class instance with one running total field. [pause short] The add and read lambdas are just two methods on that same instance. [pause short]
+
+In the Main method, we call Create Accumulator. [pause short] We call add with ten, and then we call add with twenty five. [pause short] When we call read, it returns thirty five. [pause short] The read lambda sees the mutations made through the add lambda. [pause short]
+
+This is the direct, mechanical result of Roslyn generating one display class for the scope where both lambdas were written. [pause short]
+
+[pause long] A real world example. [pause short]
+
+Now for the payoff. [pause short] This is a genuinely common production bug that only makes sense once you know a captured variable is really a heap field. [pause short]
+
+Imagine a reporting screen that loads a large dataset once. [pause short] This dataset is stored in a private readonly list called full dataset, [pause short] and it could be tens of megabytes in size. [pause short] You wire up a refresh button whose handler is a lambda. [pause short]
+
+In the constructor of Report View Model, you store the full dataset. [pause short] You also create a small integer called row count at load, [pause short] which is the only thing the handler actually needs. [pause short]
+
+Then you subscribe to an event called Refresh Requested on a bus. [pause short] The lambda prints a message saying refresh requested, [pause short] and it uses the row count at load variable. [pause short]
+
+Here is the specific danger. [pause short] If that lambda captures the current object, [pause short] known as this, [pause short] instead of just the small integer, [pause short] then the generated closure class's field won't just hold a small number. [pause short] It will hold a reference to the entire Report View Model. [pause short] This happens automatically the moment a lambda inside an instance method references any instance field or instance method, [pause short] even if you don't explicitly type the word this. [pause short]
+
+Now, the bus is a long lived, application scoped event source. [pause short] As long as the bus is alive, [pause short] its invocation list holds this lambda's delegate. [pause short] That delegate's target is the display class instance. [pause short] And that display class instance is keeping the whole Report View Model, [pause short] and its huge full dataset, [pause short] reachable in memory. [pause short] This happens even after the report window has been closed and the user has moved on. [pause short] This is a textbook closure memory leak. [pause short] It's the same publisher and subscriber shape that the Advanced Events lesson covers, [pause short] but this is the explanation from the closures side. [pause short]
+
+[pause long] An analogy. [pause short]
+
+The backpack isn't a metaphor, it's a real object. [pause short] The Closures lesson described a closure as a lambda plus a backpack of outer variables. [pause short] Now you know the backpack is a literal object allocated on the heap, [pause short] with a compiler generated class and real fields. [pause short] If you pack something heavy into that backpack, [pause short] like an entire dataset or a whole view model via the this reference, [pause short] the backpack doesn't get lighter just because you only meant to carry one small item. [pause short] Whatever is reachable through the backpack's fields stays alive as long as the backpack does, [pause short] and the backpack stays alive as long as anything is still holding the lambda. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's revisit the loop variable at the object level. [pause short] The Closures lesson taught you that since C sharp five, [pause short] each iteration of a for each loop gets its own fresh loop variable. [pause short] Now you can see exactly why this is the case. [pause short]
+
+First, let's look at a classic for loop. [pause short] A for loop that goes from zero to three declares exactly one variable called i. [pause short] The compiler allocates one display class instance before the loop starts. [pause short] Every lambda created on every iteration becomes another method on that same instance. [pause short] They all read and write the same i field. [pause short] That's why all three lambdas see i equals three after the loop ends. [pause short] There was only ever one field to see. [pause short]
+
+Now let's look at a for each loop. [pause short] Because the language specifies a genuinely new iteration variable each pass, [pause short] the compiler allocates a new display class instance, [pause short] with its own field, [pause short] on every single iteration. [pause short] A lambda created on iteration two gets a display class instance whose field was only ever set to that iteration's value. [pause short] It has no way to see a later iteration's value, [pause short] because it isn't even the same object. [pause short]
+
+The manual fix from the Closures lesson does the same thing by hand. [pause short] Writing int local equals i inside a classic for loop forces the compiler to treat local as a fresh variable declared inside the loop body. [pause short] This gives it its own per iteration display class instance, [pause short] exactly mirroring what for each does automatically. [pause short]
+
+Nothing about the rule has changed. [pause short] This is the same behavior, just described one layer lower. [pause short] The reason each iteration gets its own captured variable isn't a special loop feature. [pause short] It's a direct consequence of how many separate display class instances the compiler allocates, [pause short] which depends entirely on how many separate variables actually exist to capture. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think every lambda gets its own hidden class. [pause short] That's not necessarily true. [pause short] As we saw, Roslyn groups by scope and shared captures, not by lambda count. [pause short] Two, five, or ten lambdas in the same method that all capture the same set of variables can share one display class instance with ten methods on it. [pause short] Don't reason about closures by counting lambdas. [pause short] Instead, reason about which variables each one actually touches. [pause short]
+
+Second, people often think that capturing this is visible in the code. [pause short] Often, it isn't. [pause short] A lambda inside an instance method captures this the moment it references any instance member, [pause short] like a field, a property, or even calling another instance method. [pause short] This happens even if you never type the word this anywhere. [pause short] This is the most common way a closure keeps an entire object graph alive by accident. [pause short] The capture is invisible at the call site, [pause short] and only becomes visible once you think about what the generated display class's field actually points to. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is handing a long lived subscription a lambda that implicitly captures an entire object. [pause short] If you subscribe a lambda that references an instance field to a static event, [pause short] or an application scoped event aggregator, [pause short] or any publisher that will outlive the current object, [pause short] you're keeping the whole object reachable for as long as the publisher lives. [pause short] To fix this, extract only the small values you genuinely need into local variables before creating the lambda, [pause short] and capture those instead of referencing instance members directly. [pause short] If you need actual instance behavior, [pause short] prefer a named method group subscription that you can explicitly unsubscribe from using the minus equals operator. [pause short] The Advanced Events lesson covers this as the direct fix. [pause short]
+
+The second mistake is assuming shared captures between lambdas is a bug, rather than a feature. [pause short] You might be surprised when two lambdas in the same method see each other's mutations to a shared captured variable. [pause short] Don't treat this as unexpected coupling. [pause short] Recognize it as the intended behavior. [pause short] It's the same reference capture semantics from the Closures lesson, [pause short] now visible as two methods sharing one object's field. [pause short] If you genuinely need two lambdas to be independent, [pause short] make sure they don't reference the same outer variable, [pause short] or copy the value into separate locals first. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You don't opt into this mechanism, [pause short] it's automatic and universal the moment a lambda captures an outer variable. [pause short] What you can control is what gets captured, [pause short] and that's the lever worth pulling deliberately. [pause short]
+
+Before handing a lambda to anything long lived, [pause short] like a static event, an application scoped service, a cache, or a background timer callback, [pause short] pause and ask exactly which variables it references. [pause short] Ask whether any of them, [pause short] including an implicit this, [pause short] are larger or longer lived than the lambda strictly needs. [pause short]
+
+Also, reach for this mental model whenever you're debugging unexplained memory growth in a long running dot net process. [pause short] Profilers routinely surface these hidden display class instances by name, [pause short] using that less than, greater than, c underscore underscore Display Class pattern. [pause short] Knowing what that name means turns a confusing heap dump into an obvious fix. [pause short]
+
+[pause long] A mental model. [pause short]
+
+A captured variable is a field on a compiler generated, heap allocated class. [pause short] A lambda body is a method on that same class. [pause short] Multiple lambdas sharing captures means multiple methods on one instance, [pause short] which is a real Roslyn optimization. [pause short] The delegate you hold is a reference to that instance. [pause short] As long as the delegate is reachable, [pause short] so is everything its display class points to, [pause short] including an implicitly captured this. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The compiler turns each captured variable into a field on a hidden, heap allocated closure class, [pause short] and turns the lambda body into a method on that class. [pause short]
+
+A captured local's lifetime extends beyond its enclosing method precisely because it stops being a stack local and becomes a heap allocated field. [pause short] That relocation is the entire mechanism that makes closures work. [pause short]
+
+Multiple lambdas in the same scope that capture overlapping variables can share one generated closure class. [pause short] This is a genuine Roslyn optimization, [pause short] not a per lambda allocation every time. [pause short]
+
+A lambda handed to a long lived publisher, [pause short] like a static event or an application scoped service, [pause short] can keep an entire object graph alive far longer than intended. [pause short] This is especially true via an implicitly captured this. [pause short] This is a real, well documented dot net memory leak shape. [pause short]
+
+Finally, the per iteration for each scoping from the Closures lesson is this same mechanism at work. [pause short] A fresh iteration variable each pass means a fresh display class instance each pass, [pause short] so each lambda genuinely captures something different. [pause short]
+
+That's the end of this lesson on closures. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.
