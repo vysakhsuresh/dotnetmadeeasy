@@ -1,0 +1,145 @@
+Containerization. [pause short] By the end of this lesson, you'll know how to package OrderFlow into a multi-stage container image, [pause short] and configure its Kubernetes health probes using its real dependencies. [pause short]
+
+A tested, monitored OrderFlow application is still just source code until it's packaged into something a cluster can run, restart, and monitor. [pause short] That something is a container image. [pause short]
+
+Earlier lessons explained what containers are, [pause short] how multi-stage Docker files work, [pause short] how A S P dot net Core behaves inside a container, [pause short] and how Kubernetes health probes function. [pause short]
+
+This lesson brings all of those ideas together for OrderFlow's real setup. [pause short] We'll write OrderFlow's actual Docker file, [pause short] and configure its Kubernetes health probes backed by its three real dependencies: [pause short] a Postgres database, [pause short] a distributed cache, [pause short] and a Kafka message broker. [pause short]
+
+We won't repeat basic container concepts or general probe mechanics. [pause short] Instead, we'll focus entirely on the specific choices OrderFlow makes, [pause short] and why each decision matters. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Containerizing OrderFlow means packaging its published application into a small, multi-stage Docker image that runs as a non-root user. [pause short] It exposes two health endpoints. [pause short] Its Kubernetes deployment uses a liveness probe to check if the process itself is stuck, [pause short] and a readiness probe to check if the instance can reach Postgres, the cache, and Kafka right now. [pause short] That's three different dependencies checked by one endpoint, [pause short] each with its own failure behavior. [pause short]
+
+Now for the technical definition. [pause short] OrderFlow's image uses a two-stage build pattern. [pause short] An S D K stage compiles the code, [pause short] and a slim aspnet runtime stage runs only the published output. [pause short] It applies standard container practices: [pause short] running under a non-root user, [pause short] using environment configuration, [pause short] and handling graceful shutdown during deployments. [pause short] Its Kubernetes manifest configures a liveness probe on slash health slash live with no external dependencies, [pause short] and a readiness probe on slash health slash ready with real health checks for Postgres, the cache, and Kafka. [pause short] This ensures a temporary dependency outage pulls the pod from web traffic without triggering an unnecessary container restart. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem this solves. [pause short] OrderFlow doesn't rely on just one service, [pause short] it has three external dependencies that fail independently. [pause short] Postgres might be failing over, [pause short] the distributed cache might be unreachable, [pause short] or Kafka might be rebalancing partitions. [pause short] If your readiness probe only checks the database, [pause short] Kubernetes will keep sending customer checkout traffic to a pod that can't reach Kafka to publish events. [pause short] That leaves a broken instance receiving real requests. [pause short]
+
+Here's the solution. [pause short] We use a composite readiness endpoint that checks all three dependencies at once. [pause short] The endpoint slash health slash ready combines Postgres, distributed cache, and Kafka checks, [pause short] and only reports healthy when all three respond. [pause short] Meanwhile, slash health slash live stays narrow, [pause short] answering only whether the dot net process itself is responsive, [pause short] keeping external dependencies entirely out of liveness checks. [pause short]
+
+[pause long] Big picture: OrderFlow's image and probe shape. [pause short]
+
+Let's trace how the pieces fit together. [pause short]
+
+In the build stage, [pause short] we use the dot net ten S D K image to restore, compile, and publish the code. [pause short] This stage is never shipped to production. [pause short]
+
+In the final stage, [pause short] we switch to the lightweight dot net ten aspnet runtime image. [pause short] It contains only the published files and runs under a non-root user. [pause short]
+
+For Kubernetes probes, [pause short] the liveness probe points to slash health slash live. [pause short] It has zero dependency checks, [pause short] so a failure here means the dot net process itself is genuinely frozen. [pause short]
+
+The readiness probe points to slash health slash ready. [pause short] It checks Postgres, the distributed cache, and Kafka. [pause short] If any one of them fails, [pause short] Kubernetes takes the pod out of traffic rotation until it recovers. [pause short]
+
+[pause long] How it works: OrderFlow's Docker file. [pause short]
+
+Let's walk through OrderFlow's two-stage Docker file step by step. [pause short]
+
+First, the build stage uses the dot net ten S D K image and sets the working directory to slash src. [pause short] It copies the project files for OrderFlow dot Api, OrderFlow dot Application, and OrderFlow dot Infrastructure, [pause short] then runs dot net restore on OrderFlow dot Api dot C S proj. [pause short] After restoring, it copies the remaining source code and runs dot net publish in Release mode, [pause short] placing the output in slash app slash publish. [pause short]
+
+Notice why project files are copied and restored before the rest of the code. [pause short] This lets Docker cache the restore step. [pause short] When you change application code without changing packages, [pause short] Docker skips the restore entirely, saving build time. [pause short]
+
+Second, the final stage switches to the smaller dot net ten aspnet runtime image. [pause short] It sets the working directory to slash app, [pause short] copies the published output from the build stage, [pause short] and sets the user to A P P U I D. [pause short] Then it sets the entry point to run dot net on OrderFlow dot Api dot D L L. [pause short]
+
+Setting USER A P P U I D is critical. [pause short] It ensures the container never runs as root. [pause short] If a security vulnerability occurs in the running app, [pause short] an attacker won't gain root privileges inside the container. [pause short]
+
+[pause long] A simple example: OrderFlow's readiness check composition. [pause short]
+
+Now let me examine how the health checks are configured in C sharp code. [pause short]
+
+In Program dot C S, we call builder dot Services dot Add Health Checks. [pause short] We add Postgres using Add N p g S q l with the database connection string. [pause short] We add the cache using Add Check with a custom Distributed Cache Health Check class. [pause short] And we add Kafka using Add Kafka with the configured bootstrap servers. [pause short]
+
+Next, we map slash health slash live with options where Predicate is set to a lambda returning false. [pause short] This empty predicate means no registered dependency checks run for liveness. [pause short]
+
+Then, we map slash health slash ready with options where Predicate returns true. [pause short] This runs every registered check across Postgres, the cache, and Kafka. [pause short]
+
+The empty predicate on liveness is intentional. [pause short] It guarantees liveness can't fail just because Kafka is briefly unreachable. [pause short] Meanwhile, readiness running all checks ensures a failure genuinely means the instance can't serve requests right now. [pause short]
+
+[pause long] A real-world example: OrderFlow's Kubernetes probe configuration. [pause short]
+
+Let's look at OrderFlow's Kubernetes Deployment manifest. [pause short]
+
+In the manifest, under containers, we define orderflow dash api using the image tag version one point four point two on container port eighty eighty. [pause short]
+
+We set up a startup probe using an H T T P Get request to slash health slash live on port eighty eighty. [pause short] It checks every two seconds with a failure threshold of thirty, [pause short] giving the app up to sixty seconds to start up. [pause short]
+
+We set up a liveness probe to slash health slash live on port eighty eighty, [pause short] checking every ten seconds with a failure threshold of three. [pause short]
+
+We set up a readiness probe to slash health slash ready on port eighty eighty, [pause short] checking every five seconds with a failure threshold of two. [pause short]
+
+Let's see what happens when things go wrong. [pause short]
+
+If Kafka undergoes a brief partition rebalance, [pause short] slash health slash ready returns a five zero three status code. [pause short] The readiness probe fails twice, [pause short] and Kubernetes pulls that single pod out of web traffic. [pause short] The process keeps running untouched, [pause short] and automatically rejoins traffic as soon as Kafka responds again. [pause short]
+
+If the dot net process deadlocks, [pause short] slash health slash live stops responding completely. [pause short] The liveness probe fails three times, [pause short] and Kubernetes kills and restarts the container, [pause short] because restarting is the only cure for a frozen process. [pause short]
+
+The startup probe protects OrderFlow during startup activities, [pause short] like running E F Core migration checks, warming up caches, or joining Kafka consumer groups. [pause short] Without a startup probe, a slow cold start could get killed by the liveness schedule before the app finishes initializing. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Picture a line cook who's awake but out of ingredients. [pause short]
+
+A cook who's conscious and moving represents liveness, [pause short] the cook is physically fine. [pause short] But if the walk-in fridge for Postgres, the prep station for the cache, or the ticket printer for Kafka goes down, [pause short] that cook can't plate a meal. [pause short] Each failure makes the cook unready, [pause short] but none of them mean throwing the cook out of the kitchen. [pause short]
+
+OrderFlow's readiness check is like a restaurant manager asking if the cook can reach the fridge, prep station, and printer right now, [pause short] rather than just checking if the cook is standing up. [pause short]
+
+[pause long] Under the hood: why composing checks matters. [pause short]
+
+Let's look at how A S P dot net Core handles multiple health checks internally. [pause short]
+
+Each check—Postgres, the distributed cache, and Kafka—is registered as an independent I Health Check object. [pause short] When slash health slash ready is called, [pause short] the health check middleware runs all three checks and combines their results, [pause short] taking the worst result as the final status. [pause short]
+
+This detail matters for troubleshooting. [pause short] Each check reports its own name in the response payload. [pause short] When an on-call engineer or monitoring dashboard sees a failing readiness probe, [pause short] the response shows exactly which dependency failed. [pause short] You don't have to open a terminal inside the container to figure it out. [pause short] A single custom check that pings all three services in one block of code would hide that detail, [pause short] throwing away valuable diagnostics. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let me clear up two common misunderstandings. [pause short]
+
+First, some developers think putting dependency checks on the liveness probe makes the app safer. [pause short] It doesn't, it causes unnecessary restarts. [pause short] If Postgres blips for a few seconds, [pause short] a liveness probe with database checks will fail, [pause short] forcing Kubernetes to restart a healthy dot net process. [pause short] A restart won't fix a remote database blip. [pause short] External dependencies belong on readiness checks only. [pause short]
+
+Second, people often think a failing readiness check means something is broken and needs immediate fixing. [pause short] Often, it means the system is working as intended. [pause short] When a pod temporarily drops out of traffic because Kafka is rebalancing, [pause short] and then rejoins automatically, [pause short] the readiness probe did its job perfectly. [pause short] It shielded customers from errors without any human intervention. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is shipping the S D K image to production. [pause short] Building a single-stage container using the S D K image works, [pause short] but it includes the full compiler and build tools in production. [pause short] Always use a multi-stage Docker file: [pause short] build with the S D K image, [pause short] and copy the output to a slim aspnet runtime image. [pause short]
+
+The second mistake is omitting a startup probe on services with initial startup tasks. [pause short] If your service runs E F Core migrations or joins Kafka consumer groups on startup, [pause short] relying on a tight liveness schedule can kill the pod before it finishes booting. [pause short] Always configure a startup probe with enough time for cold starts. [pause short]
+
+The third mistake is running the container as root. [pause short] Leaving out USER A P P U I D leaves the container running as root by default. [pause short] If an attacker exploits a security flaw, [pause short] they gain root access inside the container. [pause short] Always set a non-root user in your final Docker stage. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here are the guidelines for containerizing your services. [pause short]
+
+Compose separate, named readiness checks for each real external dependency, [pause short] like Postgres, distributed caches, and Kafka brokers, [pause short] so failure logs pinpoint the exact cause. [pause short]
+
+Keep liveness checks completely free of external dependencies. [pause short] They should only fail if the dot net process itself deadlocks or stops responding. [pause short]
+
+Add a startup probe whenever initial setup tasks like migrations or cache warming make startup times variable. [pause short]
+
+As a rule of thumb: [pause short] if a failure is caused by something outside the dot net process, put it on readiness. [pause short] If it's caused by a broken process, put it on liveness. [pause short] Never mix the two. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Multi-stage Docker file means S D K to build, aspnet to run, and a non-root user for security. [pause short]
+
+Slash health slash live answers: is the process itself stuck? No external checks allowed. [pause short]
+
+Slash health slash ready answers: can this instance reach Postgres, the cache, and Kafka right now? [pause short]
+
+Startup probe provides patient checks during cold starts before steady-state probes take over. [pause short]
+
+Remember: liveness failures trigger container restarts, [pause short] while readiness failures temporarily remove the pod from traffic without restarting. [pause short] OrderFlow's external dependencies only ever belong on readiness. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+OrderFlow's Docker file uses a multi-stage build pattern with non-root security: [pause short] an S D K stage builds the app, and a slim aspnet runtime stage runs it in production. [pause short]
+
+Its three external dependencies—Postgres, distributed cache, and Kafka—are registered as separate named health checks on slash health slash ready, [pause short] identifying exact failure causes. [pause short]
+
+Slash health slash live intentionally skips dependency checks, [pause short] failing only if the dot net process itself freezes. [pause short]
+
+A startup probe sized for cold-start work like E F Core migrations and Kafka consumer joins prevents pods from being killed during startup. [pause short]
+
+That's the end of this lesson on containerization. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

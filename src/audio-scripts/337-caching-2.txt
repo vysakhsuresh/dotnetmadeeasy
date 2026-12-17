@@ -1,0 +1,145 @@
+Caching in OrderFlow. [pause short] In this lesson, you'll learn what OrderFlow caches, [pause short] what it deliberately leaves uncached, [pause short] and how to keep cached data consistent across multiple running instances. [pause short]
+
+Earlier in the course, lesson two sixty-five taught I Memory Cache, [pause short] lesson two sixty-six taught why an in-memory cache breaks across multiple instances, [pause short] and lesson two eighty taught cache invalidation discipline. [pause short] OrderFlow runs as more than one instance, [pause short] so only one of those three approaches was ever going to be the right call here. [pause short]
+
+Back in lesson three thirty-three, [pause short] OrderFlow's first constraint was locked in as scale. [pause short] That means more than one instance running behind a load balancer, [pause short] with nothing allowed to assume there's only one copy of the running process. [pause short] Then, lesson three thirty-six built the read path that gets hit hardest under that constraint: [pause short] the product catalog, [pause short] queried on nearly every page a customer looks at, [pause short] and changing far less often than it's read. [pause short]
+
+Using an in-memory cache here would be the wrong tool the instant OrderFlow scales past a single instance. [pause short] Each instance would build its own separate, isolated copy of what products are in stock, [pause short] completely invisible to the other instances. [pause short] That's the exact failure mode lesson two sixty-six was designed to solve. [pause short]
+
+This lesson doesn't re-teach I Memory Cache, [pause short] I Distributed Cache, [pause short] or the cache-aside pattern, [pause short] because earlier lessons covered those in depth. [pause short] Instead, we're focusing on the real architectural decision for OrderFlow: [pause short] what gets cached, [pause short] what doesn't, [pause short] and the exact invalidation path that keeps a customer from ever seeing an old price after staff updates it. [pause short]
+
+[pause long] What is it? [pause short]
+
+OrderFlow caches exactly one thing with real intent: [pause short] the product catalog, [pause short] placed behind I Distributed Cache, [pause short] backed by Redis, [pause short] and shared across every running instance. [pause short]
+
+Everything else in OrderFlow's data is either too write-heavy, [pause short] or too sensitive to stale values to be worth caching at all, [pause short] following the trade-offs from lesson two eighty. [pause short]
+
+Let's look at the three types of data side by side. [pause short]
+
+First, the product catalog, fetched by G E T slash api slash products. [pause short] It is cached using I Distributed Cache. [pause short] That's because it's read constantly, [pause short] written rarely, [pause short] edited only by staff, [pause short] and modified through one known path. [pause short]
+
+Second, a single order's current status. [pause short] It is not cached. [pause short] It changes across every step of the order pipeline coming up in lesson three thirty-eight, [pause short] so the write-to-read ratio is far too close to one-to-one for caching to pay off. [pause short]
+
+Third, a customer's own order history. [pause short] It is also not cached. [pause short] It's already a small, fast query built in lesson three thirty-six, [pause short] scoped to an individual customer, [pause short] so there's little performance to gain, [pause short] and a real risk of showing stale history to manage. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Without caching, [pause short] every single product listing request hits Order Flow D B Context. [pause short] It re-runs the exact same catalog query over and over, [pause short] fetching data that stays identical across thousands of requests in a row. [pause short]
+
+Lesson three thirty-six already built that query properly as a projected, untracked query. [pause short] But even built that well, [pause short] it still means a real round trip to the database on every single read. [pause short]
+
+The core lesson from two sixty-six matches OrderFlow's situation perfectly. [pause short] With more than one instance behind a load balancer, [pause short] an in-process cache can't be trusted to stay consistent. [pause short] Each instance would independently decide when its own local copy has expired. [pause short] A shared, external cache is the only architecture that keeps every instance looking at the exact same answer. [pause short]
+
+[pause long] The big picture: where Redis sits. [pause short]
+
+Picture three instances of OrderFlow running at the same time: [pause short] Instance A, Instance B, and Instance C. [pause short]
+
+All three talk to one shared Redis cache. [pause short] That shared cache holds one product catalog, [pause short] providing one single answer for all three instances. [pause short]
+
+When there's a cache miss, [pause short] or right after an item gets invalidated, [pause short] the request falls through to Order Flow D B Context, [pause short] which reads from the Products table built in lesson three thirty-six. [pause short]
+
+Every instance reads and invalidates the exact same keys. [pause short] There's no scenario where Instance A sees an updated price and Instance B doesn't. [pause short] That's a guarantee a per-process memory cache could never make once OrderFlow runs as more than one copy. [pause short]
+
+[pause long] How it works: cache-aside for Product Service. [pause short]
+
+Let's trace how the cache-aside pattern applies to OrderFlow's catalog across four distinct steps. [pause short]
+
+Step one: a read checks the cache first. [pause short] Product Service dot Get By Id Async calls I Distributed Cache dot Get Async, [pause short] using a predictable key like product colon id, [pause short] before it ever touches I Product Repository. [pause short]
+
+Step two: on a miss, [pause short] fall through to the database, then populate the cache. [pause short] The repository built in lesson three thirty-six runs the real query. [pause short] The result is converted to jason text, [pause short] and written back to Redis with a short expiration, [pause short] following the standard cache-aside flow. [pause short]
+
+Step three: a write, such as staff updating a product, [pause short] invalidates explicitly on that exact same path. [pause short] As taught in lesson two eighty, [pause short] the moment Product Service dot Update Async saves a change to the database, [pause short] it removes that product's cache entry. [pause short] That ensures no customer ever sees the old price after the update commits. [pause short]
+
+Step four: a short expiration is the safety net, not the primary mechanism. [pause short] Event-based invalidation is your precise tool. [pause short] A short time to live, like five minutes, [pause short] catches anything that updates the Products table through a background path that forgot to invalidate. [pause short] It's a deliberate belt-and-suspenders combination, [pause short] never a substitute for an explicit removal call. [pause short]
+
+[pause long] A simple example: Product Service with cache-aside. [pause short]
+
+Let's look at how this appears in C sharp code. [pause short]
+
+We define a class called Product Service, [pause short] taking an I Product Repository and an I Distributed Cache through its primary constructor. [pause short]
+
+It has a helper method called Cache Key, [pause short] which takes a product's goo id, [pause short] and returns a string in the format of product colon followed by the id. [pause short]
+
+Next is Get By Id Async, which takes an id and a cancellation token. [pause short] First, it calls cache dot Get String Async with the cache key. [pause short] If it finds a cached string, [pause short] it deserializes that jason text back into a Product object, and returns it right away. [pause short]
+
+If the cache returns nothing, [pause short] it calls repository dot Get By Id Async to query the database. [pause short] If the product is found, [pause short] it serializes it to jason, [pause short] and calls cache dot Set String Async, [pause short] setting an absolute expiration relative to now of five minutes. [pause short] Finally, it returns the product. [pause short]
+
+Then we have Update Async, which takes a product and a cancellation token. [pause short] First, it calls repository dot Update Async, [pause short] which saves the changes using the write path from lesson three thirty-six. [pause short] Immediately after, [pause short] it calls cache dot Remove Async with the product's cache key. [pause short] That's our event-based invalidation in action. [pause short]
+
+Here's the meaning of this code. [pause short] The read path checks Redis before touching the database. [pause short] The write path clears Redis the moment the database update saves. [pause short] Every instance running this exact code accesses the identical cache keys, [pause short] completely preventing any drift between instances. [pause short]
+
+[pause long] A real-world example: a price change traced end to end. [pause short]
+
+Imagine a staff member corrects a mispriced product at two fourteen in the afternoon. [pause short]
+
+Product Service dot Update Async saves the new price to the Products table, [pause short] and in that very same method call, [pause short] removes product colon id from Redis. [pause short]
+
+The very next customer request to G E T slash api slash products slash id, [pause short] no matter which OrderFlow instance happens to pick it up, [pause short] misses the cache, [pause short] falls through to the database, [pause short] and reads the newly corrected price. [pause short]
+
+Compare that to what an in-memory cache would have done in the same situation. [pause short] Only the single instance that received the staff member's update would know to clear its local cache. [pause short] Every other instance would keep serving the old price out of its own private memory, [pause short] with no way of knowing it changed, [pause short] until its local timer eventually expired. [pause short]
+
+[pause long] An analogy: one shared price board, not three separate notepads. [pause short]
+
+Imagine three cashiers working at three separate checkout registers. [pause short] If each cashier writes down today's prices on their own personal notepad, [pause short] that's an in-memory cache running under OrderFlow's scale constraint. [pause short] The moment a price changes, [pause short] whoever updates their notepad first leaves the other two cashiers quietly wrong until they happen to notice. [pause short]
+
+Now imagine one large price board hanging on the wall where every cashier can see it. [pause short] Every register reads from it, [pause short] and any cashier can update it. [pause short] That's I Distributed Cache backed by Redis. [pause short] A price correction is visible to every cashier the instant it's made, [pause short] because there was never more than one copy to begin with. [pause short]
+
+[pause long] Under the hood: what happens when a bulk update skips Product Service. [pause short]
+
+Lesson two eighty warned about this exact risk. [pause short] Any write path that alters the Products table without going through the code that calls cache dot Remove Async leaves a stale cache entry behind. [pause short] Nothing will catch that stale data except the five-minute expiration timer. [pause short]
+
+In OrderFlow, [pause short] that could happen through a bulk import script, [pause short] a direct database migration, [pause short] or an admin tool that updates Products using raw sequel or Execute Update Async instead of calling Product Service. [pause short]
+
+That creates a real invalidation gap. [pause short] The five-minute safety net exists precisely because these kinds of gaps are realistic in a production system that touches the database in more than one way over time. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two ideas that often confuse developers about caching. [pause short]
+
+The first is thinking that caching more of OrderFlow's data would automatically make the whole system faster. [pause short] That isn't true for write-heavy data. [pause short] An order's status changes multiple times as it moves through the pipeline in lesson three thirty-eight: [pause short] placed, payment confirmed, stock reserved, and shipped. [pause short] Caching that status would mean clearing the cache on almost every single write. [pause short] That produces a one-to-one write-to-read ratio, [pause short] which pays for all the headaches of caching while delivering almost none of the speed. [pause short] The product catalog earns its place in the cache because it's read far more often than it's written. [pause short] That ratio is what matters, [pause short] not whether the data is important. [pause short]
+
+The second point of confusion is thinking that if Redis goes down, OrderFlow goes down with it. [pause short] The cache-aside pattern degrades gracefully, [pause short] it doesn't collapse. [pause short] Because Product Service falls through to the repository on any cache miss, [pause short] a Redis outage doesn't take the catalog offline. [pause short] Every read turns into a direct database query, [pause short] exactly as if caching had never been added. [pause short] It will run slower, [pause short] but it won't be broken. [pause short] That protection comes straight from the cache-aside pattern itself, [pause short] without writing extra fallback code. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is reaching for I Memory Cache just because it feels simpler to set up. [pause short] Picking an in-memory cache because it doesn't need an external service and uses slightly less code ignores OrderFlow's scale constraint from lesson three thirty-three. [pause short] That rule was locked in early on. [pause short] Using I Distributed Cache isn't a matter of taste here, [pause short] it's a direct requirement of running multiple instances. [pause short]
+
+The second mistake is relying on the five-minute expiration as your only invalidation strategy. [pause short] Leaving out the explicit call to cache dot Remove Async because you think it will expire in five minutes anyway creates real problems. [pause short] Five minutes of customers seeing a wrong, outdated price can hurt an e-commerce business. [pause short] Event-based invalidation is your primary tool so that gap never exists on known write paths. [pause short]
+
+The third mistake is caching an order's live status just because it's read often. [pause short] It's tempting to cache Get Order Status Async because a customer keeps refreshing the page to track their package. [pause short] But read frequency alone doesn't justify caching. [pause short] An order's status changes just as often as it's checked, [pause short] putting it on the wrong side of the write-to-read ratio. [pause short] It should stay as a direct, uncached database read. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Reach for I Distributed Cache the moment your application runs as more than one instance, [pause short] and your cached data needs to look identical from every single one of them. [pause short]
+
+Cache data that's read far more often than it's written, [pause short] and where a few minutes of staleness, [pause short] guarded by a short expiration timer, [pause short] is acceptable. [pause short] The product catalog fits this description, [pause short] an order's live status does not. [pause short]
+
+Make sure every write path that modifies cached data includes an explicit invalidation call. [pause short] An expiration timer is only a safety net, [pause short] never your main plan. [pause short]
+
+Here's a great rule of thumb to keep in mind. [pause short] If you can't name every write path that touches the data you're about to cache, [pause short] you don't yet know everywhere invalidation needs to happen. [pause short] Track down those paths first, [pause short] or accept a longer, deliberately planned staleness window instead. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+What gets cached: [pause short] the product catalog, [pause short] because it's read constantly, [pause short] written rarely, [pause short] and updated through one known path. [pause short]
+
+What stays uncached: [pause short] order status and order history, [pause short] because they're write-heavy or too small to bother. [pause short]
+
+I Distributed Cache backed by Redis means one shared answer across every OrderFlow instance, [pause short] avoiding the separate realities of an in-memory cache. [pause short]
+
+Invalidation happens explicitly on every write path, [pause short] with a short expiration timer acting as the safety net, [pause short] never on its own. [pause short]
+
+And remember: [pause short] a Redis outage degrades the catalog to plain database reads, [pause short] it doesn't take OrderFlow down. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+OrderFlow caches its product catalog behind I Distributed Cache and Redis [pause short] because multiple instances rule out a local in-memory cache. [pause short]
+
+Order status and order history remain uncached [pause short] because their write-to-read ratio is too close to one-to-one to justify the extra complexity. [pause short]
+
+Invalidation is event-based first. [pause short] Every write path that updates a product explicitly clears its cache key, [pause short] while a short expiration timer catches any path that might get missed. [pause short]
+
+Cache-aside degrades smoothly. [pause short] If Redis goes down, [pause short] every read falls back to the database queries built in lesson three thirty-six, [pause short] running slower rather than crashing. [pause short]
+
+This wraps up the last piece of OrderFlow's synchronous, request-time work. [pause short] Next up, lesson three thirty-eight moves the slow, heavy tasks like payment, inventory, and shipping completely off the checkout request. [pause short]
+
+That's the end of this lesson on caching in OrderFlow. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

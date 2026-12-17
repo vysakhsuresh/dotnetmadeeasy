@@ -1,0 +1,107 @@
+Production deployment. [pause short] In this lesson, you'll learn how to take Order Flow from being a codebase on a laptop and turn it into a system that real customers can actually depend on. [pause short]
+
+Every other lesson you've done in this part of the course has made Order Flow better. [pause short] You've learned about configuration for the cloud, [pause short] how to use containers, [pause short] and how environment variables get your settings into those containers. [pause short] You've looked at secrets management, [pause short] health probes, [pause short] cloud logging, [pause short] and horizontal scaling. [pause short] This lesson is where we assemble that whole toolkit into the actual pipeline that Order Flow runs on. [pause short] We'll build, test, containerize, and deploy, [pause short] making sure that secrets and scaling are handled exactly the way you've already learned. [pause short]
+
+[pause long] What is it? [pause short]
+
+Shipping Order Flow to production means setting up a pipeline with four main stages. [pause short] Those stages are build, test, containerize, and deploy. [pause short]
+
+In the simple version, it means every setting that changes between environments comes from an environment variable. [pause short] Anything that's genuinely sensitive, like a password, comes from a real secrets service rather than a plain variable. [pause short] And the running system can add or remove instances whenever it needs to, [pause short] because nothing in the design of Order Flow assumes a request will land on the same instance twice. [pause short]
+
+Technically, the pipeline builds the solution and runs a full suite of tests as a required gate. [pause short] This includes unit tests, integration tests, and A P I tests. [pause short] Only after those tests pass do we build the multi-stage container image. [pause short] We then push that image to a registry and deploy it using a rolling update. [pause short] That update is controlled by a readiness probe that checks the health of the app and its dependencies. [pause short]
+
+Configuration follows the twelve factor principle. [pause short] We use environment variables for connection strings and feature flags. [pause short] For the truly sensitive bits, like the database password, the payment gateway key, or the J W T signing key, we use Azure Key Vault or something similar. [pause short] These are injected at startup so they're never saved in your source code. [pause short] Finally, horizontal scaling works because we use stateless J W T authentication, [pause short] our session data lives in a distributed cache, [pause short] and our E F Core connection pooling is set up to handle many instances at once. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that just because every individual piece of your app works, [pause short] it doesn't mean the whole thing is safe to ship. [pause short] If you have a deploy process that skips the tests, [pause short] you might ship a bug straight to production. [pause short] If you hardcode a connection string or an A P I key just once because you're in a hurry, [pause short] you've created a real security risk. [pause short] And if your service keeps a user's state in its own memory, [pause short] it'll work fine when you're testing one instance, [pause short] but it'll break in confusing ways the moment you scale up to two or three instances. [pause short]
+
+The solution is a pipeline that enforces everything you've learned. [pause short] It makes the right path the only path. [pause short] Tests aren't just a suggestion, they're a requirement. [pause short] Configuration and secrets are read from the environment and a vault, [pause short] never from a file that could be checked into git. [pause short] And our deployment strategy only works because we deliberately built the app to be stateless. [pause short] None of these individual lessons are new, [pause short] but seeing them enforced together is what makes shipping software safe. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's look at Order Flow's pipeline from top to bottom. [pause short]
+
+First is the build stage. [pause short] We compile the solution and fail fast if there's an error. [pause short] We don't want to waste any more time if the code won't even build. [pause short]
+
+Second is the test stage. [pause short] We run the unit, integration, and A P I tests. [pause short] This is a required gate, not an optional step. [pause short]
+
+Third is containerization. [pause short] We build and tag the multi-stage image, [pause short] but only if the tests passed. [pause short]
+
+Fourth is the deploy stage. [pause short] We perform a rolling update, [pause short] which is gated by the readiness probe to make sure new instances only take traffic once they're ready. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's follow a code change from a developer's commit to a safe deploy. [pause short]
+
+Step one. [pause short] A developer pushes a change. [pause short] Since we don't put connection strings or A P I keys in our app settings jason file, [pause short] there's nothing sensitive in the code that could be accidentally committed. [pause short]
+
+Step two. [pause short] The pipeline builds and runs the full test gate. [pause short] If the integration tests fail, perhaps because of a query problem, [pause short] the pipeline stops right there. [pause short] We never build an image from code that fails its tests. [pause short]
+
+Step three. [pause short] The image is built and pushed. [pause short] We tag it with the unique commit S H A, not just the word latest. [pause short] This means we can trace every running instance back to the exact code build it came from. [pause short]
+
+Step four. [pause short] The orchestrator rolls out new pods. [pause short] The old ones stay running until the new ones are ready. [pause short] Each new pod starts by pulling configuration from environment variables and fetching secrets from the Key Vault. [pause short] Nothing is baked into the image itself. [pause short] The rollout only shifts traffic to a new pod once its readiness probe succeeds. [pause short] If there's a delay, like a slow database migration, [pause short] the old pods just keep serving traffic with zero downtime. [pause short]
+
+Step five. [pause short] If the load goes up, the system scales out. [pause short] No extra coordination is needed because Order Flow's J W T authentication and distributed cache mean every instance is interchangeable. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Let's look at how we read configuration and secrets the right way in our code. [pause short]
+
+First, we create a web application builder. [pause short] For ordinary settings that aren't sensitive, [pause short] we use environment variables. [pause short] A S P dot net Core uses a double underscore convention for these. [pause short] For example, a connection string for the database might be named Connection Strings, [pause short] then two underscores, [pause short] then Order Flow D B. [pause short] This would only contain the host and database name, not the password. [pause short] We do the same for Kafka servers and feature flags. [pause short]
+
+For genuinely sensitive values, [pause short] we add Azure Key Vault to our configuration. [pause short] We give it the U R L of our vault and use our default credentials to connect. [pause short] Now, things like the database password and the payment gateway A P I key are fetched directly from the vault. [pause short]
+
+In the rest of our code, [pause short] we use the I Options of T pattern to bind these settings to a class. [pause short] The code that uses those settings never has to know or care whether a value came from a plain variable or a secure vault. [pause short] The split is completely invisible once the configuration is loaded. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+Imagine it's two in the morning and a flash sale starts. [pause short] Checkout traffic suddenly triples. [pause short] Order Flow's horizontal pod autoscaler is watching the C P U usage. [pause short] It automatically adds four new pods to handle the load. [pause short]
+
+Each new pod starts up, [pause short] runs through its startup probe, [pause short] and joins the traffic rotation as soon as its readiness probe succeeds. [pause short] No human has to wake up and do anything. [pause short]
+
+This only works because of decisions we made earlier. [pause short] J W T authentication means any pod can validate any request without knowing what happened before. [pause short] Our product catalog lives in a shared distributed cache, [pause short] so a brand new pod doesn't start with an empty memory that would slow down requests. [pause short] And our E F Core connection pool is sized correctly so that adding four pods doesn't crash the database by opening too many connections. [pause short] Statelessness isn't just a setting you flip on, [pause short] it's a design decision you make in your code. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a hotel that needs extra help for a busy weekend. [pause short] It works because any trained staff member can check in any guest. [pause short] The front desk keeps the guest's reservation in a shared computer system that everyone can see. [pause short] They don't keep it in a personal notebook that only one person carries around. [pause short] You can add a fourth clerk on a busy Saturday without any special training, [pause short] because the system doesn't care which clerk you talk to. [pause short]
+
+If the business was run by personal assistants who had to memorize every client's needs, [pause short] you couldn't scale like that. [pause short] You'd have to double the assistants and somehow transfer all those memories. [pause short] Order Flow's statelessness, [pause short] with shared J W T validation and a shared cache, [pause short] is like that hotel reservation system. [pause short] It's what makes adding more pods simple and safe. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+You might wonder why we run the test gate before we build the image, rather than after. [pause short] It might seem better to test the real container once it's built. [pause short]
+
+But there's a concrete reason for our order. [pause short] If a test fails after the image is already built and pushed to a registry, [pause short] that broken image now exists as a real file. [pause short] It's just one mistake away from being deployed. [pause short] By failing before the build step even starts, [pause short] we ensure that a broken change never even creates a file that can be deployed. [pause short] True safety comes from making the mistake structurally impossible. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One common mix-up is thinking that environment variables are secure enough for everything. [pause short] People often think that as long as it's not in git, it's fine. [pause short] But plain environment variables can still leak through process tools or crash reports. [pause short] That's why database passwords and A P I keys go into a vault. [pause short] It gives you access control and an audit trail that plain variables can't offer. [pause short]
+
+Another confusion is thinking that scaling is just an infrastructure setting for the DevOps team. [pause short] But as we saw, the autoscaler can only do its job if your application code is built correctly. [pause short] If you don't use J W T auth or a shared cache, [pause short] the best infrastructure in the world won't make your app scale safely. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is baking settings for specific environments into the image itself. [pause short] This usually means building a separate image for production and another for staging. [pause short] This is a bad idea because it means the image you tested in staging isn't exactly the same one running in production. [pause short] You should build one image and configure it using environment variables at startup. [pause short]
+
+The second mistake is tagging every image with the word latest. [pause short] When something goes wrong, you won't know which version of the code is actually running. [pause short] Always tag your images with the commit S H A so you have perfect traceability. [pause short]
+
+The third mistake is assuming autoscaling is safe without checking your app's statelessness. [pause short] You must make sure that no session data or background work is trapped in the memory of a single instance. [pause short] Always trace your data back to a shared store like a database or a cache. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should use these patterns to make your test gate a structural requirement, not just a suggestion. [pause short] A broken change should be unable to produce a deployable file. [pause short] You should route every sensitive value through a secrets service, [pause short] and only use plain environment variables for things that wouldn't matter if they leaked. [pause short]
+
+And always confirm your app is stateless before you trust an autoscaler to make decisions on its own. [pause short] The rule of thumb is this. [pause short] If your deploy needs a human to remember a manual step, [pause short] like running a test or copying a secret, [pause short] that step will eventually be forgotten. [pause short] Build your pipeline so the safe path is the only path. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Think of the flow like this. [pause short] Build, then test, then containerize, then deploy. [pause short] The test gate always comes before the image exists. [pause short] Environment variables are for ordinary config, [pause short] while a secrets service is for anything sensitive. [pause short] And remember that horizontal scaling only works because of J W T auth, [pause short] distributed caching, [pause short] and connection pooling. [pause short] The pipeline's job is to make the safe path the only path. [pause short]
+
+[pause long] Key takeaway. [pause short]
+
+Order Flow's pipeline uses a full test suite as a required gate before an image is even built. [pause short] This isn't an optional step. [pause short] We keep ordinary settings in environment variables and sensitive ones in a dedicated secrets service. [pause short] Horizontal scaling works automatically only because we designed Order Flow to be stateless from the beginning. [pause short]
+
+Every piece of this pipeline comes from the toolkit you've been building throughout this course. [pause short] There's no new technology here, [pause short] just the discipline of applying what you already know to get code from your machine to a customer safely. [pause short]
+
+That's the end of this lesson on production deployment. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on. [pause short] This was the final applied lesson of the course, [pause short] so after the quiz, we'll have one last look at the whole journey.

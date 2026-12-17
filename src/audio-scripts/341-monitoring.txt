@@ -1,0 +1,101 @@
+Monitoring. [pause short] In this lesson, you'll learn how to tell if your whole system is healthy right now, [pause short] across every single order, [pause short] before any customer has to file a support ticket about it. [pause short]
+
+In earlier lessons, we looked at logs, which tell you what happened to one specific order. [pause short] We also saw how OpenTelemetry gives you automatic tracking for A S P dot net Core, [pause short] your database calls, [pause short] and web requests. [pause short] That's a great start, [pause short] but those tools are generic. [pause short] They don't know what an order actually is, [pause short] or that a payment failing is a business event you need to track. [pause short] This lesson is about OrderFlow. [pause short] We'll build custom signals on top of the automatic ones, [pause short] so a dashboard can show you if the business is actually doing its job. [pause short]
+
+[pause long] What is it? [pause short]
+
+Monitoring OrderFlow means picking a few signals that actually mean something to the business. [pause short] We track things like the order success rate, [pause short] how long checkouts take, [pause short] and how often payments fail. [pause short] We send these out as OpenTelemetry metrics and traces alongside the generic ones. [pause short] This lets a dashboard answer the question, is OrderFlow healthy right now, [pause short] at a single glance. [pause short]
+
+Technically, OrderFlow tracks its own events using dot net's Meter and Activity Source tools. [pause short] These are the same building blocks that OpenTelemetry itself uses. [pause short] We create custom counters for things like orders placed or payments failed, [pause short] and histograms to track how many milliseconds a checkout takes. [pause short] We also use a custom Activity to follow an order through its whole journey, [pause short] even when it moves from a web request to a background task in Kafka. [pause short] We pass the tracking information along in message headers, [pause short] so the entire process looks like one connected picture instead of broken fragments. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that automatic tools don't know what OrderFlow is for. [pause short] They can tell you that a web request was fast and successful. [pause short] But if the payment fails ten seconds later in the background, [pause short] the automatic tool still thinks everything is fine. [pause short] To the customer, that's an order that never shipped. [pause short] Because OrderFlow's work happens across different services and processes, [pause short] no single automatic tool can see the whole journey. [pause short]
+
+The solution isn't to stop using automatic tools. [pause short] Instead, we layer business metrics on top of them. [pause short] We add a thin layer of custom tracking tied to what success really means for an order system. [pause short] By passing the tracking context across the Kafka boundary, [pause short] the background work stays connected to the original request, [pause short] giving us a complete story. [pause short]
+
+[pause long] The signals that actually matter for OrderFlow. [pause short]
+
+We focus on a few key signals to monitor the system. [pause short] First is the Order Success Rate. [pause short] This is the number of orders that actually reach the shipped stage divided by the total orders placed. [pause short] It's the truest measure of whether the system is working. [pause short]
+
+Next is Checkout Latency. [pause short] This is a histogram of how long the web request part of the checkout takes for users. [pause short]
+
+Then we have the Payment Failure Rate. [pause short] This tracks how many charges were declined or had errors, [pause short] and we tag them with the reason why. [pause short] This is often the first sign of a problem with the payment gateway. [pause short]
+
+We also watch the Outbox Publish Lag. [pause short] This is the time between an outbox row being saved and it actually being sent to Kafka. [pause short] If this grows, the publisher is falling behind. [pause short]
+
+Kafka Consumer Lag is similar. [pause short] it shows how many unprocessed messages are waiting for services like payment, inventory, or shipping. [pause short] This is a signal that the background pipeline has a backlog. [pause short]
+
+Finally, there's the Cache Hit Rate. [pause short] This tracks how often the product catalog is found in the distributed cache. [pause short] If this drops, it's often a warning that the database is about to get hit with a heavy load. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's follow a signal from the code all the way to a dashboard. [pause short]
+
+Step one. [pause short] A custom Meter sends out business-specific data. [pause short] We might add one to a counter for orders placed, [pause short] record the milliseconds for a checkout duration, [pause short] or add to a payment failure counter with a specific reason tag. [pause short]
+
+Step two. [pause short] A custom Activity Source starts a span that covers the whole background process. [pause short] It carries the trace context through Kafka headers, [pause short] connecting the web request to the later background work as one connected tree. [pause short]
+
+Step three. [pause short] The OpenTelemetry S D K batches this data and sends it out using the O T L P protocol. [pause short] This is the same path the automatic data uses, [pause short] so there's no extra plumbing to maintain. [pause short]
+
+Step four. [pause short] A dashboard turns those signals into visual tiles. [pause short] You'll see the success rate as a big number, [pause short] checkout latency as a line chart, [pause short] and consumer lag as a gauge for each service. [pause short]
+
+[pause long] A simple example. [pause short]
+
+On the page, you'll see a class called Order Metrics. [pause short] It's a thin wrapper for three business signals. [pause short] It has a counter for orders placed, [pause short] a counter for payments failed, [pause short] and a histogram for checkout duration. [pause short]
+
+In the constructor, it uses an I Meter Factory to create a meter named Order Flow dot Orders. [pause short] Then it sets up the two counters and the histogram. [pause short] The class provides three simple methods to record these events. [pause short] One method adds one to the orders placed counter. [pause short] Another adds one to the payment failed counter and includes a tag for the reason. [pause short] The third records the checkout duration in milliseconds. [pause short]
+
+This approach is very deliberate. [pause short] We aren't logging everything, [pause short] we're tracking three specific moments that matter. [pause short] By using a tag for the failure reason, [pause short] the dashboard can break down failures by cause, [pause short] like a timed-out gateway or an invalid card, [pause short] without needing a separate counter for each one. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Imagine a dashboard tile for payment failures. [pause short] Usually, it's flat, around three or four percent. [pause short] Suddenly, it starts climbing toward forty percent. [pause short] Because of our tags, we can see the reason is Gateway Timeout, [pause short] not Card Declined. [pause short] This tells us it's not a problem with the customers' cards, [pause short] but a problem with the payment gateway itself. [pause short]
+
+An engineer opens a trace for a failing order. [pause short] They see the web request finished normally, [pause short] but the background Payment Service span is taking thirty seconds and timing out. [pause short] They check the logs for that specific order I D and see the exact error message. [pause short] The dashboard caught the pattern in minutes, [pause short] the trace showed exactly where it happened, [pause short] and the logs confirmed why. [pause short] We understood the incident before a single support ticket was even filed. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a cockpit, not just a speedometer. [pause short] A car's speedometer tells you how fast you're going, [pause short] and that's like automatic instrumentation. [pause short] It's useful, but a pilot needs more than that. [pause short] A pilot needs to see altitude, fuel levels, and engine temperature all at once to fly safely. [pause short]
+
+In OrderFlow, the success rate is like your altitude, [pause short] telling you if you're actually where you're supposed to be. [pause short] The payment failure rate is like engine temperature, [pause short] warning you if something is about to break. [pause short] And consumer lag is like your fuel level, [pause short] showing you how much time you have before a backlog becomes a real crisis. [pause short] No single gauge tells the whole story, [pause short] you need the whole panel. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Automatic tracking works for web requests because dot net's tools carry the trace I D for you in H T T P headers. [pause short] But Kafka doesn't have this built-in behavior. [pause short] OrderFlow's outbox publisher has to do this manually. [pause short] When it sends an event, [pause short] it grabs the current trace I D and puts it into the Kafka message headers. [pause short]
+
+When a service like Payment or Shipping receives that message, [pause short] it reads the header and starts its own work as a child of that same trace. [pause short] This small, manual step is what turns several separate traces into one single story with five stages. [pause short] It doesn't happen automatically because a message broker doesn't have a simple request and response cycle for dot net to hook into. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+The first confusion is thinking that automatic tracking is enough. [pause short] It's necessary, but it's not enough. [pause short] It tells you about web requests and databases, [pause short] but it has no idea what an order is or what success looks like for your business. [pause short] You have to add those business metrics yourself. [pause short]
+
+The second confusion is thinking that logs, metrics, and traces are interchangeable. [pause short] They aren't. [pause short] They answer different questions at different scales. [pause short] Logs tell you exactly what happened to one order. [pause short] Metrics tell you how the whole system is doing across every order. [pause short] And traces show the path a specific request took across all your services. [pause short] You need all three to get the full picture. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake number one is putting an Order I D into a metric tag. [pause short] If you create a new tag for every single order, [pause short] you'll end up with thousands of different data series. [pause short] This can overwhelm your storage and make your monitoring system unusable. [pause short] Keep metric tags for small lists of values, [pause short] like a failure reason. [pause short] Put the Order I D in a log or a trace instead. [pause short]
+
+Mistake number two is alerting on a raw number instead of a rate. [pause short] If you get paged every time a payment fails, [pause short] you'll get too many alerts on a busy day and none on a quiet one. [pause short] It's much better to alert on the failure rate, [pause short] like when failures become a larger percentage of attempts than usual. [pause short]
+
+Mistake number three is forgetting to pass the trace context through Kafka. [pause short] If you skip this, [pause short] every background service will start its own disconnected trace. [pause short] You'll then have to manually piece the story back together using order I Ds, [pause short] which is much harder. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should add a custom metric whenever the generic tools can't answer a business question, [pause short] like whether an order actually succeeded. [pause short]
+
+Make sure to pass trace context across any background boundary, [pause short] like a message broker or a job queue, [pause short] whenever an operation spans more than one process. [pause short]
+
+And always save your alerts for rates and trends against a baseline, [pause short] rather than raw counts. [pause short] If you can't explain what business question a metric answers in one sentence, [pause short] it's probably just a number that nobody will look at during an incident. [pause short]
+
+[pause long] A mental model. [pause short]
+
+Think of automatic tracking as your speedometer. [pause short] It's generic and automatic. [pause short] Custom metrics are the rest of your instrument panel, [pause short] which you have to build deliberately. [pause short] Traces across Kafka require you to carry the context yourself. [pause short] Remember that logs answer what happened to one order, [pause short] metrics answer how the whole system is doing, [pause short] and traces show the path taken. [pause short] Use all three together. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Automatic tracking is a great foundation, [pause short] but it doesn't understand your business rules. [pause short] You need specific signals like order success rate and consumer lag to know if the whole system is healthy. [pause short]
+
+Since message brokers don't track things automatically, [pause short] you must carry the trace context in Kafka headers to keep your traces connected. [pause short] When you combine logs, metrics, and traces, [pause short] you can catch and understand problems in minutes, [pause short] often before your customers even notice something is wrong. [pause short]
+
+That's the end of this lesson on monitoring. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

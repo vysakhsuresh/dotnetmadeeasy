@@ -1,0 +1,107 @@
+Messaging. [pause short] In this lesson, you'll learn how to close a gap in our system by making our background work survive a crash and work correctly across many different machines. [pause short]
+
+Lesson three hundred and thirty-eight named an honest gap. [pause short] The problem is that our pipeline's queue can't survive a crash and it can't be shared across different instances of our app. [pause short] This lesson is going to show you how to close that gap using the exact tools we already built in part nine of this course. [pause short]
+
+In lesson two hundred and eighty-six, we learned why services should talk through events instead of calling each other directly. [pause short] Lesson two hundred and eighty-eight introduced Kafka and its partitioned log as a durable way to move those events. [pause short] Then, lesson two hundred and ninety-four showed us the outbox pattern, which guarantees an event gets published when a database write happens. [pause short] And lesson two hundred and ninety taught us about idempotency, which handles the situation where a message is delivered more than once. [pause short]
+
+We won't re-teach those four lessons here. [pause short] Instead, we'll focus on how they work together to give our Order Flow app a durable and safe way to handle work. [pause short] We'll also look at a fifth event called Order Placed. [pause short] This is published through a topic called order events and is used independently by the inventory service, the shipping service, and the notification service. [pause short]
+
+[pause long] What is it? [pause short]
+
+In this setup, Order Flow publishes one event called Order Placed to a Kafka topic named order events. [pause short] We use the Order I D as a partition key, which is a discipline we learned in lesson two hundred and eighty-eight. [pause short] Three independent consumer groups then read from that same topic. [pause short]
+
+First, the inventory consumer group reacts by having the inventory service reserve stock for the items in the order. [pause short] Second, the shipping consumer group reacts by having the shipping service schedule a shipment once the stock is confirmed. [pause short] And third, the notification consumer group reacts by having the notification service email a confirmation to the customer. [pause short]
+
+This follows the fan-out model from lesson two hundred and eighty-eight. [pause short] These three groups don't compete for the event. [pause short] Instead, each group gets its own full and independent copy of every Order Placed event at whatever pace it can handle. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+We're solving two separate problems that both need a clear answer. [pause short] The first is the durability gap we found in lesson three hundred and thirty-eight. [pause short] A Kafka topic is different from an in-memory channel because it survives a process restart. [pause short] The event sits safely in the broker rather than in the memory of a single instance. [pause short]
+
+The second problem is a subtler risk. [pause short] Writing an order to the database and publishing an event are two separate operations. [pause short] If the app crashes between them, you might have a saved order that no other service ever hears about. [pause short] The answer is the outbox pattern from lesson two hundred and ninety-four. [pause short] We write the event as a row in the same local transaction as the order. [pause short] Then, a separate publisher picks it up and sends it to Kafka later. [pause short] This guarantees the event will eventually be published without needing a complicated distributed transaction. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the durable pipeline from end to end. [pause short] It starts at checkout. [pause short] We save an order row and an outbox message row together in one local transaction. [pause short]
+
+Next, the outbox publisher service, which is a background service shaped like the ones we saw in lessons one hundred and sixty-five and three hundred and thirty-eight, polls the database. [pause short] It publishes those messages to the order events topic in Kafka, using the Order I D for partitioning. [pause short]
+
+Finally, the events flow to the three independent groups: inventory, shipping, and notification. [pause short] Each group is independent and uses idempotency, as we learned in lesson two hundred and ninety, to stay safe. [pause short]
+
+[pause long] How it works. [pause short]
+
+We can break the outbox and Kafka process down into four steps. [pause short]
+
+Step one is writing the outbox row in the same transaction as the order insert. [pause short] When the checkout path runs, it adds one more row to the database. [pause short] This is an outbox message describing the Order Placed event. [pause short] It's saved using the same Save Changes Async call as the order and its items. [pause short] This is genuinely atomic and follows the rules from lesson two hundred and ninety-four. [pause short]
+
+Step two is the outbox publisher service. [pause short] This is a separate hosted service that polls for unpublished messages. [pause short] It finds the rows, publishes them to the Kafka topic, and marks them as sent. [pause short]
+
+Step three is the idempotency check. [pause short] Kafka guarantees that a message will be delivered at least once, but it might be delivered more than once. [pause short] So, the inventory, shipping, and notification services each check a deduplication table. [pause short] They ask if they've already processed this specific message before they do any real work. [pause short]
+
+Step four is partitioning by Order I D. [pause short] This keeps a single order's events in the correct sequence. [pause short] As lesson two hundred and eighty-eight explained, Kafka guarantees order within a partition, so using the Order I D as the key ensures that events for the same order stay in line. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at how we write the outbox row and then publish it. [pause short]
+
+In our order service, inside the Place Order Async method, we create a new order and add it to the database. [pause short] Then, we enqueue a new outbox message in the same transaction. [pause short] We give it a new goo id and set the event type to Order Placed. [pause short] We use the Jason Serializer to turn our event data into a string for the payload and record the current time in U T C. [pause short] Finally, we call Save Changes Async on our unit of work. [pause short] This means both rows commit together, or neither does. [pause short]
+
+Now let's look at the outbox publisher service. [pause short] It's a background service that takes a scope factory, a Kafka producer, and a logger. [pause short] Inside the Execute Async method, we have a loop that runs until the app stops. [pause short] We create a service scope to get our database context. [pause short] We query the outbox messages table for rows where the published date is null, sorting them by the time they occurred and taking the top fifty. [pause short]
+
+For each message, we use the producer to send it to the order events topic. [pause short] We use the message I D as the key and the jason payload as the value. [pause short] Once it's sent, we update the published date to the current time and save the changes to the database. [pause short] Then, the loop waits for two seconds before checking again. [pause short] If the process crashes after the order is saved but before the event is sent, the next poll will pick it up and finish the job. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's see how the inventory service consumes these messages in a safe way. [pause short]
+
+The inventory event consumer has a method called Handle Async. [pause short] It starts with an idempotency check from lesson two hundred and ninety. [pause short] It checks the processed messages table to see if this message I D has already been handled by the inventory consumer. [pause short] If it has, it means Kafka redelivered the message, so we just return and do nothing. [pause short]
+
+If it's a new message, we loop through the items in the event and reserve the stock for each product. [pause short] Then, we add a new record to the processed messages table to mark this message as finished. [pause short] Finally, we save the changes. [pause short] The reservation and the deduplication record commit together. [pause short] This prevents a redelivered message from reserving the same stock twice, which would be a real bug for our customers. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of this as a published bulletin, not a phone call to three people. [pause short] Our old in-memory queue was like calling three people one after another to tell them some news. [pause short] If you got interrupted halfway through, the people you hadn't reached yet would never find out. [pause short]
+
+Publishing the Order Placed event to the Kafka topic is like posting a notice on a bulletin board. [pause short] The inventory, shipping, and notification teams can each check that board independently at their own pace. [pause short] The notice stays on the board whether you're still there or not. [pause short] Each reader keeps their own bookmark for what they've already read, so they don't miss anything and they don't read the same notice twice. [pause short] That bookmark is exactly like our idempotency check. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+The order processing service from lesson three hundred and thirty-eight doesn't actually go away. [pause short] Its shape survives, just as we predicted. [pause short] What changes is how it gets its data. [pause short] Instead of reading from a channel in memory that the controller wrote to directly, our consumers now read from Kafka. [pause short]
+
+The controller's job is now much smaller. [pause short] It only has to write the order and the outbox message in one transaction and then return. [pause short] Every consumer is now its own independent background service. [pause short] This is what finally makes it possible to deploy these services separately. [pause short] The inventory service could move to its own process or container, and the shipping or notification services wouldn't need to change at all because they were never talking to each other directly in the first place. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+One common mix-up is thinking that Kafka replaces the background service. [pause short] It doesn't. [pause short] It replaces the queue underneath it. [pause short] The publisher and the consumers are still background service subclasses, built exactly like we learned in lesson one hundred and sixty-five. [pause short] They still use loops and service scopes. [pause short] The only difference is they're reading from a Kafka topic instead of an in-process channel. [pause short]
+
+Another confusion is thinking the outbox table is redundant if Kafka is already durable. [pause short] But they solve two different halves of the same problem. [pause short] Kafka makes sure an event isn't lost after it's been published. [pause short] The outbox table makes sure the event gets published in the first place. [pause short] You need both to cover the entire crash window. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is publishing to Kafka directly inside the Place Order Async method and skipping the outbox table. [pause short] You might think this is fine because Kafka is durable. [pause short] But if the process crashes after the order is saved but before the Kafka call finishes, the event is gone forever. [pause short] Always write the event to the outbox table first. [pause short]
+
+The second mistake is skipping the idempotency check because you think duplicate messages are rare. [pause short] At-least-once delivery is Kafka's actual guarantee, not a rare error. [pause short] Without that check, you'll eventually process the same message twice, which could lead to real problems like double-charging a customer or reserving stock twice. [pause short]
+
+The third mistake is publishing events without a consistent partition key. [pause short] If you use a random key or no key at all, Kafka will spread messages across partitions. [pause short] This means events for the same order could be handled out of sequence. [pause short] Always key by the Order I D to keep things in the right order. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+You should use the outbox pattern any time a database write and an event publish need to happen together but can't share a single transaction. [pause short] This is exactly the situation we have with our order checkout. [pause short]
+
+Use Kafka specifically when you have more than one independent consumer that needs the same event at its own pace. [pause short] Our three consumer groups are a perfect example of this. [pause short]
+
+And remember, idempotency checks are not optional. [pause short] Any consumer reacting to a message needs one. [pause short] A good rule of thumb is that if a crash at the worst possible moment would cause a silent problem, you need the outbox pattern's atomicity rather than just hoping things happen in the right order. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Here's how to keep it all straight. [pause short] The outbox means the order write and the event both commit together, or neither does. [pause short] Kafka's order events topic is the durable transport that survives a crash and reaches every instance of your app. [pause short] Idempotency means every consumer checks if they've already done the work before they act. [pause short] And the background service is still the mechanism underneath every piece of this. [pause short] Remember that Kafka's durability and the outbox pattern's atomicity solve two different parts of the same problem. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+To wrap up, Order Flow publishes one event called Order Placed to a Kafka topic, keyed by the Order I D. [pause short] This event is consumed independently by the inventory, shipping, and notification services. [pause short]
+
+The outbox pattern writes the event as a row in the same transaction as the order, so we never lose an event if the app crashes at the wrong time. [pause short] Every consumer checks an idempotency key before acting because Kafka will eventually redeliver a message. [pause short]
+
+The outbox publisher and the consumers are still background services, just like we've used before. [pause short] This lesson changed what feeds our pipeline, but not the hosting mechanism underneath it. [pause short] This closes the gap from lesson three hundred and thirty-eight, making our pipeline safe and durable. [pause short] This is the foundation we'll use as we move on to logging, monitoring, and deployment in the next few lessons. [pause short]
+
+That's the end of this lesson on messaging. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

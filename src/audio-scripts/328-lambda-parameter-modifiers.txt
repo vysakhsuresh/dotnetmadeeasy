@@ -1,0 +1,167 @@
+Lambda parameter modifiers. [pause short] By the end of this lesson, you'll know how C sharp fourteen lets you use parameter modifiers in lambdas without having to retype their explicit parameter types. [pause short]
+
+Let's place this lesson in context. [pause short] This part opened with a tour of what's new in C sharp fourteen in lesson three hundred and twenty-three, [pause short] then walked through extension members in lesson three hundred and twenty-four, [pause short] field-backed properties in lesson three hundred and twenty-five, [pause short] null-conditional assignment in lesson three hundred and twenty-six, [pause short] and enhanced span conversions in lesson three hundred and twenty-seven. [pause short] Each of those four features quietly removes a small piece of ceremony from code you already write. [pause short]
+
+This lesson continues that same tour with a fifth, narrower feature. [pause short] It's a fix specifically for lambda expressions that need a parameter modifier like ref, out, in, or scoped. [pause short]
+
+You already know lambda syntax from lesson one hundred and one, [pause short] and you know how lambdas compile down to delegates from lesson one hundred and eighty-nine. [pause short] This lesson assumes all of that background and focuses narrowly on what's new. [pause short] Before C sharp fourteen, adding a modifier to a lambda parameter forced you to also write out that parameter's full type. [pause short] C sharp fourteen lifts that restriction, [pause short] letting the compiler infer the type the exact same way it already could for an ordinary, unmodified implicit parameter. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Starting in C sharp fourteen, you can write ref x arrow x times equals two, [pause short] instead of being forced to write ref int x arrow x times equals two. [pause short] The modifier, whether it's ref, out, in, or scoped, no longer drags an explicit type along with it. [pause short] The compiler figures out the parameter type from context, [pause short] exactly like it already does for a plain, implicit parameter. [pause short]
+
+Now for the technical definition. [pause short] Prior to C sharp fourteen, an implicitly-typed lambda parameter, which is one with no type written before it, could not carry a parameter modifier. [pause short] The moment you needed ref, out, in, or scoped, the compiler required you to switch that parameter to an explicitly-typed form as well. [pause short] C sharp fourteen removes that coupling. [pause short] A modifier-carrying lambda parameter can now remain implicitly typed, [pause short] and the compiler infers its type from the target delegate type's corresponding parameter. [pause short] That relies on the very same target-typing mechanism that ordinary implicit lambda parameters have always used. [pause short]
+
+Let's look at a side-by-side comparison. [pause short]
+
+Before C sharp fourteen, combining a modifier with an implicit type resulted in a compile error. [pause short] Writing ref x arrow x times equals two did not compile. [pause short] You were forced to write ref int x arrow x times equals two, [pause short] even though the delegate's signature already made the type completely obvious. [pause short] It was frustrating because a shortcut available everywhere else in the lambda was suddenly unavailable the moment a modifier was involved. [pause short]
+
+In C sharp fourteen, combining a modifier with an implicit type is fully allowed. [pause short] Writing ref x arrow x times equals two compiles cleanly, [pause short] with its type inferred directly from the target delegate. [pause short] Writing the explicit type is still legal if you prefer it, but it's no longer required. [pause short] It follows the exact same target-typing rules as ordinary implicit lambda parameters, extended to cover modifiers. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why this change was made, we need to look at a restriction that had no real justification. [pause short]
+
+Lesson two hundred and twenty-eight covered ref, in, and out on ordinary method parameters. [pause short] Lesson two hundred and twenty-nine covered ref struct types, where the scoped modifier controls how long a by-reference value is allowed to live. [pause short] None of those underlying rules changed in C sharp fourteen. [pause short]
+
+What changed is that lambdas consuming those modifiers used to pay an unrelated tax. [pause short] The compiler was already perfectly capable of inferring an implicit lambda parameter's type from the delegate it was being assigned to. [pause short] It refused to perform that inference once any modifier appeared on the parameter. [pause short]
+
+That refusal wasn't protecting you from any ambiguity, [pause short] because the type was already fully determined by the target delegate. [pause short] It was just an unimplemented case in the compiler's type-inference rules that nobody had gotten around to lifting until now. [pause short]
+
+So here's the solution. [pause short] C sharp fourteen extends the exact same inference the compiler already does. [pause short] The same target-typing that infers an ordinary implicit parameter's type from the delegate's Invoke signature now also applies when that parameter carries ref, out, in, or scoped. [pause short] No new runtime capability was added, [pause short] because ref lambda parameters already worked before C sharp fourteen. [pause short] The fix is purely about no longer forcing you to restate a type the compiler already knows. [pause short]
+
+[pause long] Big picture, the four modifiers affected. [pause short]
+
+Let's examine the four parameter modifiers affected by this change and what each one does. [pause short]
+
+First is ref. [pause short] The parameter is passed by reference, [pause short] which means the lambda body can read it and write back to the caller's original variable. [pause short]
+
+Second is out. [pause short] The parameter is passed by reference, [pause short] and it must be assigned a value inside the lambda body before the lambda returns. [pause short]
+
+Third is in. [pause short] The parameter is passed by reference, [pause short] but it's read-only inside the lambda body, [pause short] avoiding unnecessary memory copies while preventing any mutation. [pause short]
+
+And fourth is scoped. [pause short] This restricts how long a by-reference parameter or ref struct parameter is allowed to escape, [pause short] which is especially relevant when working with high-performance types like Span of T. [pause short]
+
+All four of these modifiers already worked on explicitly-typed lambda parameters before C sharp fourteen. [pause short] This lesson is exclusively about no longer needing to write out the explicit type alongside them. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how a modifier-only lambda moves from source code to a compiled delegate step by step. [pause short]
+
+Step one, a delegate type declares a ref, out, in, or scoped parameter. [pause short] For example, consider a custom delegate named Ref Action of T, declared as delegate void Ref Action of T taking a ref T value parameter. [pause short] The parameter's actual type, T, becomes fixed the moment the delegate is closed over a concrete type, such as Ref Action of int. [pause short]
+
+Step two, a lambda is assigned to a variable or parameter of that delegate type. [pause short] You write Ref Action of int doubleIt equals ref x arrow x times equals two. [pause short] The target type, Ref Action of int, is known right at the assignment site. [pause short]
+
+Step three, the compiler reads the modifier from the lambda and the type from the target delegate. [pause short] The ref modifier comes directly from what you wrote in the lambda, [pause short] while the int type comes from Ref Action of int's Invoke signature. [pause short] The compiler combines those two pieces of information instead of requiring you to supply both yourself. [pause short]
+
+And step four, the compiled lambda is indistinguishable from one written with an explicit type. [pause short] There's no separate shortcut representation at runtime. [pause short] Writing ref x arrow x times equals two and ref int x arrow x times equals two compile to the exact same result once the target delegate is Ref Action of int. [pause short] This is purely a source-level convenience for the programmer. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at code that demonstrates this feature in practice. [pause short]
+
+We start with a custom delegate definition: delegate void Ref Action of T taking ref T value. [pause short]
+
+Before C sharp fourteen, writing a lambda to double a value forced you to specify the explicit type: [pause short] Ref Action of int doubleItOld equals ref int x arrow x times equals two. [pause short]
+
+In C sharp fourteen, the modifier alone is enough: [pause short] Ref Action of int doubleIt equals ref x arrow x times equals two. [pause short] The int type is inferred straight from Ref Action of int. [pause short]
+
+To use it, we declare an int named number starting at twenty-one, [pause short] call doubleIt passing ref number, [pause short] and print number to the console, which outputs forty-two. [pause short]
+
+The exact same relief applies to out, in, and scoped modifiers. [pause short] For instance, given a delegate named Try Parse Action of T declared as delegate bool Try Parse Action of T taking a string text and an out T result parameter, [pause short] you can write Try Parse Action of int tryParse equals text comma out result arrow int dot Try Parse text comma out result. [pause short]
+
+Notice the meaning here. [pause short] Nothing about what the lambda actually does has changed. [pause short] doubleIt and doubleItOld behave identically at runtime. [pause short] The only difference is that the C sharp fourteen version stopped repeating a type the compiler was always going to look up anyway. [pause short]
+
+[pause long] A real-world example, mutating a span in place. [pause short]
+
+Code that works directly with Span of T for performance reasons lives in the world of ref struct types from lesson two hundred and twenty-nine, [pause short] and enhanced span conversions from lesson three hundred and twenty-seven. [pause short] Such code often wants to apply a small transformation to each element of a span without allocating a new array. [pause short]
+
+A helper method that accepts a ref-based callback is a natural fit for this. [pause short] It's also exactly the kind of call site that used to force full lambda parameter types on every caller. [pause short]
+
+On the page, we define a delegate named Ref Action of T taking ref T item. [pause short] Then we write a static method named For Each Ref of T that takes a Span of T named span and a Ref Action of T named action. [pause short] Inside, it loops through the span using foreach ref var item in span, and calls action passing ref item. [pause short]
+
+Next, we create a span of int named prices holding ten, twenty, and thirty, allocated on the stack using stackalloc int. [pause short]
+
+Now we call For Each Ref. [pause short] In C sharp fourteen, we pass prices and the lambda ref p arrow p plus equals p divided by ten. [pause short] This applies a ten percent markup in place. [pause short] There is no need to write ref int p, because the Span of int target already tells the compiler that p is an int. [pause short]
+
+Finally, a foreach loop prints each price in prices to the console, displaying eleven, twenty-two, and thirty-three. [pause short]
+
+The callback mutates each element directly in place, [pause short] with no intermediate array and zero heap allocation. [pause short] This is a natural companion to the zero-allocation coding style taught throughout our Memory and Performance material. [pause short] C sharp fourteen's contribution is small but genuinely felt at every call site: [pause short] one less type to type on every call in a codebase that leans on this pattern. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Imagine a pre-addressed envelope with a special handling stamp. [pause short]
+
+The recipient's address is already printed on the envelope, [pause short] so you never write it out yourself. [pause short] You just drop your letter inside and mail it. [pause short]
+
+Now imagine that whenever you wanted to add a Certified Mail stamp to the envelope, [pause short] the post office's old rule forced you to also hand-write the full address again on a separate sticker, [pause short] even though the address was already printed right there on the envelope. [pause short] It was as if adding one small handling instruction meant redoing work that was already done for you. [pause short]
+
+C sharp fourteen's change is the post office finally dropping that rule. [pause short] Stamp it Certified if you need to, [pause short] and the already-known address is still just the already-known address. [pause short] The modifier is the stamp, [pause short] and the inferred type is the address that was never actually in question. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at what happens inside the compiler when processing target types. [pause short]
+
+As lesson one hundred and eighty-nine covered, a lambda expression does not have a fixed type of its own in the way a regular variable does. [pause short] It only gets a concrete type once it's assigned to or passed as something with a known delegate type, which is called its target type. [pause short]
+
+When the compiler sees an implicitly-typed parameter, it looks at that target delegate's Invoke method to learn the parameter's type. [pause short] Before C sharp fourteen, the moment the lambda parameter carried a modifier, this lookup was skipped. [pause short] The compiler bailed out and demanded an explicit type instead of consulting the target delegate for that parameter. [pause short]
+
+C sharp fourteen's change is narrowly scoped to that lookup. [pause short] It now inspects the target delegate's modifier, whether ref, out, or in, and its type together. [pause short] It cross-checks that what you wrote as a modifier on the lambda parameter is compatible with what the target delegate declares. [pause short]
+
+Nothing changed about how modifier-carrying parameters are represented at the Intermediate Language level. [pause short] A compiled lambda with an inferred ref parameter is identical to one written the old, fully explicit way. [pause short] This is purely a front-end, source-level relaxation of an inference rule. [pause short]
+
+There's one consequence worth being precise about: this feature still requires a target type. [pause short] A modifier-carrying lambda still cannot be assigned to var on its own, [pause short] because there is no natural delegate type for a lambda with a ref parameter in the way there is for a plain lambda using Func or Action. [pause short] You still need an explicit delegate type in the picture, [pause short] such as a custom delegate like Ref Action of T, [pause short] since Func and Action do not declare ref, out, or in parameters at all. [pause short] C sharp fourteen just stops making you restate that delegate's parameter type a second time once you've already named it. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's address two common points of confusion. [pause short]
+
+First point of confusion: thinking that C sharp fourteen added ref, out, in, or scoped support to lambdas. [pause short] That is incorrect. [pause short] Lambdas have been able to take ref, out, and in parameters for a long time, [pause short] provided you spelled out the type. [pause short] Nothing about what a lambda can do changed in C sharp fourteen, [pause short] only how much typing you're forced to do when using modifiers. [pause short]
+
+Second point of confusion: thinking the type can now be inferred from thin air. [pause short] That is also incorrect. [pause short] A target delegate type is still strictly required. [pause short] The inference isn't magic. [pause short] It still reads the type off a known target delegate, [pause short] exactly like ordinary implicit lambda parameters always have. [pause short] If there's no delegate type in the picture, [pause short] such as when there is nothing for the lambda to be assigned to or passed as, [pause short] there's still nothing for the compiler to infer the type from. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake number one: expecting this feature to work with Func or Action. [pause short]
+
+You might try writing Func of int comma int f equals ref x arrow x, and be confused when it doesn't compile. [pause short] Generic Func and Action delegates don't declare any ref, out, or in parameters in the first place. [pause short] A modifier-carrying lambda still needs a custom delegate type, or one from a library, whose signature actually has that modifier on the matching parameter. [pause short]
+
+Mistake number two: assuming this change makes modifier-carrying lambdas simpler to reason about than they were. [pause short]
+
+Don't treat the shorter syntax as a license to reach for ref lambdas casually, [pause short] without the care taught in lesson two hundred and twenty-eight for ref, out, and in on ordinary methods. [pause short] The underlying semantics, such as aliasing, definite assignment for out parameters, and read-only enforcement for in parameters, [pause short] remain exactly as strict as before. [pause short] Only the amount of typing changed, not the amount of care the modifier demands. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+You should use this feature whenever you're already writing a lambda for a delegate that declares a ref, out, in, or scoped parameter. [pause short] Drop the redundant type by default, [pause short] applying the same instinct you already use for ordinary implicit lambda parameters. [pause short]
+
+This will be most common in Span of T adjacent, performance-sensitive code, [pause short] as well as in custom Try X X X style callback signatures, [pause short] which are exactly the places ref and out lambdas already show up. [pause short]
+
+Keep the explicit type on a modifier-carrying parameter only when the target delegate is generic and the concrete type genuinely isn't obvious from nearby context. [pause short] Readability, not a language requirement, is the only reason left to write it out. [pause short]
+
+As a rule of thumb: if you'd already omit the type on a plain lambda parameter in this position, omit it on the modifier-carrying one too. [pause short] As of C sharp fourteen, both follow exactly the same rule. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Here's the mental model to keep in mind. [pause short]
+
+Before C sharp fourteen: putting a modifier on a lambda parameter required an explicit type. [pause short]
+
+In C sharp fourteen: putting a modifier on a lambda parameter still allows the type to be inferred from the target delegate, [pause short] exactly like any other implicit parameter. [pause short]
+
+Remember: nothing about what ref, out, in, or scoped actually do has changed. [pause short] The only change is whether you're forced to spell out a type the compiler could already see. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Let's review the main takeaways from this lesson. [pause short]
+
+Before C sharp fourteen, an implicitly-typed lambda parameter could not carry ref, out, in, or scoped. [pause short] Any modifier forced you to also write the parameter's explicit type. [pause short]
+
+C sharp fourteen lifts that restriction. [pause short] The compiler now infers a modifier-carrying parameter's type from the target delegate type, [pause short] exactly like it already does for a plain implicit parameter. [pause short]
+
+This changes nothing about lambda semantics. [pause short] It's purely a reduction in required typing, [pause short] aimed squarely at Span of T adjacent and Try X X X style callback code where modifier-carrying lambdas already appeared. [pause short]
+
+A target delegate type is still required. [pause short] This is target-typed inference, not type inference from nothing, [pause short] and it still cannot apply to Func or Action, which never declared these modifiers to begin with. [pause short]
+
+Next up: partial constructors in lesson three hundred and twenty-nine. [pause short] This is another small C sharp fourteen addition, [pause short] extending a pattern source generators already relied on for methods in lesson one hundred and eighty-four to one more kind of member. [pause short]
+
+That's the end of this lesson on lambda parameter modifiers. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

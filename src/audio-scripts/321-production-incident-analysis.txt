@@ -1,0 +1,151 @@
+Production incident analysis. [pause short] In this capstone lesson, [pause short] you'll see how testing and production diagnostics come together [pause short] to take a live incident from its first alert to a confirmed fix. [pause short]
+
+Testing tries to catch a failure before it ever happens. [pause short] Production debugging figures out what happened once it did anyway. [pause short] This whole part of the course has taught you both halves, [pause short] and this lesson is where they meet. [pause short]
+
+Fourteen lessons ago, we opened with unit tests, [pause short] the smallest and cheapest way to catch a bug before it ships. [pause short] We built upward through integration testing, mocking, and test containers, [pause short] through A P I and performance testing, [pause short] all the way to load testing, [pause short] where we put a whole system under realistic pressure on purpose to watch it bend before a real customer could break it. [pause short] Then lesson three fifteen turned the page completely. [pause short] No more controlled rehearsals. [pause short] Real production, real failures, and no live debugger attached. [pause short] Lessons three sixteen through three twenty handed you five sharp tools. [pause short] One for a memory leak, [pause short] one for runaway C P U, [pause short] one for a genuine deadlock, [pause short] one for thread pool starvation, [pause short] and one for a database bottleneck. [pause short] Each had its own signature, [pause short] its own diagnostic command, [pause short] and its own fix. [pause short]
+
+None of that is worth much until you can do it under pressure, [pause short] in the right order, [pause short] on a system you're seeing fail for the first time. [pause short] This capstone lesson walks one complete, realistic incident from first alert to root cause to fix. [pause short] We'll use the triage framework from lesson three fifteen to narrow the search, [pause short] systematically rule out each of the five failure modes with real evidence instead of guesswork, [pause short] and close the loop by asking what our testing discipline from the first half of this part should have caught before anything ever reached a customer. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Incident analysis is the disciplined, end to end process of taking a live production problem from something's wrong, [pause short] to here's exactly why, [pause short] here's the fix, [pause short] and here's what should have caught it earlier. [pause short] You use evidence at every step, [pause short] never a hunch dressed up as a conclusion. [pause short]
+
+Now for the technical definition. [pause short] A rigorous incident analysis applies the three question triage framework first, [pause short] narrowing down the space of plausible causes. [pause short] Then it systematically tests each candidate failure mode against real diagnostic evidence. [pause short] You rule each one in or out explicitly, [pause short] until exactly one root cause is confirmed, not merely suspected. [pause short] It closes not with a code fix alone, [pause short] but with a look backward at earlier testing practices, [pause short] asking which test, applied earlier, would have caught this specific class of problem before it ever reached production. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Here's the uncomfortable truth this whole part has been building toward. [pause short] From a customer's point of view, [pause short] the app is timing out is the entire observable symptom for five completely different problems. [pause short] A memory leak that finally exhausted available memory, [pause short] runaway C P U burning every core, [pause short] a genuine deadlock, [pause short] thread pool starvation, [pause short] and a database bottleneck all look identical from the outside. [pause short] Guessing which one it is, [pause short] and reaching for a fix on a hunch, [pause short] is like rolling a five-sided die. [pause short]
+
+Worse still, several of these causes actively chain into each other. [pause short] A slow database query can trigger thread pool starvation. [pause short] A slow-building leak can eventually starve available memory for everything else running in the same process. [pause short] Ad hoc firefighting doesn't scale against that kind of overlap. [pause short]
+
+The solution is to rule out, not guess in. [pause short] The fix isn't a smarter guess. [pause short] It's a systematic elimination process, [pause short] using the specific, distinguishing evidence each failure mode leaves behind. [pause short] Every failure mode in this part has at least one piece of evidence that confirms or rules it out cleanly. [pause short] A growing dot net G C dump diff, [pause short] a flame graph's dominant method, [pause short] a confirmed sync block cycle in a memory dump, [pause short] a climbing thread pool queue length, [pause short] or an execution plan from captured sequel. [pause short] Walk through them in a sensible order, [pause short] and the guesswork disappears. [pause short]
+
+[pause long] Big picture, the diagnostic decision tree. [pause short]
+
+Let's look at the distinguishing signal for each failure mode side by side. [pause short] This is the map an incident should be walked against. [pause short]
+
+For a memory leak, [pause short] memory trends upward for hours or days, [pause short] and never recovers after a full garbage collection. [pause short] You confirm it by diffing two snapshots from dot net G C dump. [pause short]
+
+For high C P U, [pause short] processor usage is pinned high, [pause short] completely out of proportion to user traffic. [pause short] You confirm it with a flame graph from dot net trace, [pause short] dominated by one narrow method. [pause short]
+
+For a deadlock, [pause short] specific requests hang forever, [pause short] C P U is near idle, [pause short] and the app never recovers. [pause short] You confirm it by finding a sync block cycle using dot net dump. [pause short]
+
+For thread pool starvation, [pause short] everything using the pool slows down uniformly, [pause short] but requests eventually complete. [pause short] You confirm it with dot net counters, [pause short] looking at thread pool queue length and thread count metrics. [pause short]
+
+And for a database bottleneck, [pause short] only the endpoints touching the database are slow. [pause short] You confirm it with E F Core logging or interceptors, [pause short] and by examining a sequel execution plan. [pause short]
+
+Notice the shape of this decision tree. [pause short] It's the same three questions from lesson three fifteen triage: [pause short] what changed, [pause short] what do the graphs show, [pause short] and which dependency is implicated. [pause short] We've refined it one level further. [pause short] Once you know the general category, [pause short] you check the one piece of evidence that actually confirms it. [pause short]
+
+[pause long] How it works, one incident walked end to end. [pause short]
+
+Imagine a checkout A P I [pause short] starts timing out under completely ordinary Tuesday afternoon traffic. [pause short] There's no unusual traffic spike. [pause short] Here's the investigation, [pause short] step by step, in the order it actually happened. [pause short]
+
+Step one is triage. [pause short] What changed, what do the graphs show, and which endpoint is affected? [pause short] A deploy went out two hours before the first alert. [pause short] The latency graph shows a gradual climb in the ninety-ninth percentile, [pause short] not a sudden hard step change, [pause short] and the error rate is still low. [pause short] That means a backlog is forming, not an outright crash. [pause short] A distributed trace on a slow request shows almost all its time is spent inside the checkout endpoint specifically, [pause short] and within that endpoint, mostly inside a call to the order database. [pause short]
+
+Step two is ruling out a memory leak. [pause short] Checking dot net counters shows a stable, unremarkable heap size with no upward trend at all. [pause short] We can rule a leak out cleanly. [pause short] A leak takes hours or days to cause trouble, [pause short] whereas this latency started climbing shortly after the deploy. [pause short]
+
+Step three is ruling out runaway high C P U. [pause short] C P U usage is mildly elevated, [pause short] but roughly proportional to the unchanged traffic level. [pause short] We don't even need a flame graph yet. [pause short] The correlation check alone doesn't support a C P U bound cause, [pause short] so high C P U is tentatively ruled out. [pause short]
+
+Step four is ruling out a genuine deadlock. [pause short] Watching the slow requests over several minutes shows that they do eventually complete, [pause short] just very slowly. [pause short] A real deadlock never lets go, [pause short] but these requests are letting go. [pause short] We rule deadlock out without even having to capture a full dump. [pause short]
+
+Step five, thread pool starvation is present, [pause short] but is it the root cause? [pause short] Dot net counters confirms it. [pause short] Thread pool queue length is climbing, [pause short] and thread count is growing only slowly. [pause short] Starvation is real and measurable here, [pause short] but starvation is very often a downstream symptom of something else blocking a thread. [pause short] The question becomes: [pause short] what is blocking those threads? [pause short]
+
+Step six is confirming the database bottleneck, [pause short] the actual root cause. [pause short] E F Core command logging, turned on for the checkout endpoint, reveals the culprit. [pause short] The deploy two hours ago accidentally dropped a dot Include call [pause short] that used to eager load a customer's saved payment methods. [pause short] What used to be a single query is now one query per payment method. [pause short] It's an N plus one pattern, [pause short] completely invisible in code review, [pause short] but catastrophic under real order volume. [pause short] Each extra database round trip holds a pooled connection open longer, [pause short] and the checkout handler blocks synchronously waiting on the result. [pause short] That ties up a thread pool thread for the entire duration. [pause short] It's the classic starvation trigger from lesson three nineteen, [pause short] with the N plus one database pattern from lesson three twenty as its true upstream cause. [pause short]
+
+Here's the one sentence diagnosis: [pause short] a dropped dot Include call in a routine deploy caused an N plus one database bottleneck, [pause short] which, because the code blocked synchronously waiting on it, [pause short] starved the thread pool of capacity for every other checkout in flight. [pause short] It wasn't a leak, [pause short] not pathological C P U, [pause short] and not a deadlock. [pause short] We ruled them out systematically, without guessing. [pause short]
+
+[pause long] A simple example of the fix and what verified it. [pause short]
+
+Let's look at the code that caused the regression and how we fix it. [pause short]
+
+In the broken code, [pause short] we fetch an order by ID using First Or Default Async, [pause short] but the line calling dot Include for customer payment methods was accidentally commented out. [pause short] Then, the code confirms the payment by calling dot Result synchronously on the gateway task. [pause short]
+
+The fix does two things. [pause short] First, it restores the dot Include call, [pause short] eager loading the customer's payment methods in the initial database query. [pause short] Second, it changes the payment confirmation step to use await, [pause short] rather than blocking the request thread synchronously with dot Result. [pause short]
+
+Neither half of this fix alone is the whole story. [pause short] Restoring dot Include removes the N plus one pattern at its root. [pause short] Removing the blocking dot Result call means that even if a database call runs slow in the future, [pause short] it won't tie up a thread pool thread while waiting. [pause short] Before shipping these changes, [pause short] the team re-ran our performance test suite against a realistic copy of production scale data. [pause short] That's the exact check that should have caught this problem in the first place. [pause short]
+
+[pause long] A real-world example, what testing should have caught. [pause short]
+
+An incident investigation isn't complete until you ask what could have caught the bug earlier. [pause short] The N plus one pattern here was a one-line difference, [pause short] removing an Include during a refactor. [pause short] That kind of change sails right through a unit test that uses a mocked repository, [pause short] because there's no real database underneath to record an extra round trip. [pause short]
+
+Integration testing against an ephemeral database using test containers would exercise the actual query. [pause short] But with only a handful of test rows seeded in a fixture, [pause short] the difference between one query and a dozen takes mere milliseconds, [pause short] so the test passes fine and the code ships anyway. [pause short]
+
+Performance testing, [pause short] run against a dataset shaped like production, [pause short] with customers who have realistic numbers of saved cards, [pause short] is built specifically to catch a query whose cost explodes with data shape. [pause short] And load testing, [pause short] replaying realistic concurrent checkouts, [pause short] would have shown thread pool starvation forming under pressure before any customer ever felt it. [pause short] The gap wasn't a missing category of testing. [pause short] It was a performance and load test that either didn't exist for this endpoint, [pause short] or ran against unrealistic data. [pause short] That's the exact blind spot performance testing and load testing exist to close. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a medical differential diagnosis. [pause short] When a patient comes in with a fever, [pause short] a doctor doesn't just guess at the first illness that pops into their head and start prescribing drugs. [pause short] They use a structured process called differential diagnosis. [pause short] They list every condition that could cause a fever, [pause short] then run specific tests, [pause short] like a blood panel, an imaging scan, or targeted questions. [pause short] They rule each condition in or out, one by one, [pause short] until exactly one explanation survives every test. [pause short] Saying it feels like an infection isn't a diagnosis. [pause short] A confirmed pathogen, isolated by a specific test, is. [pause short]
+
+The five failure modes in this part are your list of candidate conditions. [pause short] Each diagnostic command gives you the specific test to rule one in or out cleanly, [pause short] using real evidence rather than an eyeball hunch. [pause short]
+
+[pause long] Under the hood, tying every lesson together. [pause short]
+
+Every lesson in this part answers a specific question raised by a real incident. [pause short] Let's look at how they connect. [pause short]
+
+To catch a bug cheaply before it reaches production, [pause short] we use unit testing and mocking. [pause short]
+
+To test against something that behaves like a real dependency, [pause short] we use integration testing with test containers. [pause short]
+
+To verify a whole A P I contract instead of one method, [pause short] we use A P I testing. [pause short]
+
+To know if a change is fast enough before shipping it, [pause short] we use performance testing. [pause short]
+
+To know if the system survives realistic concurrent traffic, [pause short] we use load testing. [pause short]
+
+Once an app is live, to investigate without an invasive debugger, [pause short] we use non-invasive diagnostics and our triage framework. [pause short]
+
+If memory is quietly climbing, [pause short] we diagnose managed leaks using dot net G C dump. [pause short]
+
+If C P U is pinned, [pause short] we separate legitimate work from runaway C P U using dot net trace. [pause short]
+
+If specific requests are permanently stuck, [pause short] we confirm deadlocks using dot net dump and sync block inspection. [pause short]
+
+If everything is uniformly slow but still moving, [pause short] we inspect thread pool starvation using dot net counters. [pause short]
+
+If only database endpoints are slow, [pause short] we diagnose queries and connection pools with E F Core logging. [pause short]
+
+And to see how all of these pieces fit together under fire, [pause short] we have this incident analysis lesson. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two big points of confusion. [pause short]
+
+First, never assume the first plausible looking cause is the final diagnosis. [pause short] It's only a hypothesis until confirmed. [pause short] In our walkthrough, [pause short] thread pool starvation was real and measurable at step five. [pause short] It would have been tempting to stop right there, [pause short] bump up minimum threads with Set Min Threads, [pause short] and call the incident resolved. [pause short] But starvation is very often a symptom of something else blocking a thread. [pause short] Stopping at the first confirmed piece of evidence is how the exact same incident happens again a week later. [pause short]
+
+Second, don't assume an incident can only involve one failure mode. [pause short] In real systems, failure modes often chain together. [pause short] Our incident involved two failure modes at once: [pause short] a database bottleneck that caused thread pool starvation. [pause short] Ruling out the other three cleanly, [pause short] and linking starvation back to its upstream query cause, [pause short] is what makes elimination so powerful. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is reaching for a specific diagnostic tool before triaging. [pause short] Opening dot net trace on pure instinct, [pause short] without checking what changed, what the graphs show, and which endpoint is slow, [pause short] burns valuable time on a tool that might not even apply. [pause short] Triage first. [pause short] It narrows five candidate causes down to the one or two worth investigating in minutes. [pause short]
+
+The second mistake is stopping at the first confirmed symptom instead of chasing it to its root. [pause short] Seeing thread pool starvation in dot net counters and only applying a thread floor mitigation leaves the slow query in place. [pause short] Always ask what is blocking those threads in the first place. [pause short]
+
+The third mistake is fixing the incident without asking what should have caught it earlier. [pause short] If you ship the code fix and immediately close the ticket, [pause short] the next refactor can easily reintroduce the exact same problem. [pause short] Close every incident by asking which testing practice, [pause short] run against realistic data and concurrency, [pause short] would have caught the bug before it shipped. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use this systematic approach every time a production incident's root cause isn't immediately obvious, [pause short] which is true for almost all of them. [pause short]
+
+Make it a habit of mind even for problems resolved quickly by luck. [pause short] Elimination is what turns getting lucky into knowing why it happened [pause short] and knowing it won't happen again. [pause short]
+
+And always pair your diagnosis with a look backward at your test suite. [pause short] An incident without that follow-up question is a fix without a lesson learned. [pause short]
+
+Here's your rule of thumb: [pause short] never let the first piece of confirming evidence end the investigation. [pause short] Explicitly ask yourself, [pause short] is this the root cause, or is it a symptom of something upstream? [pause short]
+
+[pause long] A mental model. [pause short]
+
+Keep this picture in your head. [pause short] Triage narrows the search. [pause short] Each failure mode's specific evidence rules it in or out. [pause short] A memory leak shows a growing G C dump diff. [pause short] Runaway C P U shows a dominant method in a flame graph. [pause short] A deadlock shows a confirmed sync block cycle. [pause short] Starvation shows a growing queue with no cycle. [pause short] A database bottleneck shows captured sequel and a bad execution plan. [pause short] Chase symptoms back to their root, [pause short] and always close by asking which test should have caught it earlier. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Never diagnose a production incident by guessing at the first plausible cause. [pause short] Use the specific, distinguishing evidence that rules each failure mode in or out with confidence. [pause short]
+
+Remember that failure modes chain together. [pause short] A database bottleneck can easily trigger thread pool starvation. [pause short] Always ask if what you're seeing is the root cause or an upstream symptom. [pause short]
+
+Use the triage framework to narrow five candidate modes down to the few worth investigating before opening any deep diagnostic tool. [pause short]
+
+Always close an incident by asking which testing practice, [pause short] run against realistic data and realistic load, [pause short] would have caught the issue beforehand. [pause short]
+
+Testing and production debugging are two halves of the very same engineering discipline. [pause short] Testing is methodical verification run before code ships, [pause short] catching failures while they're cheap and private. [pause short] Production debugging is methodical diagnosis run after a failure happens, [pause short] understanding it precisely enough to fix it and stop it from ever coming back. [pause short] Neither one replaces the other. [pause short] The engineer who reasons carefully with both, [pause short] who writes the test that would have caught the bug, [pause short] and who investigates with evidence when something slips through anyway, [pause short] is the complete engineer this entire part was built to produce. [pause short]
+
+That's the end of this lesson on production incident analysis. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

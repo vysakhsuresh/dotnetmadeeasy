@@ -1,0 +1,109 @@
+Runtime async. [pause short] By the end of this lesson, you'll know what runtime async is, [pause short] what it changes, [pause short] and how to try it in your own projects. [pause short]
+
+You write async and await exactly as you always have. [pause short] But in dot net eleven, something changes behind the scenes. [pause short] The hard work is now done by the runtime itself, [pause short] rather than by code the compiler generates. [pause short]
+
+You've already learned that await means pause here, [pause short] give the thread back, [pause short] and carry on when the result is ready. [pause short] You also saw how C sharp makes that possible. [pause short] The compiler secretly rewrites every async method into a hidden class called a state machine. [pause short] This state machine is what remembers where the method paused. [pause short]
+
+That trick has worked well since two thousand and twelve, [pause short] but it has some costs. [pause short] Every async method gets its own generated class. [pause short] Error stack traces fill up with strange, compiler made names. [pause short] And when you're stepping through await in a debugger, [pause short] you can end up in code you never actually wrote. [pause short] Dot net eleven takes a big step towards fixing this with runtime async. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Runtime async means the dot net runtime itself knows how to pause and resume async methods. [pause short] The compiler no longer has to build a hidden state machine class for each one. [pause short] You keep writing the same async and await code, [pause short] but the machinery underneath is different. [pause short]
+
+Now for the technical definition. [pause short] Dot net eleven introduces runtime native async, [pause short] also known as Runtime Async V two. [pause short] Instead of the compiler creating a state machine type for every async method, [pause short] the runtime tracks where the method stops and starts. [pause short] The dot net eleven runtime libraries are already compiled this way. [pause short] For your own code, [pause short] it's a preview feature. [pause short] You opt in for each project in the C S proj file, [pause short] by adding a Features tag with runtime dash async equals on. [pause short] A dot net eleven dot zero project doesn't even need the Enable Preview Features flag to do this. [pause short] If you want to opt a project out, [pause short] you can set the Use Runtime Async tag to false. [pause short] It also works with Native A O T and Ready To Run compilation. [pause short]
+
+Let's compare the classic way to the new way. [pause short] In the classic way, [pause short] every async method becomes a hidden state machine class. [pause short] Live stack traces show extra builder and state machine frames. [pause short] The debugger can step into generated infrastructure, [pause short] and you get extra objects and code for every async method. [pause short]
+
+With runtime async in dot net eleven, [pause short] the runtime handles the pausing and resuming. [pause short] Live stack traces show only your real methods. [pause short] Breakpoints bind correctly, [pause short] and stepping over await keeps you inside your own code. [pause short] This means lower overhead and smaller generated code. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem was that the state machine was a clever trick with side effects. [pause short] Generating a state machine for every async method worked without needing help from the runtime, [pause short] which is why C sharp could add async back in two thousand and twelve. [pause short] But because of this, [pause short] the runtime couldn't see what was really happening. [pause short] To the runtime, [pause short] your method just looked like a bunch of generated classes. [pause short] That costs memory and speed, [pause short] and it confuses profilers, [pause short] debuggers, [pause short] and anyone trying to read a stack trace. [pause short]
+
+The solution was to teach the runtime about async. [pause short] If the runtime understands that a method can pause and resume, [pause short] it can do the job more efficiently [pause short] and show tools the real call chain. [pause short] Dot net eleven ships this machinery, [pause short] and Microsoft has already compiled its own libraries with it to prove it works at scale. [pause short] Now, [pause short] it lets you try it in your projects while it finishes maturing. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the overall flow. [pause short] Your code remains unchanged. [pause short] You'll use the same async, [pause short] await, [pause short] Task, [pause short] and Value Task. [pause short] The dot net eleven libraries are already compiled with runtime async. [pause short] For your own projects, [pause short] it's a preview opt in using the Features tag in your project file. [pause short] What you'll notice are shorter live stack traces, [pause short] smoother debugging, [pause short] and less overhead. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at one await, [pause short] handled two different ways. [pause short]
+
+First, your method reaches an await. [pause short] The task isn't finished yet, [pause short] so the method must pause and free the thread. [pause short]
+
+In the classic way, [pause short] a compiler generated class saves its place. [pause short] It stores the local variables and a step number, [pause short] then registers a continuation. [pause short] The runtime only sees ordinary objects and method calls. [pause short]
+
+In the runtime async way, [pause short] the runtime itself saves its place. [pause short] It records where the method paused and what it needs to resume. [pause short] It can reuse continuation objects [pause short] and skip local variables that haven't changed. [pause short]
+
+Finally, the task completes and the method resumes. [pause short] Either way, [pause short] your method continues after the await with all its variables intact. [pause short] The result is identical, [pause short] only the machinery is different. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Imagine a program that awaits through three methods [pause short] and prints the live stack trace from the innermost one. [pause short] The code has an Outer Async method, [pause short] which awaits a Middle Async method, [pause short] which then awaits an Inner Async method. [pause short] The Inner Async method is where the stack trace is printed. [pause short]
+
+Without runtime async, [pause short] the trace has thirteen frames. [pause short] Most of these are state machine plumbing, [pause short] with names like Async Method Builder Core. [pause short]
+
+With runtime async, [pause short] it shrinks to five frames. [pause short] It shows the real call chain, [pause short] moving from Inner, [pause short] to Middle, [pause short] to Outer, [pause short] and then to the main entry point. [pause short]
+
+The C sharp code is identical in both runs. [pause short] Only the project setting differs. [pause short] With runtime async, [pause short] the live stack shows exactly the methods you wrote, [pause short] in the order they called each other. [pause short] This is what profilers, [pause short] logs, [pause short] and the debugger now see. [pause short] You might still see some odd looking names, [pause short] like g underscore underscore Inner Async, [pause short] but that's just how C sharp names local functions inside top level statements. [pause short]
+
+[pause long] Real world example. [pause short]
+
+To try runtime async in your own project, [pause short] like a test copy of a web A P I, [pause short] you just add one property to the C S proj file. [pause short] Inside the Property Group, [pause short] you set the Target Framework to dot net eleven dot zero, [pause short] and add a Features tag with runtime dash async equals on. [pause short]
+
+After that, [pause short] rebuild and run your tests. [pause short] You can compare memory use, [pause short] throughput, [pause short] and startup time with your normal build. [pause short] Because it's a preview, [pause short] it's a sensible plan to try it in a development or staging environment first. [pause short] Microsoft is looking for reports on the throughput and size changes people see. [pause short]
+
+If a project needs to stay on the classic model, [pause short] set the Use Runtime Async tag to false in the project file. [pause short] The old environment variables from earlier previews have been removed, [pause short] so the project setting is now the only switch. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of it like a bookmark. [pause short] Classic async is like reading a library book that has no bookmark ribbon. [pause short] Every time you stop, [pause short] you have to write the page number, [pause short] the paragraph, [pause short] and your notes on a slip of paper, [pause short] and then tuck it in. [pause short] It works, [pause short] but it's extra paper and fuss, [pause short] and anyone flipping through the book sees your slips everywhere. [pause short]
+
+Runtime async is like a book with a built in ribbon. [pause short] Stopping and starting is part of the book itself. [pause short] It's quicker, [pause short] tidier, [pause short] and the pages show only the story. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+First, [pause short] the dot net eleven libraries already use this. [pause short] They're compiled with runtime async on, [pause short] so they don't contain compiler generated state machines. [pause short] This gives the feature broad real world testing. [pause short]
+
+Second, [pause short] there's performance work. [pause short] Dot net eleven compiles a dedicated runtime async version of synchronous task returning methods. [pause short] It also lets continuations skip capturing the Execution Context when there's no ambient state, [pause short] and it merges suspension points to shrink the code. [pause short]
+
+Third, [pause short] it's A O T friendly. [pause short] Runtime async supports Native A O T and Ready To Run. [pause short] The old restrictions on inlining these methods during Ready To Run compilation have been removed. [pause short]
+
+Finally, [pause short] you might notice that exception traces were already tidy. [pause short] Stack traces in a catch block looked clean before, [pause short] because existing cleanup code handled that. [pause short] The big improvement here is in live stack traces while the code is actually running. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, [pause short] you might think you have to rewrite your async code. [pause short] You don't. [pause short] The source code doesn't change. [pause short] async, [pause short] await, [pause short] Task, [pause short] Value Task, [pause short] Configure Await, [pause short] and CancellationToken all work exactly as they always have. [pause short] Runtime async changes how the compiled code runs, [pause short] not what you write. [pause short]
+
+Second, [pause short] you might think runtime async makes your code run in parallel. [pause short] It doesn't. [pause short] The behaviour is the same. [pause short] An await still pauses the method until the result is ready. [pause short] Nothing runs on extra threads that didn't run before. [pause short] You get the same results with less overhead and better diagnostics, [pause short] not a different concurrency model. [pause short]
+
+Third, [pause short] you might think that because this is a preview, [pause short] dot net eleven is a preview. [pause short] That's not true. [pause short] Dot net eleven is a fully supported release. [pause short] Only the opt in for runtime async in your own code is marked as a preview. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is switching it on in production first. [pause short] Don't turn on runtime dash async equals on in your main production app [pause short] just because the release notes mentioned better performance. [pause short] Instead, [pause short] try it in a test or staging copy, [pause short] run your full test suite, [pause short] and measure the results. [pause short] Preview features can still change between releases. [pause short]
+
+The second mistake is using the old environment variables. [pause short] If you set DOT NET underscore Runtime Async from an old blog post, [pause short] you'll find that nothing changes. [pause short] Those variables were removed. [pause short] Use the project properties instead. [pause short] Use the Features tag to opt in, [pause short] or the Use Runtime Async tag to opt out. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You're using it right away without doing anything, [pause short] because the dot net eleven libraries already use it. [pause short] Every dot net eleven app benefits. [pause short]
+
+You should also try it in test and staging environments for apps that use a lot of async, [pause short] like web A P Is and background workers, [pause short] to measure the difference. [pause short] It's also great when you're diagnosing hard async problems, [pause short] because shorter live stack traces make profiler and debugger output much easier to read. [pause short]
+
+If you use it in production while it's still a preview, [pause short] do so carefully. [pause short] Measure first, [pause short] and keep the opt out property handy. [pause short]
+
+[pause long] A mental model. [pause short]
+
+With classic async, [pause short] the compiler builds a hidden state machine for every async method. [pause short] With runtime async, [pause short] the runtime pauses and resumes the method itself. [pause short] It's the same source code and the same results, [pause short] but with shorter live stack traces and less overhead. [pause short] Just remember, [pause short] runtime async changes who does the work behind await, [pause short] not what await means. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Dot net eleven introduces runtime async. [pause short] This means the runtime itself handles suspending and resuming async methods, [pause short] instead of using compiler generated state machines. [pause short]
+
+Your async and await code stays exactly the same. [pause short] The benefits are cleaner live stack traces, [pause short] better debugging, [pause short] lower overhead, [pause short] and Native A O T support. [pause short]
+
+The dot net eleven libraries already use it. [pause short] For your own projects, [pause short] it's a preview. [pause short] Opt in with the Features tag, [pause short] or opt out with the Use Runtime Async tag. [pause short] As always, [pause short] try it in test environments and measure before relying on it in production. [pause short]
+
+That's the end of this lesson on runtime async. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

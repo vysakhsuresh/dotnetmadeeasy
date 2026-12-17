@@ -1,0 +1,79 @@
+Background processing. [pause short] By the end of this lesson, you'll know how to keep your checkout process fast by moving slow tasks like payments and shipping into the background. [pause short]
+
+We've already built a background service that processed a single queue in an earlier lesson. [pause short] Now, we're going to use that same foundation to run a whole checkout pipeline for our order flow system. [pause short] We're also going to be honest about the one real limitation this specific approach has. [pause short] We know that checkout has to stay fast even when other systems are slow. [pause short] We've already made the order durable by writing it to the database the instant it's placed. [pause short] What's still missing is everything that happens after that write. [pause short] That includes charging the customer, reserving stock, scheduling shipping, and sending emails. [pause short] The customer's browser shouldn't ever have to sit and wait for any of that. [pause short] This lesson applies what you've learned about background services to a real four-stage pipeline. [pause short]
+
+[pause long] What is it? [pause short]
+
+Order flow's checkout does exactly two things while the customer is waiting for a response. [pause short] It validates the order and it saves it. [pause short] Everything that happens after that runs as background work. [pause short] It gets queued the instant the order is saved and it's picked up by a background service that never blocks the response. [pause short]
+
+Let's look at what happens inside the H T T P request. [pause short] First, we authenticate and authorize the person making the call. [pause short] Then we validate the order's business rules. [pause short] Next, we save the order and its items to the database. [pause short] Finally, we put a work item in the queue and return a two zero one created response. [pause short] This whole process typically takes just a few milliseconds. [pause short]
+
+Now, let's look at what happens in the background after that response is already sent. [pause short] The payment service charges the customer. [pause short] The inventory service reserves the stock. [pause short] The shipping service schedules a shipment. [pause short] And the notification service emails the customer. [pause short] Each of these steps can take several seconds, but none of it blocks the customer's browser. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+We need our checkout to stay fast even when the payment, inventory, or shipping systems are slow or even down. [pause short] If the controller called the payment service directly, the customer's browser would sit on an open connection for however long the payment provider takes to respond. [pause short] If that provider is having a bad day, it could mean long delays or timeouts for every single person trying to check out. [pause short] The fix is to have a fast producer, which is our controller, put work into a queue. [pause short] Then a separate, long-running background service consumes that work on its own schedule. [pause short] Our system just needs to stretch that shape across four real steps instead of just one. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's trace the pipeline from checkout to a fulfilled order. [pause short] First, the checkout happens. [pause short] This is synchronous. [pause short] The order is saved and a response is returned. [pause short] The customer's browser is done at this point. [pause short] Everything else happens after they've already moved on. [pause short] Next, the order processing service, which is our background service, picks up the work item. [pause short] It runs through the pipeline. [pause short] It calls the payment service to charge the customer, then the inventory service to reserve stock, then the shipping service to schedule the shipment, and finally the notification service to send a confirmation. [pause short] These run in sequence, and each one updates the status of the order as it completes. [pause short]
+
+[pause long] How it works. [pause short]
+
+We're taking the background service shape we've used before and stretching it across four steps. [pause short]
+
+Step one. [pause short] The controller puts the work in the queue and returns immediately. [pause short] It never waits for the pipeline itself. [pause short] It's a fast, non-blocking write to an in-memory channel. [pause short]
+
+Step two. [pause short] The order processing service is a background service that waits for the queue. [pause short] It stays asleep when the queue is empty. [pause short] It uses a loop that stays idle until work arrives. [pause short]
+
+Step three. [pause short] Each stage calls an interface we've already defined. [pause short] These are things like the payment gateway, the inventory reserver, and the shipping scheduler. [pause short] These are high-level interfaces that get filled in by real services later. [pause short]
+
+Step four. [pause short] Every error is caught inside the service. [pause short] We don't leave errors to crash the loop. [pause short] If an error goes unhandled inside a background service, it stops that service permanently for as long as the program is running. [pause short] That matters a lot when you're processing every order the system will ever place. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the code for the order processing service. [pause short] First, we have a simple record called Order Placed Work Item that holds a goo id for the order. [pause short] Then we have an interface for the background task queue with methods to queue an item and dequeue all items. [pause short] The implementation, called In Memory Task Queue, uses a dot net channel to store these items. [pause short] The queue method writes to the channel, and the dequeue method reads from it. [pause short]
+
+Then we have the order processing service itself. [pause short] It's a background service that takes in the queue and a service scope factory. [pause short] Inside its execute method, it loops through every item in the queue. [pause short] For each item, it creates a new scope. [pause short] This is important because the background service is a singleton, meaning there's only one of them. [pause short] But our database context needs to be fresh for each order. [pause short] Creating a new scope per work item lets each order get its own context, just like a normal web request would. [pause short] Inside that scope, it gets the order pipeline and runs it. [pause short] It wraps the whole thing in a try catch block so that if one order fails, we log the error but keep the service running for the next order. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's look at the order pipeline and its four stages. [pause short] The pipeline class takes in the order repository and the interfaces for payment, inventory, shipping, and notifications. [pause short] In the run method, it first gets the order from the database using its I D. [pause short] If it can't find the order, it throws an error. [pause short]
+
+Then it starts the sequence. [pause short] It calls charge on the payment gateway and marks the payment as confirmed. [pause short] Then it calls reserve on the inventory service and marks the stock as reserved. [pause short] It calls schedule on the shipping service and marks the order as shipped. [pause short] Finally, it updates the order in the repository and calls the notification service to send a confirmation email. [pause short] Because every dependency here is an interface, the pipeline doesn't know or care if you're using Stripe for payments or any other vendor. [pause short] This is exactly why we built the layered structure in earlier lessons. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a restaurant receipt versus a kitchen ticket. [pause short] A diner pays and gets a receipt the moment their order is placed. [pause short] They don't stand at the counter until the food is actually cooked. [pause short] The kitchen ticket goes to the back, where the food is cooked, plated, and delivered on the kitchen's own timeline. [pause short] That's entirely separate from how long the diner stood at the register. [pause short] Our checkout is the receipt. [pause short] It's fast, immediate, and done the instant the order exists. [pause short] The order processing service is the kitchen. [pause short] It works through the payment, inventory, and shipping on its own schedule, never making the front counter wait. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's talk about the real limit of an in-memory channel. [pause short] The channel we're using lives entirely in the program's own memory. [pause short] This is important to understand. [pause short] If the program crashes or restarts, maybe for a new deployment or because of an error somewhere else, every work item sitting in that channel is gone. [pause short] The order itself is safe because we wrote it to the database before queuing the work. [pause short] But the pipeline that was supposed to charge, reserve, and ship it will never resume on its own. [pause short] Also, because we run more than one instance of our app, this in-memory queue is strictly per-instance. [pause short] A work item queued on one instance is invisible to the others. [pause short] This is the same kind of problem we saw with caching. [pause short] This isn't a flaw we're trying to hide. [pause short] It's the exact gap that the next lesson will close by using a durable message stream instead of an in-memory channel. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+You might think this lesson and the next one are solving the same problem twice. [pause short] But they aren't. [pause short] The background service is the permanent answer to how we run work outside of the H T T P request. [pause short] That doesn't change. [pause short] What changes in the next lesson is how we feed that service. [pause short] We'll move from an in-memory channel to a durable system like Kafka. [pause short] The mechanism stays the same, we're just replacing the queue. [pause short]
+
+Another confusion is about awaiting the queue write in the controller. [pause short] You might think this defeats the purpose of background work. [pause short] But awaiting a fast, in-memory write is perfectly fine. [pause short] What matters is that the controller isn't waiting on the payment service or the inventory service. [pause short] Not blocking the response means we don't block on the slow external work. [pause short] It doesn't mean we can't use any awaits at all. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is letting an error inside the execute method go uncaught. [pause short] If you don't use a try catch block around each work item, an unhandled error will stop the entire background service for the rest of the program's life. [pause short] Every order placed after that would just sit there and never get processed. [pause short] You must catch and log errors for every single work item. [pause short]
+
+The second mistake is trying to inject a scoped database context directly into a background service. [pause short] Since a background service is a singleton, it can't safely take a scoped service in its constructor. [pause short] You have to use the service scope factory to create a new scope for every work item. [pause short]
+
+The third mistake is treating an in-memory queue as being durable enough for production forever. [pause short] If losing a background task during a crash is a real problem for the business, then an in-memory queue isn't the final answer. [pause short] It's the right first step, but you'll eventually need the durable version we'll build in the next lesson. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should move work off the synchronous request path whenever you're calling a slow or unreliable external dependency, like a payment provider or an email service. [pause short] An in-memory queue is a good starting point if losing work on a crash is tolerable or if you're only running one instance of your app. [pause short] But you must always catch errors inside the processing loop. [pause short] This isn't optional, because an uncaught error silently disables the whole service. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Checkout is fast and synchronous. [pause short] It validates, saves, and puts work in the queue. [pause short] The order processing service is a background service that stays idle until the queue has work. [pause short] The order pipeline handles the steps for payment, inventory, shipping, and notifications. [pause short] The only real gap is that the queue is in memory, so it can be lost on a crash and isn't shared across instances. [pause short] The background service mechanism itself stays exactly the same even when we upgrade the queue later. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Order flow's checkout stays fast by doing only validation and a database save up front. [pause short] Everything else runs afterward in a background service. [pause short] The order pipeline handles the four stages through interfaces, so it doesn't care which specific vendors we use for payments or email. [pause short] A background service needs a scope factory to use database contexts safely and it needs every work item wrapped in a try catch block. [pause short] This keeps the service alive even if one order fails. [pause short] While our in-memory queue has limits, it's the correct first step toward the durable version we'll build next. [pause short]
+
+That's the end of this lesson on background processing. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.
