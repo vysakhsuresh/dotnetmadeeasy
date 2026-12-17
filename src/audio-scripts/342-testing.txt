@@ -1,123 +1,159 @@
-Testing. [pause short] In this lesson, you'll learn how to take the testing tools we've built and apply them to a real-world project to make sure your code actually works. [pause short]
+Testing. [pause short] By the end of this lesson, you'll know how to choose the right testing tool for each part of your app, [pause short] so you can be confident your code works without making your tests too slow to run. [pause short]
 
-Back in Part eleven, we looked at five different ways to be confident that your code is doing what it should. [pause short] Now that we're working on the Order Flow codebase, it's time to decide, file by file, which of those ways actually earns its cost. [pause short]
+You've already learned five different ways to make sure your code is reliable. [pause short] Now, we're going to look at the Order Flow codebase to decide which tool is the right choice for each file. [pause short]
 
-Lessons three hundred and eight through three hundred and fourteen built a complete testing toolkit for you. [pause short] We covered unit tests for fast, isolated logic checks, [pause short] integration tests to check against real dependencies, [pause short] and mocking to isolate a single unit from the parts it works with. [pause short] We also learned about Testcontainers, which lets us use a real, temporary database instead of just a guess. [pause short] We looked at A P I testing to verify the whole web contract, [pause short] and performance and load testing to check speed and how things behave when lots of people use them at once. [pause short]
+In previous lessons, you built a complete toolkit. [pause short] You have unit tests for fast, isolated logic checks. [pause short] Integration tests for checking things against real dependencies. [pause short] Mocking to isolate a piece of code from its collaborators. [pause short] Test containers to use actual, temporary databases instead of approximations. [pause short] A P I testing to verify the whole H T T P contract. [pause short] And performance and load testing to check speed and behavior when many people use the app at once. [pause short]
 
-Each of those lessons taught you the mechanics in isolation. [pause short] Order Flow is where they all have to live together in one real codebase. [pause short] This is where deciding which kind of test to use for which piece of code stops being a theoretical question and becomes a decision you'll make dozens of times. [pause short] This lesson doesn't re-teach those techniques. [pause short] Instead, it applies them to the actual layers of Order Flow. [pause short] We'll see what's worth a fast unit test with a mocked Payment Service, [pause short] what needs a real Testcontainers Postgres instance to mean anything, [pause short] and what only an A P I test hitting a real, J W T authenticated endpoint can actually verify. [pause short]
+Up until now, you've learned these tools one by one. [pause short] In Order Flow, they all have to live together. [pause short] You'll have to decide dozens of times which kind of test to use for which piece of code. [pause short]
+
+We aren't going to re-teach the techniques here. [pause short] Instead, we'll apply them to the actual layers of Order Flow. [pause short] We'll figure out what's worth a fast unit test with a mocked payment service, [pause short] what needs a real Postgres database via Test containers, [pause short] and what needs a full A P I test with a real J W T token to actually be verified. [pause short]
 
 [pause long] What is it? [pause short]
 
-Testing Order Flow well is all about matching. [pause short] You're matching each of the five techniques from Part eleven to the specific layer of the Clean Architecture it's good at checking. [pause short] Pure business logic gets fast unit tests with mocked collaborators. [pause short] Real E F Core queries get a real Testcontainers-backed database. [pause short] And the whole authenticated H T T P surface gets an A P I test. [pause short] You don't want to reach for one favorite technique everywhere, [pause short] and you don't want to test everything through the slowest layer just to be safe. [pause short]
+Here's the simple explanation. [pause short] Testing Order Flow well means matching each of those five techniques to the specific layer of Clean Architecture it's best at verifying. [pause short] Pure business logic gets fast unit tests with mocked collaborators. [pause short] Real E F Core queries get a real database via Test containers. [pause short] And the whole authenticated H T T P surface gets an A P I test. [pause short] You don't want to use one favorite technique everywhere, [pause short] and you definitely don't want to test everything through the slowest, most realistic layer just to be safe. [pause short]
 
-Let's look at the technical side. [pause short] The pure decision logic in the Order Service, like calculating totals, discount rules, and state transitions, is unit tested. [pause short] We test it against mocked versions of the I Payment Service, the I Inventory Service, and the repositories. [pause short] This means a test run takes milliseconds and never touches a network. [pause short]
+Now for the technical definition. [pause short] The pure decision logic in the Order Service, [pause short] like calculating totals, discount rules, and order state changes, [pause short] is unit tested against mocked versions of the payment service, the inventory service, and the database repositories. [pause short] This means the tests take milliseconds and never touch a network. [pause short]
 
-The repository implementations themselves are different. [pause short] These are the actual E F Core link queries we wrote against the Order, Order Item, Customer, and Product. [pause short] We integration test these against a real, temporary Postgres container. [pause short] We do this because a mocked Db Context can't tell you whether a link query actually translates into the right sequel. [pause short] Finally, the full checkout flow, including J W T authentication and the outbox write, is verified with A P I tests. [pause short] We use the Web Application Factory to hit real H T T P endpoints. [pause short]
+The repository implementations, [pause short] which are the actual E F Core link queries for orders, items, customers, and products, [pause short] are integration tested against a real, temporary PostgreSQL container started by Test containers. [pause short] This is necessary because a mocked database context can't tell you if a link query actually turns into the correct sequel. [pause short]
+
+Finally, the full checkout flow, [pause short] including J W T authentication and the messaging outbox, [pause short] is verified with A P I tests using Web Application Factory against real H T T P requests. [pause short]
 
 [pause long] Why does it exist? [pause short]
 
-The problem is that if you apply one technique everywhere, it fails in both directions. [pause short] If you mock every dependency, including the database, you might write a unit test that proves the Order Service calls the repository exactly once. [pause short] But that test tells you absolutely nothing about whether the actual E F Core mapping between an Order and its items is even correct. [pause short]
+The problem is that applying one technique everywhere fails in both directions. [pause short]
 
-If you go the other way and spin up a real Postgres container for every single test, even for simple math checks, your test suite will get very slow. [pause short] A suite that should run in seconds starts taking minutes. [pause short] When that happens, developers stop running the tests locally, [pause short] and that defeats the whole point of having fast tests in the first place. [pause short]
+If you mock every dependency, including the database, [pause short] you can write a unit test that proves the order service calls the add method exactly once. [pause short] But you'll learn absolutely nothing about whether the actual database mapping between an order and its items is correct. [pause short]
 
-The solution is to match the tool to what's actually being checked. [pause short] This is the same principle Clean Architecture taught you for production code, but now we're using it for tests. [pause short] The core business logic in Order Flow doesn't know E F Core exists, [pause short] so its tests shouldn't need E F Core to exist either. [pause short] A mocked repository isn't just faster, it's a more honest test of logic that was built to not care where its data comes from. [pause short] On the flip side, the E F Core queries are exactly where you need to ask if this actually works against a real database. [pause short] That's exactly what Testcontainers is for. [pause short]
+If you go the other way and start a real Postgres container for every single test, [pause short] even for a simple discount calculation, [pause short] your test suite will slow down from seconds to minutes. [pause short] That's slow enough that developers will stop running the tests locally, [pause short] which defeats the whole point of having fast tests. [pause short]
 
-[pause long] Big Picture. [pause short]
+The solution is to match the tool to what you're actually verifying. [pause short] This is the same principle from Clean Architecture. [pause short] Order Flow's core business logic doesn't know E F Core exists, [pause short] so its tests shouldn't need E F Core either. [pause short] A mocked repository interface is faster, [pause short] and it's a more honest test of logic that was designed to not care where the data comes from. [pause short]
 
-Let's look at how we match our toolkit to the layers of Order Flow. [pause short]
+The E F Core queries, however, are exactly where you need to ask, [pause short] does this actually work against a real database? [pause short] That's precisely what Test containers are for. [pause short]
 
-For the Domain and Application logic, which includes the Order Service calculations, discount rules, and state transitions, we use unit tests with mocked collaborators. [pause short]
+[pause long] The big picture. [pause short]
 
-For the Infrastructure layer, specifically the E F Core repositories and the actual link queries against orders and products, we use integration tests against a real Testcontainers Postgres instance. [pause short]
+Let's look at how we match the toolkit to the layers of Order Flow. [pause short]
 
-For the Infrastructure caching layer, which handles reading and writing to the product catalog, we use integration tests against a real Redis container, [pause short] or we unit test the logic with a mocked cache. [pause short]
+For the domain and application logic, [pause short] like the Order Service's totals and discount rules, [pause short] we use unit tests with mocked payment, inventory, and repository services. [pause short]
 
-For the A P I surface, which handles J W T authenticated endpoints and request contracts, we use A P I tests and check the real H T T P responses. [pause short]
+For the infrastructure layer with E F Core repositories, [pause short] where the actual link queries live, [pause short] we use integration tests against a real Test containers Postgres database. [pause short]
 
-For messaging, like the outbox rows written during an order, we use integration tests to verify the row exists after a database write. [pause short] We also use focused tests for the publisher's retry and backoff logic. [pause short]
+For infrastructure caching, [pause short] like the distributed cache for the product catalog, [pause short] we use an integration test against a real Test containers Redis, [pause short] or a unit test of the logic with a mocked cache. [pause short]
 
-Finally, for the whole checkout path under concurrency, we use performance and load testing. [pause short] This checks for the kind of bugs that only show up with realistic multi-user traffic. [pause short]
+For the A P I surface and J W T authenticated endpoints, [pause short] we use A P I tests via Web Application Factory to check the real H T T P responses. [pause short]
+
+For messaging and the outbox, [pause short] we use an integration test to verify the outbox row exists after a database write, [pause short] and a separate test for the publisher's retry logic. [pause short]
+
+And for the whole checkout path under heavy traffic, [pause short] we use performance and load testing. [pause short] This catches the kind of bugs we saw in the Production Incident Analysis lesson. [pause short]
 
 [pause long] How it works. [pause short]
 
-Let's follow one feature, like applying a ten percent discount for orders over one hundred dollars, through three levels of testing. [pause short] Each test has a different job. [pause short]
+Let's see how one feature, [pause short] applying a ten percent discount for orders over one hundred dollars, [pause short] is verified at three different levels. [pause short]
 
-Step one is the unit test. [pause short] This asks if the discount math itself works. [pause short] It uses a mocked repository and a mocked Payment Service with an in-memory Order. [pause short] It checks the computed total, runs in milliseconds, and doesn't do any I O. [pause short]
+Step one is the unit test. [pause short] We ask, does the discount math itself work? [pause short] We use a test called Place Order Applies Discount When Subtotal Exceeds One Hundred. [pause short] It uses a mocked repository, a mocked payment service, and an in-memory order. [pause short] It runs in milliseconds because there's no I O. [pause short]
 
-Step two is the integration test. [pause short] This asks if the discounted order actually saves correctly. [pause short] It uses a real Postgres container and a real E F Core save. [pause short] Then it re-queries the database to confirm the discounted total survived the trip through the real database. [pause short]
+Step two is the integration test. [pause short] We ask, does the discounted order actually save correctly? [pause short] We use a test called Add Async Persists Discounted Total. [pause short] This uses a real Test containers Postgres and a real E F Core save. [pause short] It confirms the discounted total actually makes it into the real database. [pause short]
 
-Step three is the A P I test. [pause short] This asks if a real, authenticated client actually sees the discount. [pause short] It uses the Web Application Factory to host the app, sends a real J W T in the header, and makes a real H T T P Post request. [pause short] It then checks the jason response body to make sure the whole stack agrees. [pause short]
+Step three is the A P I test. [pause short] We ask, does a real, authenticated client see the discount? [pause short] We use a test called Post Order Returns Discounted Total. [pause short] This uses a Web Application Factory, a real J W T token in the header, and a real H T T P post. [pause short] It confirms the whole stack agrees from end to end. [pause short]
 
-None of these tests are redundant. [pause short] Each one fails for a different reason. [pause short] The unit test fails if the math is wrong. [pause short] The integration test fails if the database mapping is wrong. [pause short] And the A P I test fails if something like routing or security is wrong, even if the math and the database are perfect. [pause short]
+None of these are redundant. [pause short] The unit test fails if the math is wrong. [pause short] The integration test fails if the database mapping is wrong. [pause short] And the A P I test fails if something like routing or authorization is broken. [pause short]
 
-[pause long] Simple Example. [pause short]
+[pause long] A simple example. [pause short]
 
-Let's look at how we mock the Payment Service in an Order Service unit test. [pause short]
+Let's look at how we mock the payment service in an Order Service unit test. [pause short]
 
-We have a class called Order Service Tests. [pause short] Inside, there's a test method marked with a Fact attribute called Place Order Async Marks Order Failed When Payment Declines. [pause short] First, we arrange the test by mocking every collaborator. [pause short] We create a mock of I Payment Service. [pause short] We set it up so that when Charge Async is called with any order and any cancellation token, it returns a result where Succeeded is false and the reason is Insufficient Funds. [pause short]
+We have a class called Order Service Tests. [pause short] Inside, there's a test called Place Order Async Marks Order Failed When Payment Declines. [pause short]
 
-Then we create a mock of the I Order Repository. [pause short] We create our system under test, the Order Service, by passing in those two mock objects. [pause short] We create a new order for customer forty-two with one item costing one hundred and fifty dollars. [pause short]
+First, we arrange the test. [pause short] We create a mock of the I Payment Service and set it up so that when Charge Async is called, it returns a result that says it failed due to insufficient funds. [pause short] We also create a mock of the I Order Repository. [pause short] Then we create the Order Service, passing in those two mocks. [pause short] We also create an order with one item costing one hundred and fifty dollars. [pause short]
 
-In the act section, we await the call to Place Order Async. [pause short] Finally, in the assert section, we check that the order status is now Payment Failed. [pause short] We also verify that the repository's Update Async method was called exactly once. [pause short] This test is purely asking if the Order Service's logic correctly handles a decline. [pause short] It doesn't need a real network or database to answer that. [pause short]
+Next, we act. [pause short] We call the Place Order Async method. [pause short]
 
-[pause long] Real-World Example. [pause short]
+Finally, we assert. [pause short] We check that the order status is now Payment Failed. [pause short] We also verify that the repository's Update Async method was called exactly once. [pause short]
 
-Now let's see a Testcontainers Postgres test catching a bug that mocking would miss. [pause short]
+The meaning here is that nothing in this test uses a network, a real payment gateway, or a real database. [pause short] It's just asking, given a decline, does the Order Service's own logic correctly change the order state? [pause short] That's why mocking is so great for this. [pause short]
 
-We have a class called Order Repository Tests that uses I Async Lifetime. [pause short] It sets up a Postgre Sql Container using a builder for the postgres sixteen alpine image. [pause short] In Initialize Async, we start the container, and in Dispose Async, we shut it down. [pause short]
+[pause long] A real world example. [pause short]
 
-The test method is called Get By Id Async Loads Order With Items No N plus one Query. [pause short] Inside, we create a real database context using the container's connection string. [pause short] We await a call to Migrate Async to set up the tables. [pause short] Then, we add a real order to the database for customer forty-two with an item costing nineteen ninety-nine and save the changes. [pause short]
+Now let's see how Test containers catch things that mocking never could. [pause short]
 
-We create the real Order Repository and call Get By Id Async. [pause short] The assertion checks that the order's items list contains exactly one item. [pause short] Only a real database round-trip can confirm that the dot Include command is actually there and working. [pause short] A mocked repository would just return whatever the test told it to, [pause short] so it would never catch a bug where related data isn't being loaded correctly. [pause short]
+We have a class called Order Repository Tests. [pause short] It uses a Postgres SQL container with the image postgres sixteen alpine. [pause short] The container starts when the test begins and is disposed of when it's done. [pause short]
 
-[pause long] Analogy. [pause short]
+In a test called Get By Id Async Loads Order With Items No N One Query, [pause short] we create a database context using the container's connection string and run the migrations. [pause short] We add an order with some items and save it to the database. [pause short]
 
-Think of this like a play with a table read, a dress rehearsal, and opening night. [pause short] A play's cast doesn't just test the whole thing for the first time on opening night. [pause short]
+Then, we use the Order Repository to get that order by its I D. [pause short]
 
-A table read verifies the script itself. [pause short] Do the lines make sense? [pause short] Does the story hold together? [pause short] There's no set, no costumes, and no lighting. [pause short] It's fast and cheap to redo. [pause short]
+Finally, we assert that the order has exactly one item. [pause short]
 
-A dress rehearsal verifies the physical production. [pause short] Do the costume changes work? [pause short] Does the set rotate correctly? [pause short] Everything is real except the audience. [pause short]
+Only a real database round trip can confirm if the include method is actually present and loading the items. [pause short] A mocked repository would just return whatever we told it to, [pause short] even if the real link query was broken. [pause short] This is the exact kind of bug from the Production Incident Analysis lesson. [pause short] Only a real database, even a temporary one, can answer if the query actually works. [pause short]
 
-Opening night is the only time the whole thing, including the audience reaction, is checked at once. [pause short] Skipping the table read means catching a plot hole after the costumes are already built. [pause short] Skipping the dress rehearsal means finding out a costume change takes too long in front of a paying audience. [pause short] Order Flow's unit tests are the table read, its integration tests are the dress rehearsal, and its A P I tests are opening night. [pause short] Each one catches what the others can't. [pause short]
+[pause long] An analogy. [pause short]
+
+Think of this like a play. [pause short]
+
+A table read is like a unit test. [pause short] The cast reads the script to see if the lines make sense and the story holds together. [pause short] There's no set or costumes, so it's fast and cheap to redo. [pause short]
+
+A dress rehearsal is like an integration test. [pause short] This verifies the physical production. [pause short] Do the costume changes work in time? [pause short] Does the set rotate correctly? [pause short] Everything is real except the audience. [pause short]
+
+Opening night is like an A P I test. [pause short] It's the only time the script, the production, and the audience reaction are all verified at once. [pause short]
+
+If you skip the table read, you might find a plot hole after the costumes are already built. [pause short] If you skip the dress rehearsal, you might find out a costume change takes too long while a paying audience is watching. [pause short] Each level of testing catches things the others can't. [pause short]
 
 [pause long] Under the hood. [pause short]
 
-The shape of the test pyramid matters for your build time. [pause short] Testcontainers is genuinely real. [pause short] It starts an actual server in an actual container. [pause short] That reality makes it trustworthy, but it also makes it slower than a mock. [pause short] A container has to start, accept connections, and run migrations before you can run a single check. [pause short]
+It's important to understand why the shape of the test pyramid matters for our C I pipeline time. [pause short]
 
-If you have hundreds of tests, those extra milliseconds add up. [pause short] A suite that's mostly integration tests can take many minutes. [pause short] But a suite that's mostly unit tests, with a focused layer of integration tests, only takes seconds. [pause short] This is why Order Flow has far more unit tests than integration tests. [pause short] It's not about style, it's about the cost of running those tests thousands of times a day in your pipeline. [pause short]
+Test containers are real. [pause short] They start an actual PostgreSQL server in a container. [pause short] That's why they're trustworthy, but it's also why they're slower than mocks. [pause short] A container has to start, accept connections, and run migrations. [pause short]
 
-[pause long] Common Confusion. [pause short]
+If you have hundreds of integration tests, your suite could take minutes. [pause short] But if you have mostly unit tests and only a few integration tests at the boundaries, it takes seconds. [pause short]
 
-First, don't think a mocked repository test and a Testcontainers test check the same thing at different speeds. [pause short] They check different things. [pause short] A mocked unit test can never fail because of a wrong link translation or a missing index. [pause short] It's not even asking the database anything real. [pause short] Those bugs are invisible to mocks and only visible to tests that hit a real database. [pause short]
+This is why Order Flow has far more unit tests than integration tests, [pause short] and far more integration tests than A P I tests. [pause short] It's not a stylistic choice, [pause short] but a practical one to keep the team's build pipeline fast. [pause short]
 
-Second, don't assume that more integration tests always mean more confidence. [pause short] You have to weigh confidence against the cost of running the tests. [pause short] If a test suite is too slow to run before every commit, people will stop running it. [pause short] That slowly destroys the confidence you were trying to build. [pause short]
+[pause long] Common confusion. [pause short]
 
-[pause long] Common Mistakes. [pause short]
+First, some people think a mocked repository test and a Test containers test verify the same thing, just at different speeds. [pause short] That's not true. [pause short] A mocked test can never fail because of a wrong link translation or a missing index. [pause short] The N plus one bug we saw earlier is invisible to mocks. [pause short]
 
-One mistake is unit testing the Order Service with a mocked Db Context instead of a mocked repository. [pause short] If you try to mock the Db Set directly, you're chasing a fragile guess of how link queries behave. [pause short] Mock the repository interface instead. [pause short] The whole point of the repository pattern is that your business logic shouldn't need to know E F Core exists. [pause short]
+Second, some think that more integration tests always mean more confidence. [pause short] While one integration test is more confident than one unit test, [pause short] you have to weigh that against the cost of running the suite. [pause short] If the tests are too slow to run before every commit, [pause short] you actually lose confidence because the tests aren't being run. [pause short]
 
-Another mistake is testing discount rules only through a full A P I test. [pause short] That's slow, and when it fails, it doesn't tell you if the bug is in the math, the database, or the web layer. [pause short] Test the math at the unit level so you know exactly what broke. [pause short]
+[pause long] Common mistakes. [pause short]
 
-A third mistake is skipping performance testing just because your other tests pass. [pause short] A green test suite isn't enough for a checkout endpoint. [pause short] You need to run it under a real load. [pause short] Some bugs only show up when you have a lot of data or many people using the app at once. [pause short]
+The first mistake is unit testing the Order Service with a mocked database context instead of a mocked repository. [pause short] Mocking the database set directly is fragile and doesn't match how the real database works. [pause short] Instead, mock the repository interface. [pause short] The whole point of the repository pattern is that business logic shouldn't know E F Core exists. [pause short]
 
-[pause long] When should I use it? [pause short]
+The second mistake is testing a discount calculation only through a full A P I test. [pause short] This is correct, but it's slow. [pause short] When it fails, you won't know if the bug is in the math, the database, or the serialization. [pause short] Test the math at the unit level, [pause short] and use the A P I test just to make sure the whole stack agrees. [pause short]
 
-Use unit tests with mocks for anything that's pure decision logic. [pause short] Totals and state changes don't need a real database. [pause short]
+The third mistake is skipping performance and load testing because the other tests pass. [pause short] A green test suite isn't enough. [pause short] Remember the Production Incident Analysis lesson. [pause short] The N plus one regression passed unit and integration tests perfectly. [pause short] Only performance or load testing against realistic data would have caught it. [pause short]
 
-Use integration tests with Testcontainers for anything that touches a real query, a real cache, or a message broker. [pause short] Those layers exist to talk to something real, so testing them without it doesn't mean much. [pause short]
+[pause long] When should you use it? [pause short]
 
-Use A P I tests for critical paths, like checkout, where you need proof the whole stack works together. [pause short]
+Use unit tests with mocks for anything that's pure decision logic, [pause short] like totals and discounts. [pause short]
 
-And use performance and load tests for any endpoint where the cost changes based on the amount of data or traffic. [pause short] A good rule of thumb is to ask what the test would fail to catch. [pause short] If a cheaper test would catch the same thing, you've picked the wrong layer. [pause short]
+Use integration tests with Test containers for anything that touches a real query, a real cache, or a real message broker. [pause short] Testing these without the real thing verifies nothing meaningful. [pause short]
 
-[pause long] Mental Model. [pause short]
+Use A P I tests for a few critical end to end paths, [pause short] like the checkout process, [pause short] to prove the whole authenticated stack works together. [pause short]
 
-Think of it like this. [pause short] Unit tests and mocks ask if the logic itself is correct. [pause short] They're fast and isolated. [pause short] Integration tests and Testcontainers ask if the real query or cache actually works. [pause short] They're slower, but they catch mapping errors. [pause short] A P I tests ask if the whole authenticated stack agrees end to end. [pause short] They're the slowest and reserved for critical paths. [pause short] And performance tests ask if it still works with real-world data and traffic. [pause short] Match the tool to what you're trying to catch. [pause short]
+And use performance and load tests for any endpoint where the cost changes based on the amount of data or the number of users. [pause short]
 
-[pause long] Key Takeaway. [pause short]
+A good rule of thumb is to ask, [pause short] what, specifically, would this test fail to catch? [pause short] If a cheaper test would catch the same thing, you've picked the wrong layer. [pause short]
 
-The testing techniques we've learned aren't competing options. [pause short] Each one is matched to a specific layer of the Order Flow architecture. [pause short] Each one catches a different class of bug that the others can't. [pause short]
+[pause long] A mental model. [pause short]
 
-The business logic is unit tested with mocks because it's fast and honest. [pause short] The E F Core queries need a real Postgres container because mocks can't check if a query is correct. [pause short] And even with a green test suite, you still need performance and load testing to catch the bugs that only show up in the real world. [pause short] Together, these layers give you the confidence to ship your code. [pause short]
+Unit tests and mocks ask, is the logic itself correct? [pause short] They're fast and isolated. [pause short]
+
+Integration tests and Test containers ask, does the real query or cache actually work? [pause short] They're slower, but they catch N plus one bugs and mapping errors. [pause short]
+
+A P I tests ask, does the whole authenticated stack agree from end to end? [pause short] These are the slowest and are reserved for critical paths. [pause short]
+
+And performance and load tests ask, does it still work with realistic data and traffic? [pause short]
+
+Remember to match the tool to what you're trying to catch, [pause short] not just to habit. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+The five testing techniques aren't competing options. [pause short] Each one matches a specific layer of Clean Architecture and catches a different class of bug. [pause short]
+
+The Order Service's business logic is unit tested with mocks. [pause short] This is the honest test of logic that doesn't care where data comes from. [pause short]
+
+The E F Core queries need a real Test containers Postgres database. [pause short] Mocks can't catch a dropped include call because they don't actually ask a database for anything. [pause short]
+
+And finally, a green test suite at these levels isn't the whole story. [pause short] Performance and load testing are essential to catch the bugs that only appear under pressure. [pause short]
 
 That's the end of this lesson on testing. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.
