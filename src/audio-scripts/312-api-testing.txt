@@ -1,0 +1,97 @@
+A P I testing. [pause short] By the end of this lesson, you'll know how to verify the full contract of your A P I, [pause short] from status codes and response shapes to the exact way it handles security. [pause short]
+
+Your business logic can be perfectly correct and your A P I can still be broken. [pause short] A renamed jason field, a missing header, or the wrong status code is invisible to a unit test, [pause short] but it's very visible to every client calling you over the wire. [pause short]
+
+The lessons on Integration Testing and Testcontainers already gave you the tools for this, [pause short] like using a real Web Application Factory to host your app and a real database behind it. [pause short] What this lesson adds isn't new plumbing. [pause short] It's a sharper focus on what to verify once a request actually reaches your A P I. [pause short] A controller can compute the right answer and still ship a broken response, [pause short] like the wrong status code or a response shape that doesn't match what the mobile team expects. [pause short]
+
+This lesson is about A P I testing, [pause short] which means treating the H T T P contract itself as something worth verifying directly, [pause short] not just the logic behind it. [pause short] You'll learn what to check in a test, [pause short] how to test security behavior precisely, [pause short] and how automated tests relate to manual tools like Postman. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A P I testing means sending a real H T T P request to your A P I and checking that everything about the response matches what the client expects. [pause short] That includes the status code, [pause short] the exact shape of the response body, [pause short] and the headers. [pause short]
+
+Technically, A P I testing is a form of integration testing. [pause short] It focuses on the external contract. [pause short] You can do this through automated code-based tests or manual tools. [pause short]
+
+Automated A P I tests are written in code using X unit and Web Application Factory. [pause short] They run in your build pipeline on every change. [pause short] They're repeatable, precise, and they catch mistakes automatically. [pause short] They're the right tool for making sure your contract stays correct over time. [pause short]
+
+Manual or exploratory tools, like Postman and Insomnia, give you a user interface to fire off requests and inspect responses. [pause short] These are excellent for exploring a new endpoint, [pause short] debugging a failure, [pause short] or sharing an example with a teammate. [pause short] But they aren't a repeatable safety net on their own. [pause short] These two approaches aren't competitors. [pause short] You might use Postman while building a feature, [pause short] then write automated tests to make sure that behavior stays true forever. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem is that correct logic doesn't guarantee a correct contract. [pause short] A unit test can prove a discount calculation is flawless. [pause short] An integration test can prove the controller calls that calculation. [pause short] But neither one forces you to check if the jason coming back has a field called total Price instead of total underscore price. [pause short] They don't check if a missing item returns a four zero four or a two hundred with a null body. [pause short] Every client of your A P I depends on that exact contract, [pause short] and they can't read your C sharp code to find out if it's right. [pause short]
+
+The solution is to assert the contract directly. [pause short] A P I testing makes the H T T P contract a first-class part of your testing. [pause short] It's a deliberate shift in what you're checking, [pause short] using the same pipeline you already learned about. [pause short]
+
+[pause long] Big picture. [pause short]
+
+There are four things an A P I test should check to verify the full contract. [pause short] First is the status code. [pause short] You want to know exactly which one is returned for a specific scenario, [pause short] not just that it succeeded. [pause short] Second is the response shape. [pause short] This means the field names, types, and structure of the body. [pause short] Third is the headers, [pause short] like Content Type or the Location header on a two zero one response. [pause short] Fourth is the authentication and authorization behavior, [pause short] making sure access is correctly granted or denied based on roles. [pause short]
+
+[pause long] How it works. [pause short]
+
+Testing authentication and authorization precisely is vital. [pause short] As you saw in earlier lessons, there's a clear line between the two. [pause short] Four zero one Unauthorized means the request has no valid identity at all. [pause short] Four zero three Forbidden means the identity is valid, but that person isn't allowed to do this specific thing. [pause short]
+
+A good test suite checks both. [pause short] If no auth token is sent at all, you expect a four zero one, [pause short] because no identity was established. [pause short] If a valid token is sent but it's the wrong role for the action, you expect a four zero three, [pause short] because the identity is valid but the action isn't permitted. [pause short] And if the token is valid with the correct role, you expect a two hundred or whatever the success code is. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Let's look at a test for posting a product. [pause short] The test uses a class called Products A P I Tests which uses a Web Application Factory. [pause short] In the constructor, it creates an H T T P Client. [pause short]
+
+The test method is called Post Product, Valid Product, Returns Two Zero One With Location And Correct Shape. [pause short] First, it acts by calling Post As jason Async to the api slash products endpoint, [pause short] sending a new object with a Name of Widget and a Price of nine ninety-nine. [pause short]
+
+Then it runs several assertions. [pause short] It checks that the status code is exactly H T T P Status Code dot Created. [pause short] It checks the headers to make sure the Location header isn't null, [pause short] and that the Content Type is application slash jason. [pause short] Finally, it checks the response shape by reading the body as a Product D T O. [pause short] It asserts that the object isn't null, [pause short] the I D is greater than zero, [pause short] and the Name is Widget. [pause short]
+
+This one test checks four independent parts of the contract. [pause short] Any one of these could break while the business logic stays correct, [pause short] which is why we check them all explicitly. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+Now let's look at testing the four zero one and four zero three boundary. [pause short]
+
+The first test tries to delete an order with no auth token. [pause short] It calls Delete Async without an Authorization header, [pause short] and asserts that the status code is Unauthorized. [pause short]
+
+The second test tries to delete an order while authenticated as a customer, not an admin. [pause short] It attaches a valid customer jason web token to the request headers. [pause short] It calls Delete Async and asserts the status code is Forbidden. [pause short]
+
+The third test deletes the order as an admin. [pause short] It uses an admin token, [pause short] calls Delete Async, [pause short] and asserts the status code is Two Zero Four, which means No Content. [pause short]
+
+By testing all three states, you ensure that security bugs can't hide in your endpoints. [pause short]
+
+There's also a broader idea called contract testing. [pause short] This asks whether an A P I's actual shape matches what its consumers expect, [pause short] often using a shared file like an Open A P I spec. [pause short] It's a valuable practice when many teams use the same A P I, [pause short] but it's a separate topic from the assertions we're covering here. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a customs inspector checking a manifest. [pause short] They don't just check that a shipping container has something inside. [pause short] They check that the contents, weight, and paperwork match the manifest exactly, [pause short] down to the specific stamps required. [pause short] Even if the cargo is fine, it gets held at the border if the paperwork is wrong. [pause short] A P I testing is the same. [pause short] The business logic having the right cargo isn't enough. [pause short] The status code, shape, and headers are the paperwork that every consumer relies on. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+In the examples, we used real jason web tokens. [pause short] That's great for testing the real validation pipeline. [pause short] But if you only care about the authorization decision, dot net lets you fake the authentication for a test. [pause short]
+
+You can register a custom Authentication Handler in your test factory. [pause short] Step one is the factory registering this handler. [pause short] It might be configured to read a simple header, like X Test Role Admin, [pause short] and produce a real Claims Principal from it without needing a real signature. [pause short] Step two is that everything downstream stays real. [pause short] The authorization policies still run exactly as they would in production. [pause short] Only the way the identity was established is simplified for the test. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, people often think that if their unit tests pass, the A P I is tested. [pause short] That's not true. [pause short] They test different layers. [pause short] Unit tests prove logic, [pause short] integration tests prove wiring, [pause short] and A P I tests prove the external H T T P contract. [pause short] You can have green unit tests while a field name is wrong. [pause short]
+
+Second, people think four zero one and four zero three are interchangeable. [pause short] They are not. [pause short] Four zero one means no valid identity. [pause short] Four zero three means a valid identity that doesn't have permission. [pause short] Clients often behave differently based on which one they get. [pause short] A four zero one might trigger a login screen, [pause short] while a four zero three shows a permissions error. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is only asserting the status code and never the response shape. [pause short] If you only check for a two hundred O K, you might miss a missing field that a client depends on. [pause short] Always deserialize the body and check the important fields. [pause short]
+
+The second mistake is asserting on the entire raw jason string. [pause short] If you compare the whole body against a giant hand-written string, the test will break whenever an unrelated field, like a timestamp, changes. [pause short] Instead, use a typed D T O and check only the fields that matter. [pause short]
+
+The third mistake is never testing the four zero one and four zero three boundary. [pause short] If you only test the happy path with valid credentials, you're leaving your security boundary unverified. [pause short] Test all three states explicitly. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Use A P I testing for any endpoint with external consumers, [pause short] like a mobile app or a frontend, [pause short] where a broken contract has real consequences. [pause short] Use it for any endpoint with security rules to verify that boundary. [pause short] Use Postman during development, [pause short] but convert those behaviors into automated tests before you're done. [pause short] Don't use A P I tests to re-test every tiny bit of business logic already covered by unit tests. [pause short] Keep them focused on the contract. [pause short] A good rule of thumb is that if a client outside your code would notice a difference, [pause short] it belongs in an A P I test. [pause short]
+
+[pause long] Mental model. [pause short]
+
+A P I testing means verifying the whole H T T P contract. [pause short] Four zero one means no identity. [pause short] Four zero three means valid identity but no permission. [pause short] You should test both, along with the success case. [pause short] Automated tests protect your build, [pause short] while manual tools help you explore and debug. [pause short] Always check the fields consumers rely on, [pause short] rather than checking a raw response string. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+A P I testing verifies the external contract directly, [pause short] including status codes, response shape, headers, and security. [pause short] You use the same Web Application Factory pipeline you learned for integration testing. [pause short] Remember that four zero one means no identity, [pause short] and four zero three means no permission. [pause short] You must test both explicitly. [pause short] Automated tests and manual tools like Postman are complementary, not competitors. [pause short] Finally, contract testing is a broader discipline about matching consumer expectations, [pause short] which is related but distinct. [pause short]
+
+Now that we've covered correctness from end to end, [pause short] the next lessons shift the focus. [pause short] We'll stop asking if the answer is right, [pause short] and start asking if the system is fast enough under load. [pause short]
+
+That's the end of this lesson on A P I testing. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

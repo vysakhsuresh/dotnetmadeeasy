@@ -1,0 +1,133 @@
+Designing enterprise apps. [pause short] By the end of this lesson, you'll have the blueprint for a real-world system that uses every tool you've learned so far. [pause short]
+
+Every lesson before this one taught you an individual tool. [pause short] You've looked at Clean Architecture, J W T, and the Outbox pattern in their own separate lessons. [pause short] That's the right way to learn a tool, but it leaves one question quietly unanswered. [pause short] A real production system doesn't get to use these patterns one at a time. [pause short] It needs all of them, all at once, making room for each other inside one codebase, and all under a real deadline. [pause short]
+
+Starting with this lesson, you're going to design and build that system. [pause short] It's called OrderFlow. [pause short] It's a production-grade order-management A P I for an e-commerce business. [pause short] Over the next thirteen lessons, we'll build it piece by piece. [pause short] Each lesson will reach back into a discipline this course already taught you and show you exactly how it earns its place in one real, cohesive codebase. [pause short] This lesson is the blueprint. [pause short] We'll look at what OrderFlow actually needs to do, what constraints it has to survive, and which lesson answers which piece of the puzzle. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] OrderFlow is an order-management A P I for an online store. [pause short] A customer browses a product catalog and places an order made up of one or more line items. [pause short] From that point on, the system takes over. [pause short] It charges the customer, reserves the stock, arranges the shipment, and keeps the customer informed. [pause short] It has to do all of this while staying fast, available, and honest about what's actually happening, even when a step later in the process is slow or temporarily broken. [pause short]
+
+Now for the technical definition of our core entities and services. [pause short] OrderFlow's domain is deliberately familiar. [pause short] You've seen fragments of it throughout the advanced tier, including the checkout-timeout incident in the Production Incident Analysis lesson and the Order Service examples back in the Factory Pattern and Decorator Pattern lessons. [pause short] Now it becomes one real system, with a fixed vocabulary you'll see reused for the rest of this part of the course. [pause short]
+
+Let's look at the core entities. [pause short] First, we have the Customer, which represents a registered account holder who can browse products and place orders. [pause short] Next is the Product, which is an item in the catalog with a name, a price, and available stock. [pause short] Then we have the Order, which represents one checkout. [pause short] It belongs to exactly one Customer and moves through a status lifecycle. [pause short] Finally, there's the Order Item. [pause short] This is one line within an Order, representing a Product, a quantity, and a price snapshot. [pause short]
+
+We also have five named services, each owning one responsibility in the pipeline that turns a placed order into a fulfilled one. [pause short] You'll see every one of these built out, lesson by lesson. [pause short] The Order Service validates and places an order. [pause short] This is the synchronous, customer-facing path. [pause short] The Payment Service charges the customer through a payment provider. [pause short] The Inventory Service reserves and releases stock against Product availability. [pause short] The Shipping Service schedules a shipment once payment and stock are confirmed. [pause short] And the Notification Service emails the customer at each meaningful step. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem we're solving is that knowing a tool isn't the same as knowing where it fits. [pause short] You now know, individually, how to layer an application with Clean Architecture. [pause short] You know how to authenticate and authorize a request using J W T and OAuth. [pause short] You know how to design a schema and query it efficiently using the Repository Pattern and Query Optimization. [pause short] You know how to cache the right things, how to move slow work off the request thread, and how to let services communicate reliably through events. [pause short] What you haven't yet had to do is decide, inside one real set of requirements, which of those tools actually apply, in what order they should be used, and how they hand off to each other. [pause short] That's the part of engineering judgment that only shows up when the whole system has to work together. [pause short]
+
+The solution is to build one system under real constraints. [pause short] OrderFlow exists to force that integration. [pause short] It's deliberately not a toy. [pause short] It carries four real, production-shaped constraints that a simple example never had to fully answer. [pause short] Naming these constraints up front is the entire point of this lesson. [pause short] Everything that follows is a direct response to one or more of them. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's look at OrderFlow's four real constraints. [pause short]
+
+The first is Scale. [pause short] The system runs as more than one instance behind a load balancer. [pause short] This means nothing in our code can assume there's only one copy of this process running. [pause short]
+
+The second is Availability. [pause short] The checkout process has to stay fast and responsive even when a downstream dependency, like payment or shipping, is slow or even completely down. [pause short]
+
+The third is Observability. [pause short] When something goes wrong at two in the morning, the team needs to be able to see exactly what happened, not just guess at it. [pause short] The sibling agent's lessons will pick this up in depth later on. [pause short]
+
+The fourth constraint is Real Integrations. [pause short] Payment, inventory, and shipping are genuine external or semi-external dependencies. [pause short] They have their own latency and their own ways of failing. [pause short]
+
+Every one of these constraints rules out a simple, naive design. [pause short] Scale rules out an in-process cache that doesn't have a shared backing store. [pause short] It also rules out any state that's kept only in one instance's memory across different requests. [pause short] Availability rules out calling the payment provider synchronously and making the customer's browser wait on it. [pause short] Real integrations rule out assuming a downstream call always succeeds on the first try. [pause short] None of this is new theory. [pause short] It's the reason we have lessons on Background Processing, Clean Architecture, Caching, and Message-Based Architecture in the first place. [pause short] OrderFlow is where you finally see why they matter. [pause short]
+
+[pause long] How it works. [pause short]
+
+OrderFlow gets built one deliberate layer at a time, in an order chosen so that each lesson can lean on the one before it, exactly the way a real project would be sequenced. [pause short] This is your map for this part of the course. [pause short] The second half of the build continues under a different author, but the names and structure we set here will carry forward all the way to the final lesson. [pause short]
+
+First, we'll look at Clean Architecture and OrderFlow's actual project structure. [pause short] We'll apply the Dependency Rule to real folder names and project references. [pause short] This is the skeleton that everything else gets built inside. [pause short]
+
+Next is Authentication, where we decide who's allowed to do what. [pause short] We'll apply J W T and policy-based authorization to OrderFlow's actual endpoints. [pause short] For example, a customer can only touch their own orders, but staff can see everyone's. [pause short]
+
+Then comes the Database. [pause short] We'll build the real schema and decide how it's queried. [pause short] We'll apply the Repository Pattern and Query Optimization to the actual Customers, Products, Orders, and Order Items tables. [pause short]
+
+After that, we'll add Caching to keep the product catalog fast and correct across every instance. [pause short] We'll use distributed caching strategies so we never serve a stale price after an update. [pause short]
+
+Next is Background Processing. [pause short] This is where we get payment, inventory, and shipping work off the checkout request. [pause short] We'll use hosted services so a customer's browser never has to wait on the Payment Service or the Shipping Service. [pause short]
+
+Then we move to Messaging. [pause short] This makes that background pipeline durable and helps it scale independently. [pause short] We'll use Kafka, Idempotency, and the Outbox Pattern so an Order Placed event survives a crash and reaches every service that needs it, exactly once. [pause short]
+
+Finally, the build covers Logging, Monitoring, Testing, Containerization, Performance, and Deployment. [pause short] OrderFlow gets observable, gets tested, gets tuned, and eventually ships. [pause short] We'll close with a whole-course architecture review of everything that was built. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Before we apply any architecture, let's look at the plain shape of OrderFlow's domain. [pause short] This is deliberately unstructured for now, just to fix the vocabulary in your mind. [pause short]
+
+First, we have a class called Customer. [pause short] It has a G U I D for the I D, a string for the Email, and a string for the Name. [pause short]
+
+Next is a class called Product. [pause short] It has a G U I D for the I D, a string for the Name, a decimal for the Price, and an integer for the Stock Quantity. [pause short]
+
+Then we have a class called Order. [pause short] It has a G U I D for the I D, a G U I D for the Customer I D, an Order Status called Status, a List of Order Item called Items, and a Date Time for when it was Placed At U T C. [pause short]
+
+The Order Item class has its own G U I D for the I D, a G U I D for the Product I D, an integer for the Quantity, and a decimal for the Unit Price At Purchase. [pause short] Notice that the price is a snapshot, not a live lookup. [pause short] It's the price at the exact moment of purchase. [pause short]
+
+Finally, we have an enum called Order Status with several stages: Placed, Payment Confirmed, Stock Reserved, Shipped, and Cancelled. [pause short]
+
+Nothing here is architecturally interesting yet. [pause short] There are no layers, no interfaces, and no async pipeline. [pause short] That's deliberate. [pause short] The Clean Architecture lesson will take this exact vocabulary and give it a real, enforced structure. [pause short] The entities themselves won't change from here forward. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+Here's the single scenario every remaining lesson in this part keeps coming back to. [pause short] A customer who is already logged in adds two products to a cart and hits place order. [pause short]
+
+The request has to be authenticated as that specific customer. [pause short] The order and its line items have to be written to the database correctly and efficiently. [pause short] The product prices shown to the customer had to come from a cache that was never allowed to go stale. [pause short]
+
+Then, and this is the critical part, the H T T P response has to come back fast. [pause short] We can't make the customer's browser sit and wait while a card is actually charged, stock is reserved, and a shipment is scheduled. [pause short] Those three things then have to happen reliably, in the right order, and exactly once each, even if the process handling them crashes and restarts halfway through. [pause short] Every one of these requirements is a real-world need, not just an abstract exercise. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of the difference between a toolbox and a house. [pause short] Every previous part of this course handed you one tool at a time and let you use it on a small, purpose-built example. [pause short] You might have used a hammer here or a level there, with each one demonstrated on its own. [pause short] That's the right way to learn what a hammer does. [pause short]
+
+But nobody has ever built a house just by demonstrating a hammer once and calling it done. [pause short] A real house needs the hammer, the level, the wiring, and the plumbing, all working together in the right order. [pause short] None of them can get in the other's way. [pause short] You need a blueprint that says which tool does which job and when it needs to happen. [pause short] This lesson is that blueprint. [pause short] The next thirteen lessons are the build. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at how each constraint from the Big Picture section maps precisely to the disciplines you've learned. [pause short]
+
+For the Scale constraint, which means running more than one instance with no shared in-process state, the answer is Clean Architecture's swappable Infrastructure and the I Distributed Cache. [pause short]
+
+For Availability, where checkout can't block on slow dependencies, we use hosted services from the Background Processing lessons and durable messaging. [pause short]
+
+For Correctness under concurrent access, like when many customers are hitting one stock count, we use the Repository pattern, query optimization, and idempotent consumers. [pause short]
+
+For Real integrations where payment, inventory, and shipping are separate concerns, we use abstractions owned by the Application layer and independent consumer services. [pause short]
+
+And for knowing who's allowed to do what, we use J W T and policy-based authorization. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+The first point of confusion is thinking that a capstone project like this teaches brand new material. [pause short] It doesn't. [pause short] It's about applying the material you already have. [pause short] Every lesson from here through the Messaging lesson will start by naming the earlier lesson it's building on. [pause short] It spends its time on the application of the pattern, not the fundamentals. [pause short] If a concept feels unfamiliar, the best thing to do is revisit the original lesson on that topic. [pause short]
+
+The second confusion is thinking that OrderFlow's named services mean it's already a microservices architecture. [pause short] That's not necessarily true, and that decision comes later. [pause short] Order Service, Payment Service, and the others are named as separate responsibilities because that's good design regardless of how they're deployed. [pause short] They might be modules inside one application, or they might eventually be separate processes. [pause short] We build them as clearly separated logical services first. [pause short] Messaging is exactly what would let any of them become a separate deployment later without the others needing to change. [pause short] Don't read five services as five containers just yet. [pause short] That's a deployment decision, not a design one. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is designing for the happy path only and treating failure handling as something to add on later. [pause short] For example, building the Payment Service as if the provider always responds instantly and successfully, and then trying to bolt on retries afterward. [pause short] The constraints in this lesson, like availability and real integrations, are exactly why we treat slow or failing calls as a first-class design input from the very start. [pause short]
+
+The second mistake is picking one discipline and over-applying it everywhere. [pause short] You might assume every constraint demands the heaviest possible tool, like using Kafka for absolutely everything or a distributed cache for every single read. [pause short] Each upcoming lesson makes a deliberate, scoped call about where its tool actually earns its cost inside OrderFlow. [pause short] We don't just use the fanciest tool because it's available. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+This level of deliberate, multi-discipline design earns its cost on a real, ongoing production system. [pause short] It's for systems with genuine scale, availability, and integration requirements, which is exactly the shape of OrderFlow. [pause short]
+
+A small internal tool or a simple prototype doesn't need all thirteen disciplines applied at once. [pause short] You can look at each individual lesson's own advice on when to use a specific pattern to right-size it for a smaller project. [pause short]
+
+The real value of walking through OrderFlow is seeing how these disciplines interact and constrain each other. [pause short] A decision you make in the Clean Architecture lesson will shape what's possible in the Database lesson. [pause short] A decision in the Background Processing lesson sets up exactly what the Messaging lesson has to solve. [pause short]
+
+As a rule of thumb, as you read each of the next six lessons, keep asking which of OrderFlow's four constraints this is solving. [pause short] If a design choice doesn't trace back to scale, availability, observability, or a real integration, it's worth asking whether it belongs in OrderFlow at all. [pause short] We want to avoid applying patterns out of habit rather than need. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Think of OrderFlow as one production-shaped order-management A P I, not thirteen disconnected exercises. [pause short] We have four fixed entities: Customer, Product, Order, and Order Item. [pause short] These stay unchanged for the rest of this part of the course. [pause short] We have five services: Order Service, Payment Service, Inventory Service, Shipping Service, and Notification Service. [pause short] And we have four constraints: scale, availability, observability, and real integrations. [pause short] Every design choice we make later will trace back to one of these. [pause short] Remember, every lesson from here forward cites the earlier lesson it's built on and focuses on the application, not a re-teach. [pause short]
+
+[pause long] Key takeaway. [pause short]
+
+OrderFlow is a production-grade A P I with four fixed entities and five named services that carry through the rest of this part of the course. [pause short] It's built under four real constraints, which are scale, availability, observability, and real integrations. [pause short] Every design decision in the next six lessons will trace back to at least one of them. [pause short]
+
+This part of the course doesn't teach new patterns. [pause short] Instead, it applies patterns you already know, like Clean Architecture, J W T, the Repository Pattern, and Messaging, to one cohesive, real system. [pause short] We do this in a deliberate sequence where each lesson builds on the last. [pause short]
+
+The build continues past the Messaging lesson into logging, monitoring, testing, containerization, performance, and deployment. [pause short] We'll close the entire course with a final architecture review of everything we've built along the way. [pause short]
+
+That's the end of this lesson on designing enterprise apps. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

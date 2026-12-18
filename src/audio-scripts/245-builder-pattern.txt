@@ -1,0 +1,173 @@
+Builder Pattern. [pause short] By the end of this lesson, you'll understand what the Builder pattern is, [pause short] why modern C sharp solves part of it out of the box, [pause short] and when writing a real Builder is still the right move. [pause short]
+
+You already use a real Builder every time you write Web Application dot Create Builder, passing args. [pause short] This lesson gives that shape its name. [pause short]
+
+Imagine a Report class with a title, an author, an optional date range, an optional list of chart types, an optional footer note, and a flag for whether to include raw data tables. [pause short] A constructor covering every combination looks like writing new Report, passing seven positional arguments, most of them optional, and utterly unreadable at the call site. [pause short] Add an eighth optional field next quarter, and every single call site needs to change, or you write a second, third, and fourth overload just to cover the common combinations. [pause short] This is the classic telescoping constructor problem: constructors that grow longer and more overloaded every time a new optional piece of configuration is needed. [pause short]
+
+The Builder Pattern, a Creational pattern alongside Factory, which you saw in the Factory Pattern lesson, solves this by separating how an object gets constructed step by step from what the finished object looks like. [pause short] Instead of one enormous constructor call, you set pieces one at a time, in readable, named steps, and ask for the finished object only once every piece is in place. [pause short]
+
+In this lesson, you'll see the telescoping constructor problem Builder was designed to solve. [pause short] And, just as importantly, you'll see honestly that modern C sharp already solves a large part of that same problem without a Builder at all. [pause short] Then you'll learn precisely when a real Builder still earns its keep, and build one from scratch. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the short version. [pause short] A Builder is a separate object whose entire job is assembling another object piece by piece, through a sequence of clearly named steps, and handing back the finished result only when you explicitly ask for it, usually by calling a final dot Build method. [pause short]
+
+Now for the technical definition. [pause short] The official Gang of Four definition says: separate the construction of a complex object from its representation, so that the same construction process can create different representations. [pause short] In practice, that means the object being built, often called the product, doesn't know how it's being assembled. [pause short] The Builder owns the assembly sequence, can validate or apply logic at each step, and only produces the finished, ready-to-use object at the very end. [pause short]
+
+This is a Creational pattern, like Factory, but solving a different shaped problem. [pause short] Factory, as you saw in the Factory Pattern lesson, answers the question: which concrete class should get instantiated? [pause short] Builder answers a completely different question: this one object is complicated enough that constructing it needs multiple, separate steps, so how do I make that process clean instead of one enormous constructor call? [pause short] Both are Creational patterns because both are about controlling object construction, but Factory centralizes a decision, while Builder centralizes a process. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the telescoping constructor problem that started it all. [pause short]
+
+On the page, you'll see a Report class with four different constructors: one taking title and author, one adding start and end dates, one adding a boolean for charts, and another adding a footer string. [pause short] Every new optional field means another overload, or editing an existing one and hunting down every call site that used it. [pause short] At the call site, writing new Report with six arguments makes it impossible to tell which true or false boolean means what, or which overload is even being called. [pause short]
+
+Let's trace this from problem to need to solution. [pause short]
+
+The problem is that an object has many optional pieces, and every reasonable combination of them seems to deserve its own constructor overload. [pause short] That leads to unreadable call sites where you can't tell what positional argument number five means, and a massive explosion of overloads as more optional fields get added over time. [pause short]
+
+The need is a way to set only the pieces that matter, by name, in any order, with the object only actually assembled once every needed piece is set. [pause short] It must be readable at the call site, and resilient when new optional fields are added later. [pause short]
+
+The solution historically was the Builder pattern: a separate object accumulating configuration through named methods, producing the final object via one explicit dot Build call. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Here's an honest update: modern C sharp already solves part of this problem out of the box. [pause short]
+
+In nineteen ninety-four, when the Gang of Four catalog was written, C sharp didn't exist. [pause short] Even early C sharp had no clean way to set several optional properties readably in one expression. [pause short] That's completely changed. [pause short] Object initializers, required members, as covered in the required Members lesson, and primary constructors, as covered in the Primary Constructors lesson, together solve the problem of an object having many optional properties directly, with zero extra classes. [pause short]
+
+Let me explain these tools. [pause short]
+
+Object initializer syntax lets you set only the properties you care about, by name, in any order, with no positional confusion. [pause short] You met this back in the early object-oriented programming lessons. [pause short]
+
+Required members let the compiler enforce that specific properties MUST be set, even inside a flexible object initializer, as explained in the required Members lesson. [pause short]
+
+Primary constructors provide a concise way to require a few genuinely mandatory values up front, while everything else stays initializer-driven, as shown in the Primary Constructors lesson. [pause short]
+
+On the page, you can see a modern C sharp Report class. [pause short] It has required properties for Title and Author, init-only optional properties for StartDate and EndDate, an IncludeCharts flag defaulting to false, and a nullable Footer string. [pause short] When creating a report, you write new Report, and use an object initializer to set Title, Author, IncludeCharts, and Footer by name. [pause short] It's readable, named, order-independent, and if you forget Title, the compiler gives you an error. [pause short]
+
+Here's the honest conclusion. [pause short] If the only problem you have is that an object has a lot of optional properties and you want a readable, enforced way to set them, you do not need a Builder class in modern C sharp. [pause short] Object initializers plus required members plus primary constructors already solve that problem, with less code than a hand-written Builder, and no extra class to maintain. [pause short] A real Builder earns its place for a genuinely different reason. [pause short]
+
+[pause long] When a real Builder still earns its keep. [pause short]
+
+Object initializers set properties on an object that already, technically, exists as a single expression. [pause short] A real Builder is warranted when construction is genuinely a process: something that happens across multiple, distinct steps, not a single flat list of property values. [pause short]
+
+First, consider genuinely multi-step construction. [pause short] This happens when different pieces are added by different parts of the code, at different times, before the object is finally assembled. [pause short] The order steps happen in, or which steps are called at all, can vary between different construction paths. [pause short]
+
+Second, consider progressive validation and business logic. [pause short] Each step can validate or transform its input as it's added, rather than deferring all validation to one final check. [pause short] Adding a piece can depend on, or interact with, pieces already added, which is logic an object initializer's flat property list can't express. [pause short]
+
+You've already used a real, built-in dot net Builder. [pause short] Web Application Builder and Host Application Builder, which you met in the Dependency Injection and Dependency Injection at Scale lessons, are genuine, production Builder pattern implementations. [pause short] Writing Web Application dot Create Builder creates the builder. [pause short] Calling builder dot Services dot Add Scoped, or builder dot Configuration dot Add Json File, are fluent step-by-step configuration calls, each one mutating the builder's internal state. [pause short] And calling builder dot Build is the exact same step every Builder ends with, finalizing and producing the product. [pause short] This isn't a coincidence or a loose analogy: it is, structurally, the Builder pattern, built into the A S P dot net Core hosting model you've been using. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's build a fluent Report Builder step by step. [pause short]
+
+Step one: define the finished product, the object being built. [pause short] For us, that's Report, the finished, immutable object the builder ultimately hands back. [pause short]
+
+Step two: write the builder class, holding state as it accumulates. [pause short] That's Report Builder, using private, mutable fields to collect each piece as it gets added. [pause short]
+
+Step three: each step method returns this, enabling fluent chaining. [pause short] Methods like With Title, With Author, and Add Section each mutate internal state and return the builder itself, so calls can be chained one after another. [pause short]
+
+Step four: dot Build validates and produces the final, immutable object. [pause short] Only at this final step is the actual Report constructed. [pause short] This is also the natural place to enforce that mandatory pieces were actually set before handing back a usable object. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the implementation of Report Builder. [pause short]
+
+Inside Report Builder, we have private fields for title, author, and a private list of section strings. [pause short]
+
+The With Title method takes a title string, stores it in the private title field, and returns this. [pause short] Returning this is what enables fluent chaining. [pause short]
+
+The With Author method takes an author string, stores it in the author field, and returns this. [pause short]
+
+The Add Section method takes a section string, adds it to the list of sections, and returns this. [pause short]
+
+The Build method checks if the title is missing or blank. [pause short] If it is, it throws an Invalid Operation Exception saying a report must have a title before it can be built. [pause short] Otherwise, it creates and returns a new Report object, passing the title, the author, defaulting to Unknown if null, and a read-only view of the sections list. [pause short]
+
+To use it, you chain the calls: new Report Builder dot With Title passing Q3 Sales, dot With Author passing J Smith, dot Add Section passing Revenue, dot Add Section passing Regional Breakdown, dot Build. [pause short]
+
+Each fluent call returns the builder itself, so calls chain naturally. [pause short] Build is the single point where validation happens to ensure a report has a title, and where the actual, immutable Report gets constructed. [pause short] Nothing about Report Builder's shape would fit cleanly into a single object initializer, because sections accumulate through repeated calls to Add Section. [pause short] That's a genuine multi-step process, not a flat list of properties. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+A query builder for a search feature is a case where each step genuinely needs to validate as it goes, and the final shape of the query depends on which steps were called at all. [pause short]
+
+On the page, we define a Product Query record holding keyword, minimum price, maximum price, category, and page size. [pause short]
+
+Then we create Product Query Builder. [pause short] It holds private fields for keyword, minimum price, maximum price, category, and a page size defaulting to twenty. [pause short]
+
+The With Keyword method checks if the keyword is blank and throws an Argument Exception if so, before saving it and returning this. [pause short]
+
+The With Price Range method takes min and max prices. [pause short] Validation happens progressively right here as this piece is added, rather than deferred to the end. [pause short] If min is negative or max is less than min, it throws an Argument Exception. [pause short] Then it sets the fields and returns this. [pause short]
+
+The In Category method sets the category field and returns this. [pause short]
+
+The Page Size method checks if size is less than one or greater than one hundred, throwing an Argument Out Of Range Exception if so, before setting the field and returning this. [pause short]
+
+The Build method constructs and returns a new Product Query record with all the accumulated values. [pause short]
+
+In usage, we see steps applied conditionally based on user choices. [pause short] We start with new Product Query Builder dot Page Size passing fifty. [pause short] If search term is not empty, we call builder dot With Keyword. [pause short] If selected category is present, we call builder dot In Category. [pause short] If min and max price values exist, we call builder dot With Price Range. [pause short] Finally, we call builder dot Build to produce the query. [pause short]
+
+Notice what this buys you that an object initializer couldn't. [pause short] With Price Range validates min and max together at the moment they're added, which is a rule an object initializer's independent property assignments can't express. [pause short] And the calling code conditionally invokes only the steps it needs, based on which filters the user actually selected, creating a genuinely step-based, branching construction process. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of ordering a sandwich. [pause short] Filling out a paper form with checkboxes for extra cheese and no onions is like an object initializer. [pause short] You specify everything you want all at once in one flat submission. [pause short]
+
+But a made-to-order sandwich shop works differently. [pause short] You choose the bread first, and that choice affects what's offered next. [pause short] You add ingredients one at a time in a sequence, and the person behind the counter can catch a problem as it happens, like saying we're out of that cheese, so pick something else before adding the rest. [pause short] Only when you say that's everything does the sandwich actually get wrapped and handed to you. [pause short]
+
+A Builder is the sandwich line, not the checkbox form. [pause short] It's a sequence of steps, each one able to depend on or validate against what came before, producing the finished result only when you explicitly finish the process. [pause short] Reach for a Builder specifically when your object's construction genuinely resembles the sandwich line, not when it's really just a form with a lot of optional fields. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at the mechanics that make fluent Builders work. [pause short]
+
+First, returning this is what makes chaining possible, with nothing more magical than that. [pause short] Every step method returns the same builder instance it mutated. [pause short] That's the entire mechanism behind dot With Title, dot With Author, dot Build reading as one continuous expression. [pause short] No special C sharp syntax is involved, just an ordinary method return value. [pause short]
+
+Second, the builder is mutable, while the finished product usually isn't. [pause short] It's a deliberate, common asymmetry. [pause short] Report Builder's private fields change with every step call, but Report itself, once Build returns it, is typically immutable, often a record, with no way to mutate it after construction. [pause short] The mutability is contained entirely inside the temporary builder, the final object stays safe to share and reason about. [pause short]
+
+Third, validation can happen at two different points, deliberately. [pause short] Per-step validation, like With Price Range checking that min is less than max immediately, catches a problem the instant it's introduced. [pause short] Final validation in Build, like requiring a title, catches missing pieces only detectable once every step is done. [pause short] A well-designed Builder uses both deliberately, rather than deferring everything to the end. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's address two common mix-ups. [pause short]
+
+First: isn't an object initializer basically a Builder already? [pause short] No, and the distinction is exactly what this lesson is built around. [pause short] An object initializer sets properties on an object in one single expression. [pause short] There's no accumulated state between calls, no way for one property's value to be validated against another's as they're set, and no notion of steps happening in sequence at all. [pause short] It's syntactic sugar over setting properties, not a process. [pause short] A real Builder maintains its own mutable state across multiple, separate method calls, and can enforce relationships between pieces as they're added. [pause short] If your construction genuinely fits into one flat expression, you don't have a Builder problem, you have an object-initializer-shaped problem, and the required Members and Primary Constructors lessons already solve it. [pause short]
+
+Second: Builder versus Factory. [pause short] These answer different questions entirely. [pause short] Factory, from the Factory Pattern lesson, answers: which concrete class should be instantiated? [pause short] That's a decision, usually made instantly based on some input. [pause short] Builder answers: how do I assemble this one, already-known type across several steps? [pause short] That's a process, potentially spanning many method calls over time. [pause short] You can genuinely combine them, a Factory could internally use a Builder to assemble the object it returns. [pause short] But they solve different-shaped problems and shouldn't be confused for the same thing just because both are Creational. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is writing a Builder for an object that's really just several optional properties. [pause short] Hand-rolling a Person Builder with dot With Name, dot With Age, dot With Email for a flat data object with no cross-field validation and no real construction sequence is pure ceremony around what an object initializer already handles with less effort. [pause short] Reach for object initializers plus required members first, as discussed in the required Members lesson. [pause short] Only introduce a Builder once genuine multi-step logic or progressive validation is actually present. [pause short]
+
+The second mistake is forgetting to validate in Build, letting an incomplete object escape. [pause short] If Report Builder dot Build happily returns a Report with no title set because no check was ever added, the whole point of centralizing construction is lost. [pause short] Treat Build as the one place that must validate every mandatory piece is present before handing back a usable object. [pause short]
+
+The third mistake is making the finished product itself mutable, defeating the point of a controlled build process. [pause short] Having Build return an object with public setters lets code elsewhere silently mutate it after construction, bypassing every validation rule the Builder carefully enforced. [pause short] Make the finished product immutable, using a record with init-only properties or a class with a private constructor only the Builder can call, so the guarantees established during building actually hold for the object's entire lifetime. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use a Builder when construction genuinely happens across multiple, distinct steps, possibly conditionally or from different parts of the code, before the object is finally assembled. [pause short] Use it when validation or business logic needs to run progressively as pieces are added, not just once at the very end. [pause short] Or use it when designing a fluent, discoverable configuration A P I for other developers, like Web Application Builder itself, where chained, named method calls read more clearly than a giant constructor or options object. [pause short]
+
+It's overkill if the problem is really just that an object has several optional properties. [pause short] Reach for object initializers, required members, as seen in the required Members lesson, and primary constructors, as seen in the Primary Constructors lesson, first. [pause short] They solve exactly that problem with less code, no extra class, and no risk of an incomplete object escaping. [pause short] A Builder is warranted by genuine process, not merely by property count. [pause short]
+
+As a rule of thumb: if you can express the whole thing as one new Report initializer expression with no cross-field logic, you don't need a Builder. [pause short] If assembly genuinely spans multiple steps, conditionally, with validation along the way, a Builder is exactly the right tool. [pause short] Dot net's own Web Application Builder is proof it scales to real, production use. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A Builder is a separate object that assembles another object step by step, and hands it back only when told to. [pause short] Object initializer plus required members plus primary constructors is the modern C sharp answer to many optional properties, with no Builder needed. [pause short] A real Builder means genuine multi-step construction, progressive validation, or a fluent configuration A P I. [pause short]
+
+Remember: Web Application Builder or Host Application Builder is a real, production Builder you've already used since the Dependency Injection and Dependency Injection at Scale lessons. [pause short] Factory decides WHICH class, Builder decides HOW to assemble ONE class across steps. [pause short] Fluent methods return this, the finished product should be immutable. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Builder solves the classic telescoping constructor problem by separating an object's step-by-step construction from its final representation. [pause short]
+
+Modern C sharp features, like object initializers, required members, from the required Members lesson, and primary constructors, from the Primary Constructors lesson, already solve the problem of many optional properties without needing a Builder class at all. [pause short]
+
+A real Builder earns its place when construction genuinely spans multiple steps, needs progressive validation, or forms a fluent configuration A P I, like Web Application Builder, a real production dot net Builder you've already used. [pause short]
+
+Fluent step methods return this to enable chaining. [pause short] Dot Build is where final validation happens and the immutable, finished product gets constructed. [pause short]
+
+And remember, Builder and Factory are both Creational patterns, but answer different questions. [pause short] Builder is about process, how to assemble one type, while Factory is about decision, which type to construct. [pause short]
+
+That's the end of this lesson on Builder Pattern. [pause short] There's a short quiz on the page to check what you'learned. [pause short] Give it a go before moving on.

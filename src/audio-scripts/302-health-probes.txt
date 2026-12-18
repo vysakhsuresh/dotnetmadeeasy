@@ -1,0 +1,143 @@
+Health probes. [pause short] By the end of this lesson, you'll know how the health endpoints you built are actually used, [pause short] how Kubernetes calls them, [pause short] and exactly what it does when one of them fails. [pause short]
+
+You've already built the health slash live and health slash ready endpoints. [pause short] Now it's time to meet the thing that's actually calling them, [pause short] and look at the two very different things it does when a check fails. [pause short]
+
+In the Health Checks lesson, you learned how to build health check endpoints in A S P dot net Core. [pause short] You used Add Health Checks and Map Health Checks, [pause short] you wrote custom I Health Check implementations, [pause short] and you learned the crucial difference between a liveness endpoint, which asks if the process itself is alive, [pause short] and a readiness endpoint, which asks if this instance can currently serve traffic well. [pause short] That's the application's half of the story. [pause short] It exposes two H T T P endpoints and it answers honestly when it's asked. [pause short]
+
+But right now, nothing is asking. [pause short] An endpoint that nobody calls is just dead code sitting in your routing table. [pause short] In a real containerized deployment, something external has to actually poll those endpoints on a schedule, [pause short] interpret the response, [pause short] and act on it. [pause short] That something is the container orchestrator. [pause short] By a wide margin, the orchestrator you'll encounter in real production dot net deployments is Kubernetes. [pause short]
+
+In this lesson, you'll learn how Kubernetes configures and calls the health endpoints you already know how to build. [pause short] You'll see exactly what it does, precisely and distinctly, when a liveness check fails versus when a readiness check fails. [pause short] You'll also meet a third kind of probe, called the startup probe, [pause short] that protects slow-starting applications from being killed before they ever got a fair chance to work. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] A health probe, from the point of view of Kubernetes, is a small, repeated question it asks a running container. [pause short] It's asking, are you okay? [pause short] It asks by making an H T T P request to a path and port you tell it about. [pause short] These are the same health slash live and health slash ready endpoints you already built. [pause short] It does this on a regular schedule, forever, for as long as the container is running. [pause short] The container's health check middleware answers with an H T T P status code. [pause short] Kubernetes reads that answer and, depending on which kind of probe it was, it does something very specific about it. [pause short]
+
+Now for the technical definition. [pause short] In Kubernetes, a probe is a diagnostic performed periodically against a container. [pause short] It's configured on the Pod spec, which is typically inherited from a Deployment. [pause short] Kubernetes supports three probe types that matter for a typical A S P dot net Core service. [pause short] These are the liveness probe, the readiness probe, and the startup probe. [pause short] Each one is an independent, separately configured H T T P check, [pause short] and each one produces a different consequence when it fails. [pause short] All three can point at the exact same health check endpoints your app already exposes. [pause short] What differs isn't the endpoint, but what Kubernetes does with the answer. [pause short]
+
+Let's look at the first two. [pause short] The liveness probe asks, is the process itself still working? [pause short] It typically points at health slash live. [pause short] On failure, Kubernetes restarts the container. [pause short] This is the remedy for a genuinely stuck or deadlocked process. [pause short]
+
+Next is the readiness probe. [pause short] It asks, can this instance serve traffic well right now? [pause short] It typically points at health slash ready. [pause short] On failure, Kubernetes removes the pod from the Service's rotation, meaning it gets no more traffic, [pause short] but there's no restart. [pause short] This is the remedy for a temporary, possibly self-recovering condition. [pause short] This should feel familiar. [pause short] It's exactly the liveness and readiness distinction from the Health Checks lesson, [pause short] seen now from the other side of the wire. [pause short] You already know why those two questions are different. [pause short] This lesson is about what actually asks them, [pause short] and what actually happens to the pod once an answer comes back. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Here's the problem. [pause short] An orchestrator runs containers it can't see inside. [pause short] Kubernetes runs your container as an opaque process. [pause short] By default, all it can observe from the outside is whether the process is still running or if it has exited. [pause short] That single signal isn't nearly enough. [pause short] A dot net process can be technically running while its request-handling thread pool is completely deadlocked. [pause short] Or it could be stuck in an infinite startup loop because of a bad deployment. [pause short] Or it might be unable to reach the database it depends on. [pause short] In every one of those cases, the statement that the process hasn't exited is true, [pause short] but it's completely useless as a health signal. [pause short]
+
+Worse, those situations don't call for the same fix. [pause short] A deadlocked process needs to be killed and restarted. [pause short] Nothing else will unstick it. [pause short] But an instance that temporarily can't reach the database doesn't need to be restarted at all. [pause short] Restarting a healthy dot net process does nothing to fix a database outage. [pause short] It just adds unnecessary startup churn on top of an already broken dependency. [pause short] Treating both problems identically, by restarting everything always, is either too aggressive or not aggressive enough, [pause short] depending on which one you're actually facing. [pause short]
+
+The solution is to ask two different questions and take two different actions. [pause short] This is precisely why the Health Checks lesson had you build two separate endpoints instead of one. [pause short] The probe system in Kubernetes is the consumer that makes that separation actually pay off. [pause short] It asks the liveness question and the readiness question independently, [pause short] on independent schedules. [pause short] It wires each one to the specific remedy that actually fits the problem it's meant to catch. [pause short] It uses a restart for when the process is stuck, [pause short] and it uses rotation-removal for when the process is fine but temporarily can't serve well. [pause short] The application tells the truth about two different things, [pause short] and the platform reacts to each truth correctly. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at who asks and what happens. [pause short] First, your A S P dot net Core app exposes health slash live and health slash ready. [pause short] This is what you learned in the Health Checks lesson. [pause short] The app answers honestly and knows nothing about Kubernetes. [pause short] Second, the Kubernetes kubelet on each node polls those endpoints on a schedule you configure. [pause short] That's what we're looking at in this lesson. [pause short] Third, if a liveness probe fails, the kubelet kills and restarts the container. [pause short] Fourth, if a readiness probe fails, the Service stops sending it traffic, but the container keeps running. [pause short] Your application code never needed to know Kubernetes exists. [pause short] It just answers two honest H T T P questions. [pause short] The orchestrator supplies the judgment about what each answer means. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's look at configuring an H T T P get probe. [pause short] A probe is configured with a small, consistent set of fields, whichever of the three kinds it is. [pause short] On the page, there's a code block showing a realistic liveness and readiness pair for a containerized A P I in a Kubernetes Deployment manifest. [pause short]
+
+The code starts with a containers list. [pause short] Inside, there's a container named orders dash A P I using an image from a registry. [pause short] It defines ports, with a container port of eighty eighty. [pause short] Then it defines the liveness probe. [pause short] It uses H T T P get, pointing to the path health slash live on port eighty eighty. [pause short] It sets Initial Delay Seconds to ten, [pause short] Period Seconds to ten, [pause short] and a Failure Threshold of three. [pause short] Below that, it defines the readiness probe. [pause short] It also uses H T T P get, but this one points to the path health slash ready on port eighty eighty. [pause short] It has an Initial Delay Seconds of five, [pause short] a Period Seconds of five, [pause short] and a Failure Threshold of three. [pause short]
+
+Let's break down what those fields mean. [pause short] The H T T P get path and port tell Kubernetes which endpoint to call and on which port. [pause short] These point at the exact routes you mapped with Map Health Checks in the Health Checks lesson. [pause short] Initial Delay Seconds is how long the kubelet waits after the container starts before it sends the first probe at all. [pause short] Period Seconds is how often the probe repeats once it's started, [pause short] such as every ten seconds or every five seconds. [pause short] Failure Threshold is how many consecutive failed checks are required before Kubernetes considers the probe itself to have failed. [pause short] A single blip doesn't count. [pause short]
+
+That failure threshold matters more than it might look at first glance. [pause short] A probe isn't considered failed the instant one H T T P call times out or returns an error status. [pause short] A container under a momentary C P U spike might miss one check and then answer the next one just fine. [pause short] Requiring several consecutive failures before Kubernetes reacts absorbs that normal noise. [pause short] This ensures a genuinely transient blip doesn't trigger a restart or pull an app out of rotation on its own. [pause short]
+
+Now let's go step by step through what Kubernetes actually does, [pause short] from container start to steady-state probing. [pause short]
+
+Step one, the container starts. [pause short] Kubernetes waits for the Initial Delay Seconds before sending the first probe of each kind. [pause short] This gives the app a moment to actually start listening. [pause short]
+
+Step two, the kubelet polls on a schedule. [pause short] Every Period Seconds, the node's kubelet sends an H T T P get to the configured path and port. [pause short] It does this for each probe independently. [pause short]
+
+Step three, the response is evaluated. [pause short] A status in the two X X range counts as success. [pause short] This resets the consecutive-failure count to zero. [pause short] Anything else, like a non-two X X status, a timeout, or a connection refusal, counts as one failure. [pause short]
+
+Step four, the Failure Threshold is reached. [pause short] This triggers a different action depending on the probe kind. [pause short] If the liveness probe failed, Kubernetes kills the container and starts a new one in its place. [pause short] If the readiness probe failed, Kubernetes marks the pod as not ready. [pause short] The Service stops routing traffic to it, but the container keeps running, untouched. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Picture two failures hitting the same order-processing A P I at the same time, on two different pods. [pause short]
+
+In Pod A, a background task has deadlocked while holding a lock. [pause short] No incoming H T T P request will ever complete again. [pause short] Because of this, the health slash live endpoint now times out. [pause short] The liveness probe fails three times in a row, matching our threshold of three. [pause short] Kubernetes then restarts the container. [pause short] This results in a fresh process, the lock is released, and the service resumes. [pause short]
+
+In Pod B, the database connection pool is exhausted for a moment. [pause short] The process itself is fine. [pause short] The health slash live endpoint still returns a two hundred status instantly. [pause short] However, health slash ready returns a five zero three status because the Database Health Check from our earlier lesson fails. [pause short] The readiness probe fails three times in a row. [pause short] Kubernetes marks Pod B as not ready. [pause short] The Service stops sending it new traffic, but the container is not restarted. [pause short] A few seconds later, the connection pool recovers. [pause short] The health slash ready endpoint starts returning a two hundred status again. [pause short] Kubernetes marks Pod B as ready, and traffic resumes automatically. [pause short]
+
+Think about what this means. [pause short] You have two pods with two different failures. [pause short] You get two entirely different, and entirely correct, responses from the orchestrator. [pause short] This is driven by nothing more than which endpoint the failing check happened to be reported on. [pause short] Restarting Pod B would've been useless, because it wouldn't fix the database. [pause short] And quietly leaving Pod A in rotation would've meant sending real user requests into a process that can never respond to them. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+Let's look at a slow-starting notification service. [pause short] Suppose this service loads a large template cache and validates its message-broker connection on startup. [pause short] This process can reliably take anywhere from three to forty seconds, [pause short] depending on network conditions and cache size. [pause short] If you only have a liveness probe configured with a modest initial delay, you'll hit a very common failure mode. [pause short] The liveness probe starts checking before startup has finished. [pause short] It sees a process that isn't responding yet. [pause short] It's correctly seeing that it's not ready, but it thinks it's broken. [pause short] Kubernetes then restarts a perfectly healthy container that just needed more time. [pause short] If startup is slow enough, this can loop forever. [pause short] The container never survives long enough to finish starting. [pause short]
+
+This is exactly the problem the third probe type, the startup probe, exists to solve. [pause short] On the page, there's a code example showing a startup probe and a liveness probe together. [pause short] The startup probe points to health slash live on port eighty eighty. [pause short] It has a period of five seconds and a failure threshold of thirty. [pause short] This gives the app up to one hundred and fifty seconds of startup grace. [pause short] Below it, the liveness probe points to the same endpoint, but it has a period of ten seconds and a threshold of three. [pause short]
+
+When a startup probe is configured, Kubernetes runs only the startup probe first. [pause short] The liveness probe and the readiness probe don't begin checking at all until the startup probe has succeeded once. [pause short] Only after that first success does Kubernetes switch over to the regular liveness schedule. [pause short] In effect, the startup probe buys the container a generous, separately-configured grace period. [pause short] In our example, that's one hundred and fifty seconds. [pause short] This happens before the impatient, tightly-scheduled liveness probe is even allowed to start judging it. [pause short]
+
+Notice that the startup probe can point at the very same health slash live endpoint as the liveness probe. [pause short] The only thing that differs is the schedule around it. [pause short] This is a genuinely useful concept for any application with slow or variable startup time. [pause short] It's great for warming a cache, running database migrations on boot, establishing broker connections, or dealing with J I T heavy first-request warmup. [pause short] Without it, you're forced into an uncomfortable trade-off. [pause short] You either use a generous initial delay that's wasted time on every fast restart, [pause short] or a tight one that risks killing slow-but-healthy startups. [pause short] The startup probe lets you have both. [pause short] You get fast liveness reaction time once the app is running, and generous patience during the phase that actually needs it. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a restaurant kitchen checked by a manager. [pause short] Picture a restaurant with several kitchen stations. [pause short] Each station is staffed by one cook, and a manager does regular walk-throughs. [pause short]
+
+Liveness is the manager checking, is this cook still conscious and at their station? [pause short] If a cook has collapsed, there's exactly one sensible response. [pause short] You have to send in a replacement cook. [pause short] That's a restart. [pause short] No amount of waiting fixes an unconscious cook. [pause short]
+
+Readiness is a different question. [pause short] It's asking, is this cook currently able to plate a dish well right now? [pause short] A cook who just burned their hand and needs two minutes at the sink is fully conscious. [pause short] It's not a liveness problem at all. [pause short] But they shouldn't have new orders sent to them for those two minutes. [pause short] The manager stops sending them tickets until they signal they're ready again. [pause short] No one drags them out of the kitchen. [pause short]
+
+Startup is the manager giving a brand-new cook extra time. [pause short] On their very first shift, they need a moment to find where everything is. [pause short] The manager doesn't start the strict checks until they've had a fair chance to get going. [pause short]
+
+The technical mapping here holds precisely. [pause short] A liveness failure means you replace the worker by restarting the container. [pause short] A readiness failure means you stop routing new work to them, but you leave them in place. [pause short] And a startup grace period means you don't even start judging until they've had a chance to start. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at who is actually making these calls. [pause short]
+
+Step one, the kubelet. [pause short] It's not the service or a load balancer making the calls. [pause short] Every Kubernetes node runs a kubelet. [pause short] This is the agent responsible for the containers on that specific node. [pause short] It's the kubelet, not some central service, that actually issues the H T T P get requests for every probe on every container on its node. [pause short] It does this on each container's own configured schedule. [pause short]
+
+Step two, liveness failure leads to a local restart. [pause short] On reaching the Failure Threshold for liveness, the kubelet on that node kills the container process directly. [pause short] It then starts a fresh one in its place, according to the Pod's restart policy. [pause short] This happens node-locally. [pause short] It doesn't require rescheduling the pod somewhere else. [pause short]
+
+Step three, readiness failure leads to a Service update. [pause short] When the threshold is reached for readiness, the kubelet marks the pod's Ready condition as false. [pause short] The Kubernetes control plane then removes that pod's I P from the Service's set of active endpoints. [pause short] This is the target list a Service uses for routing traffic. [pause short] The container process itself is never touched. [pause short]
+
+Step four, recovery is symmetric for readiness. [pause short] The readiness probe keeps polling a not-ready pod exactly as it did before. [pause short] The moment it starts succeeding again, the pod is marked as Ready. [pause short] It's then re-added to the Service's endpoint list. [pause short] Traffic resumes automatically, and no restart happened at any point in the cycle. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First, people often think both probes eventually restart the container. [pause short] No, only one of them ever does. [pause short] This is the single most important distinction in this lesson. [pause short] A readiness probe failure never restarts the container, no matter how long it stays failing. [pause short] It can leave a pod out of rotation indefinitely. [pause short] Only a liveness probe failure triggers a restart. [pause short] If your mental model has readiness eventually turning into a restart, that model is wrong. [pause short] The two mechanisms are completely independent. [pause short]
+
+Second, some think the startup probe is just a longer Initial Delay Seconds. [pause short] It's stricter than that sounds. [pause short] An initial delay just pauses when checking begins. [pause short] Once it begins, the container has to succeed on the very next check or start racking up failures. [pause short] A startup probe gives repeated, patient checking during the whole startup window. [pause short] It only hands off to the stricter liveness schedule once startup has actually succeeded. [pause short] It's not a fixed delay, it's a genuinely different, more forgiving phase. [pause short]
+
+Third, are probes and health checks the same thing? [pause short] No, they're two halves of one system. [pause short] The health check, which we covered in the previous lesson, is application code that answers a question truthfully. [pause short] The probe, which we're covering now, is orchestrator configuration that asks the question and reacts to the answer. [pause short] Neither one is useful alone. [pause short] An unasked health check does nothing, and a probe pointed at an endpoint that always returns a two hundred status gives Kubernetes no real signal to act on. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake number one is pointing the liveness probe at the readiness endpoint. [pause short] This means configuring the liveness probe to hit health slash ready instead of health slash live. [pause short] Since the readiness endpoint includes dependency checks, a temporary database blip will now fail the liveness probe too. [pause short] Kubernetes will then restart a perfectly healthy process to fix a database outage that a restart can't touch. [pause short] Keep the two probes pointed at their matching endpoints. [pause short] Liveness should go to the narrow, dependency-free check. [pause short] Readiness should go to the one that includes real dependencies. [pause short]
+
+Mistake number two is having no startup probe on a slow-starting app while using a tight liveness schedule. [pause short] If you have a short initial delay and a small failure threshold, the app can get killed before it ever finishes starting. [pause short] This can lead to a crash-restart loop that never resolves. [pause short] Add a startup probe sized generously for your actual worst-case startup time. [pause short] This lets you keep the liveness probe's own schedule tight and responsive for when the app is running normally. [pause short]
+
+Mistake number three is using a Failure Threshold of one. [pause short] This means reacting to a single failed check. [pause short] Under any real load, a momentary garbage collection pause or a brief C P U spike can make one H T T P call slow enough to time out. [pause short] That doesn't mean anything is actually wrong. [pause short] A threshold of one turns ordinary noise into unnecessary restarts or traffic removal. [pause short] Use a small but non-zero threshold, like two or three. [pause short] This ensures an isolated blip doesn't trigger anything, while a real problem still gets caught quickly. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+You should configure a liveness probe on essentially every containerized service. [pause short] You almost always want an automatic recovery path for a genuinely stuck process. [pause short]
+
+Configure a readiness probe the moment your app has any real external dependency, [pause short] like a database, a cache, a downstream A P I, or a message broker. [pause short] If these are temporarily unavailable, you don't want the whole instance taken offline by a restart. [pause short] As we saw in the Health Checks lesson, this applies to most non-trivial services. [pause short]
+
+Configure a startup probe whenever your app's startup time is slow, variable, or does real work. [pause short] This includes things like migrations, cache warming, or connection validation. [pause short] You might not need one for a genuinely fast-starting, dependency-light service. [pause short] In that case, a modest initial delay on the liveness probe might be enough. [pause short] But add a startup probe the moment startup time becomes unpredictable. [pause short]
+
+Tying it all together, everything in this lesson only works because you built two separate, honest endpoints. [pause short] If your app only exposes a single combined health endpoint, you can't configure these probes correctly. [pause short] You'd be forced to point both at the same answer. [pause short] That would recreate the exact problem we're trying to avoid, just one layer further down the stack. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Here's the simple way to remember it. [pause short] If the liveness probe fails, it means this process is stuck, so restart the container. [pause short] If the readiness probe fails, it means this instance can't serve well right now, so pull it from traffic but leave it running. [pause short] The startup probe says, give this container time to finish starting before judging it at all. [pause short]
+
+Remember, the app answers honestly, and Kubernetes decides what the answer means. [pause short] A restart fixes a broken process. [pause short] Traffic removal fixes a busy or temporarily degraded one. [pause short] Never confuse which fix belongs to which problem. [pause short]
+
+[pause long] Key takeaway. [pause short]
+
+First, the Kubernetes kubelet polls your app's liveness, readiness, and optional startup probes on independently configured schedules. [pause short] These use fields like Initial Delay Seconds, Period Seconds, and Failure Threshold. [pause short]
+
+Second, a failed liveness probe means Kubernetes restarts the container. [pause short] It has concluded the process itself is stuck, and a fresh start is the only fix. [pause short]
+
+Third, a failed readiness probe means Kubernetes removes the pod from the Service's traffic rotation without restarting it. [pause short] It has concluded the instance is temporarily unable to serve well and may recover on its own. [pause short]
+
+Fourth, a startup probe delays the start of liveness checking until the app has finished its own startup work. [pause short] This prevents a healthy but slow container from being killed prematurely. [pause short]
+
+Fifth, none of this works without the honest, correctly separated endpoints you already built. [pause short] This lesson is what finally puts those endpoints to use. [pause short]
+
+That's the end of this lesson on health probes. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

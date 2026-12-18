@@ -1,0 +1,149 @@
+Unit of Work. [pause short] By the end of this lesson, you'll understand what the Unit of Work pattern solves, [pause short] how E F Core's Db Context already gives you one, [pause short] and when it actually makes sense to write your own wrapper around it. [pause short]
+
+This is the second half of the story we started back in the Repository Pattern lesson. [pause short] And it comes with an honest twist: [pause short] the tool you're about to build might already be sitting in your codebase. [pause short]
+
+Picture a money transfer between two bank accounts. [pause short] You want to take two hundred dollars out of Account A, [pause short] and put two hundred dollars into Account B. [pause short] Imagine if each account is managed by its own repository, [pause short] and each repository saves its changes on its own. [pause short] Look at what can go wrong. [pause short] The debit repository saves its change, taking money out of Account A. [pause short] But then the system crashes, or an error gets thrown, [pause short] and the credit repository never gets to save its change. [pause short] Two hundred dollars just vanished into thin air. [pause short] It wasn't transferred, it's just gone, [pause short] because two steps that needed to succeed or fail together were allowed to act independently. [pause short]
+
+This is the exact problem we left open at the end of the Repository Pattern lesson, [pause short] where we mentioned that a single business operation often needs to touch several repositories at once, atomically. [pause short] Atomically means all at once as one indivisible step. [pause short] Unit of Work is the pattern that solves this problem. [pause short] And for most E F Core applications, [pause short] you've actually been using an implementation of it all along without needing a separate interface. [pause short]
+
+In this lesson, you'll learn what Unit of Work solves, [pause short] how Db Context already provides one, [pause short] and the specific situations where writing your own separate I Unit Of Work interface earns its keep. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] A Unit of Work tracks every change made during a business operation, [pause short] across additions, updates, and deletions, [pause short] even if those changes touch several different repositories. [pause short] At the very end, it commits all of those changes together in one single, atomic step. [pause short] Either every single change succeeds, [pause short] or none of them are saved at all. [pause short] It's what turns taking money from Account A and giving it to Account B into one single, safe operation instead of two separate steps. [pause short]
+
+Now for the technical definition. [pause short] Software author Martin Fowler defined a Unit of Work as something that maintains a list of objects affected by a business transaction, [pause short] and coordinates writing out those changes. [pause short] Notice two distinct jobs in that definition. [pause short] First, tracking: keeping track of what changed across whatever objects or repositories were touched. [pause short] Second, committing: writing all of those changes out together as one atomic operation. [pause short] If you've worked with E F Core, [pause short] those two jobs should sound very familiar, [pause short] because tracking and committing are exactly what Db Context already does. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem, the need, and the solution. [pause short]
+
+First, the problem. [pause short] An operation touches multiple repositories, and each repository saves its own changes independently. [pause short] A failure halfway through leaves your data corrupted and inconsistent, [pause short] with some changes saved to the database while others are lost forever. [pause short]
+
+Second, the need. [pause short] You need a way to gather every single change made during one business operation, [pause short] no matter how many repositories or entity types were touched, [pause short] and commit them all as a single, all-or-nothing unit. [pause short]
+
+Third, the solution. [pause short] A Unit of Work tracks all those changes across the whole operation, [pause short] and gives you one final method call, like Save Changes, to commit everything at the end. [pause short] And as you'll see in this lesson, [pause short] E F Core's Db Context already gives you this exact capability for anything built on top of it. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's go back to the Db Context lesson. [pause short] We described a Db Context as three things: [pause short] a connection factory, a query gateway, and a change tracker. [pause short] Then, in the lesson on when and why to use the Repository Pattern, [pause short] we traced that change tracker straight back to the definition of a Unit of Work. [pause short] That wasn't just a casual comparison. [pause short] It's the central idea behind this entire lesson. [pause short]
+
+Let's compare the textbook definition of Unit of Work with what Db Context already does. [pause short]
+
+The textbook pattern says: [pause short] it tracks every object added, modified, or removed during a transaction, [pause short] coordinates writing all of it out together atomically, [pause short] and works no matter how many repositories of objects are involved. [pause short]
+
+Now look at Db Context. [pause short] Its change tracker remembers every entity added, modified, or removed across every Db Set of T you touch. [pause short] Calling Save Changes writes every single tracked change out together inside one single database transaction. [pause short] And it works across every entity type registered on that Db Context, [pause short] like Order, Account, and Customer, all at the same time. [pause short]
+
+This is the most important and honest takeaway of this lesson. [pause short] A single Db Context instance, shared across several repositories within one scope, [pause short] already acts as their shared Unit of Work. [pause short] If your Account Repository and your Transfer Log Repository both receive the exact same Db Context instance, [pause short] which is what scoped dependency injection lifetime gives you by default in A S P dot net Core, [pause short] then modifying an Account in one repository and adding a Transfer Log in the other are both tracked by that one shared change tracker. [pause short] Calling Save Changes on that context once commits both operations together in a single transaction. [pause short] You don't need to build any extra code to get that feature. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's trace how a transfer is tracked and committed as one unit without needing any separate wrapper. [pause short]
+
+Step one. Two repositories share one Db Context instance. [pause short] Both Account Repository and Transfer Log Repository receive the exact same Bank Db Context instance when they're created. [pause short] This happens automatically when you register repositories and Db Context as scoped services inside an H T T P request. [pause short]
+
+Step two. Each repository modifies its entities through that shared context. [pause short] Calling Debit on Account A and Credit on Account B through the account repository just updates the properties of those tracked entities. [pause short] No database saving happens yet. [pause short]
+
+Step three. The change tracker silently collects every change. [pause short] Both account modifications and the new Transfer Log entity sit in the exact same Db Context change tracker, [pause short] regardless of which repository touched them. [pause short]
+
+Step four. One call to Save Changes commits everything atomically. [pause short] Calling Save Changes Async on the context wraps every pending change from both repositories into a single database transaction. [pause short] If anything goes wrong, E F Core rolls back the entire batch, [pause short] leaving nothing half-applied. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at code for a money transfer that uses no extra abstractions. [pause short]
+
+First, we define two repository interfaces and their implementations. [pause short] The I Account Repository interface has a Get By Id Async method. [pause short] Its implementation, Account Repository, takes a Bank Db Context in its constructor, [pause short] and uses context dot Accounts dot Find Async to look up an account. [pause short]
+
+Next, the I Transfer Log Repository interface has an Add Async method. [pause short] Its implementation, Transfer Log Repository, also takes Bank Db Context in its constructor, [pause short] and calls context dot Transfer Logs dot Add Async to track a new log entry. [pause short]
+
+Finally, we have an application service called Transfer Service. [pause short] It asks for three things in its constructor: [pause short] an I Account Repository, an I Transfer Log Repository, and the Bank Db Context itself. [pause short] Because of scoped dependency injection, [pause short] this Db Context is the exact same instance that both repositories received. [pause short]
+
+Inside Transfer Service, the Transfer Async method fetches the sender and receiver accounts using the account repository. [pause short] It updates the sender's balance by subtracting the amount, [pause short] updates the receiver's balance by adding the amount, [pause short] and calls the transfer log repository's Add Async method to add a new Transfer Log. [pause short]
+
+Then comes the critical line: [pause short] it calls await context dot Save Changes Async. [pause short]
+
+That single call commits the balance changes on both accounts and the new log entry all at once. [pause short] If the database rejects the save for any reason, [pause short] E F Core rolls back all three changes together. [pause short] Notice that we didn't write an I Unit Of Work interface, [pause short] and we didn't need one. [pause short] Db Context was already doing that job for us. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let me show you a scenario where writing a custom Unit of Work class actually makes sense. [pause short]
+
+Imagine an order fulfillment system that needs to coordinate two different systems. [pause short] It updates orders in an E F Core database, [pause short] but it also updates inventory in a separate legacy system using Dapper. [pause short] Dapper doesn't have a built-in change tracker or a Db Context, [pause short] so it can't automatically participate in E F Core's atomic commit. [pause short] Here, E F Core's free Unit of Work isn't enough on its own, [pause short] because it only tracks changes made through its own entities. [pause short]
+
+To solve this, we create a custom interface called I Unit Of Work that implements I Async Disposable. [pause short] It exposes an Orders property using I Order Repository, [pause short] an Inventory property using I Inventory Repository which is backed by Dapper, [pause short] and a Commit Async method. [pause short]
+
+In the implementation class, Sql Unit Of Work, [pause short] the constructor receives a Bank Db Context and a database connection. [pause short] It starts a single database transaction on the connection using Begin Transaction. [pause short] Then it instructs the Db Context to use that exact same transaction with Database dot Use Transaction. [pause short] It creates the E F Order Repository passing the context, [pause short] and creates the Dapper Inventory Repository passing the connection and that shared transaction. [pause short]
+
+When Commit Async is called, [pause short] it first calls context dot Save Changes Async to write the E F Core changes, [pause short] and then commits the shared transaction so Dapper's changes are saved in that same underlying transaction. [pause short] Its Dispose Async method cleans up both the transaction and the context. [pause short]
+
+This is a legitimate hand-rolled Unit of Work. [pause short] It doesn't exist just for the sake of using a pattern. [pause short] It exists because two different data technologies needed to be coordinated inside a single shared database transaction. [pause short] Another reason you might see this is if a team wants to completely isolate its application layer from E F Core details, [pause short] creating an architectural boundary as discussed in the Repository Pattern lesson. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think about paying for items at a store. [pause short] Imagine buying five items, and the cashier rings up each item as a completely separate payment. [pause short] That's five card swipes and five receipts. [pause short] If your credit card gets declined on item four, [pause short] you've already paid for the first three items, but you get nothing for items four and five. [pause short] You're left with an incomplete, half-finished purchase. [pause short]
+
+A Unit of Work is like putting all five items into one total purchase. [pause short] There's one card swipe, one receipt, and one decision point: [pause short] either everything goes through together, or the whole purchase is canceled and you aren't charged anything. [pause short]
+
+Here's the twist. [pause short] When you go to a modern store, [pause short] scanning items into a shopping cart before paying at the end is already how the store works. [pause short] You don't have to ask the cashier for a special cart system. [pause short] Db Context is that shopping cart. [pause short] You only need extra coordination if you're trying to pay using two completely separate systems at the exact same time, [pause short] like a credit card and a separate loyalty points ledger that doesn't talk to the card reader. [pause short] In that case, someone has to manually coordinate both systems so the payment succeeds or fails as one. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's examine why sharing a Db Context makes this free Unit of Work work. [pause short]
+
+First, scoped lifetime is what makes sharing automatic. [pause short] A S P dot net Core's dependency injection container registers Db Context as scoped by default. [pause short] That means one instance is created per H T T P request. [pause short] Every repository created during that request that asks for Bank Db Context gets the exact same instance, [pause short] and therefore shares the exact same change tracker without any extra setup. [pause short]
+
+Second, if that sharing breaks, the free Unit of Work breaks too. [pause short] If a repository creates its own separate Bank Db Context instance instead of getting it from dependency injection, [pause short] it gets its own independent change tracker. [pause short] Changes made inside that repository won't be saved when another repository calls Save Changes. [pause short] This is a common bug, and it's why keeping one Db Context instance per unit of work is critical. [pause short]
+
+Third, Save Changes runs inside a database transaction automatically. [pause short] E F Core wraps all the Insert, Update, and Delete statements from a single Save Changes call inside a database transaction by default. [pause short] You don't even need to call Begin Transaction manually for basic operations. [pause short]
+
+Fourth, a custom I Unit Of Work wrapper earns its keep only when standard sharing isn't enough. [pause short] When you need to coordinate across technologies E F Core doesn't know about, [pause short] such as Dapper, a second database, or an external A P I, [pause short] you need an explicit shared transaction and a single commit step, [pause short] which is exactly what our Sql Unit Of Work example accomplished. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First, thinking you must write an I Unit Of Work interface to use the pattern. [pause short] Unit of Work is a pattern, which means it's a behavior: [pause short] tracking changes during an operation and committing them together. [pause short] A C sharp interface named I Unit Of Work is just one way to code that behavior. [pause short] E F Core's Db Context is another way that's already built into your project. [pause short] Confusing the pattern itself with a custom interface named after the pattern leads developers to write redundant wrappers around Db Context. [pause short]
+
+Second, mixing up what Repository plus Unit of Work means in practice. [pause short] You'll see articles talk about using the Repository and Unit of Work patterns together, [pause short] often creating two complete abstraction layers. [pause short] In most .NET applications, that phrase means repositories sharing a single Db Context through dependency injection, [pause short] with the application service calling Save Changes once at the end. [pause short] That is the pattern in action, without needing extra interface files. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Let's go over three common mistakes to avoid. [pause short]
+
+The first mistake is building a custom I Unit Of Work wrapper around Db Context when you don't need one. [pause short] This happens when developers create an interface with properties like Accounts and Transfer Logs, [pause short] and a Commit Async method that just calls context dot Save Changes Async. [pause short] If there's no second technology and no strict architecture rule requiring it, [pause short] that wrapper just adds extra indirection without adding any real value. [pause short] Instead, inject the shared Db Context into your application service and call Save Changes Async directly. [pause short]
+
+The second mistake is letting repositories create or receive their own separate Db Context instances. [pause short] If a repository is registered as transient, or creates a new Bank Db Context itself, [pause short] it breaks the shared change tracker. [pause short] Always register Db Context as scoped and let dependency injection pass it into repositories. [pause short]
+
+The third mistake is calling Save Changes inside individual repository methods. [pause short] If Account Repository dot Debit calls Save Changes Async on its own, [pause short] and Transfer Log Repository dot Add Async does the same, [pause short] you bring back the exact problem where changes commit independently. [pause short] Repository methods should only update entities in memory. [pause short] The application service orchestrating the work should call Save Changes Async once at the very end. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Let's break down when to use an extra wrapper and when to stick with Db Context. [pause short]
+
+If all repositories are backed by E F Core and share one scoped Db Context, [pause short] build nothing extra. Just call Save Changes Async once in your application service. [pause short]
+
+If an operation must coordinate E F Core with another data access technology like Dapper, a second database, or a message queue under one commit, [pause short] write a hand-rolled Unit of Work that manages a shared transaction across both. [pause short]
+
+If your project enforces a strict architecture rule that the application layer must not reference Db Context directly, [pause short] use an I Unit Of Work interface as an architectural boundary, just like we discussed in the Repository Pattern lesson. [pause short]
+
+If your only reason is because someone said Repository and Unit of Work always go together, [pause short] skip the separate interface. Your shared Db Context is already handling it. [pause short]
+
+As a rule of thumb, before writing an I Unit Of Work interface, ask yourself: [pause short] what does this give me that a shared Db Context doesn't already provide? [pause short] If the answer is nothing, save yourself a file. [pause short] If the answer is coordinating a non-E F Core data source or strictly decoupling technologies, go ahead and build it. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Unit of Work means tracking every change during an operation and committing them all together. [pause short] A shared, scoped Db Context already does exactly that for anything built on E F Core. [pause short] A custom I Unit Of Work earns its cost only when you need to coordinate technologies outside E F Core's reach, [pause short] or deliberately hide E F Core behind an architectural boundary. [pause short] You don't need to ask if you need a Unit of Work, [pause short] because you already have one. [pause short] The real question is whether your operation needs more coordination than Db Context already provides. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Unit of Work tracks changes across a business operation and commits them together atomically, [pause short] solving the risk of partial failures leaving inconsistent data in your database. [pause short]
+
+Db Context's change tracker combined with Save Changes is already a Unit of Work. [pause short] Repositories sharing one scoped Db Context get atomic multi-repository commits for free. [pause short]
+
+Writing a custom I Unit Of Work interface on top of E F Core is often redundant. [pause short] It's only necessary when coordinating different data sources that don't share a change tracker, [pause short] or when deliberately decoupling your application layer from E F Core. [pause short]
+
+This pattern relies on Db Context being shared as a scoped dependency, [pause short] and calling Save Changes Async once at the end of the operation rather than inside individual repository methods. [pause short]
+
+This finishes the two-part story started in the Repository Pattern lesson. [pause short] Repository answers how to fetch and persist one type of entity, [pause short] while Unit of Work answers how multiple persistence operations commit together as one indivisible step. [pause short]
+
+That's the end of this lesson on Unit of Work. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

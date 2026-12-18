@@ -1,0 +1,157 @@
+Advanced Delegates. [pause short] In this lesson, you'll go deep into what a delegate actually is under the hood, [pause short] how multicast exceptions work in production, [pause short] why plus equals isn't automatically thread-safe, [pause short] and how delegate variance works. [pause short]
+
+In the lessons on Delegates and Custom Delegates, [pause short] you learned that a delegate is a type-safe reference to a method, [pause short] that every delegate can hold a chain of subscribers, [pause short] and that plus equals and minus equals add and remove entries from that chain. [pause short] That's everything you need for everyday C sharp code. [pause short]
+
+This lesson is about what happens when that surface-level knowledge isn't enough. [pause short] When a production incident report says one handler threw an exception and four other subscribers silently never ran, [pause short] or when a code review flags an event subscription as a potential race condition, [pause short] or when a teammate asks why a Func of Dog can be assigned to a Func of Animal variable without a cast. [pause short] By the end, you'll be able to reason precisely about multicast failure modes, [pause short] thread safety, [pause short] and delegate variance. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Every delegate type you've ever declared or used, [pause short] whether it's Math Operation from the Delegates lesson, [pause short] Action of string, [pause short] Func of int, bool, [pause short] or your own custom event types, [pause short] is an actual class in a real inheritance hierarchy rooted in System dot Object. [pause short] Nothing about a delegate is compiler magic that stops at the I L boundary. [pause short] It's a first-class dot net type that you can inspect and reflect over just like any other object. [pause short]
+
+Now for the technical definition. [pause short] Every delegate type declared with the delegate keyword, [pause short] including the compiler-generated ones behind Action and Func, [pause short] compiles to a sealed class that derives from System dot Multicast Delegate. [pause short] That class derives from System dot Delegate, [pause short] which in turn derives from System dot Object. [pause short]
+
+So the full hierarchy goes from System dot Object, [pause short] down to the abstract class System dot Delegate, [pause short] down to the abstract class System dot Multicast Delegate, [pause short] down to your specific sealed delegate type. [pause short]
+
+Notice that every delegate in C sharp derives from Multicast Delegate, [pause short] not directly from Delegate. [pause short] There's no such thing in C sharp as a single-cast-only delegate. [pause short] The multicast capability, [pause short] which includes an internal invocation list, [pause short] plus equals and minus equals support, [pause short] and sequential invocation, [pause short] is baked into the base class of every single delegate type, [pause short] whether you add one subscriber or fifty. [pause short]
+
+To connect this to what you already knew, [pause short] you already knew that delegates are type-safe method references, [pause short] that plus equals and minus equals manage subscribers, [pause short] that calling a delegate runs every subscriber in order, [pause short] and that a throwing subscriber stops the chain. [pause short]
+
+What's new here is the exact four-level class hierarchy, [pause short] the actual internal fields a delegate holds, [pause short] why plus equals and minus equals aren't automatically thread-safe, [pause short] and how return-type covariance and parameter contravariance apply to delegates. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Understanding delegates on the surface works fine for the happy path. [pause short] But surface-level knowledge breaks down when you hit ordinary production conditions. [pause short]
+
+For example, imagine a background job publishes an internal notification to five subscribers. [pause short] Subscriber number three throws an exception because of a temporary database timeout. [pause short] Subscribers four and five, which have nothing to do with the database, silently never run. [pause short] Is that a bug in your code, or is that how delegates are designed to behave? [pause short]
+
+Or consider a hot path in your app that adds and removes handlers from a shared delegate field across multiple threads under heavy load. [pause short] Occasionally, a handler that was clearly added seems to disappear. [pause short] Is plus equals broken, or is something else going on? [pause short]
+
+Or think about a factory method that returns a Func of Dog, [pause short] while the caller's variable is typed as Func of Animal. [pause short] The code compiles without a cast. [pause short] Is that a hole in the type system, or a principled feature? [pause short]
+
+Here's the solution. [pause short] Knowing the real object behind the syntax gives you precise answers to all three questions. [pause short] You need to know what a delegate instance actually contains, [pause short] how Multicast Delegate runs its list, [pause short] and how generic variance rules, [pause short] which you studied in the Variance lesson, [pause short] apply to delegate types specifically. [pause short]
+
+The key insight is that none of this is a new feature bolted onto delegates. [pause short] It's the exact same mechanism from the Delegates and Custom Delegates lessons, [pause short] examined closely enough to explain why it behaves the way it does under real-world conditions. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Conceptually, every delegate instance holds three things. [pause short]
+
+First, a Target reference. [pause short] This is the object instance that a method runs on, [pause short] or null if it's a static method. [pause short]
+
+Second, a Method pointer. [pause short] This specifies which exact method to jump to in memory. [pause short]
+
+And third, an Invocation list. [pause short] This is an array of target and method pairs to call, in order. [pause short] Even a delegate with only a single subscriber has an invocation list containing one entry. [pause short]
+
+Every delegate object has this exact structure, [pause short] whether it's a custom delegate type, an Action of T, or a Func of T, T Result. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let me walk you through multicast invocation, step by step. [pause short]
+
+Step one: invoking a delegate runs its invocation list, one entry at a time. [pause short] Even when you assign a method with a single equals sign, [pause short] the delegate has an invocation list with one entry. [pause short] You can call the Get Invocation List method on any delegate to get that list back as a Delegate array, [pause short] allowing you to inspect it or loop through it manually. [pause short]
+
+Step two: the invocation loop is a plain, synchronous, sequential loop. [pause short] Each entry is called on the calling thread, one after another. [pause short] Nothing runs in parallel. [pause short] Crucially, there's no built-in try catch block around each entry. [pause short] The runtime doesn't protect entry N plus one from an exception thrown by entry N. [pause short]
+
+Step three: an uncaught exception in entry N aborts the entire invocation. [pause short] Imagine you have a notify delegate. [pause short] You add Log To File as entry one, [pause short] Send Email as entry two, [pause short] and Update Metrics as entry three. [pause short] When you invoke notify, Log To File runs fine. [pause short] Then Send Email runs and throws an exception. [pause short] That exception immediately propagates out of the delegate call. [pause short] Update Metrics is skipped entirely, [pause short] and never gets called. [pause short] This isn't a bug in dot net. [pause short] It's a direct consequence of a sequential loop with no error protection, [pause short] and it's one of the most common production surprises for developers. [pause short]
+
+Step four: if you need every subscriber to run regardless of failures, you must drive the loop yourself. [pause short] You do this by calling Get Invocation List on the delegate, [pause short] casting each entry to the specific delegate type like Action, [pause short] and using a for each loop with a try catch block inside. [pause short] In the catch block, you log the failure and let the loop continue to the next subscriber. [pause short] The C sharp language won't do this for you automatically. [pause short] It's a pattern you write when complete fault isolation matters. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let me show you this in code. [pause short] We create an Action pipeline and subscribe three methods: Step one, Step two which throws an exception, and Step three. [pause short]
+
+Checking pipeline dot Get Invocation List dot Length returns three. [pause short] This proves that all three subscribers were successfully registered. [pause short]
+
+Next, we call pipeline directly inside a try block. [pause short] Step one runs and prints its message. [pause short] Step two runs and throws an Invalid Operation Exception. [pause short] Step three NEVER RUNS. [pause short] The catch block catches the exception and prints that the pipeline was aborted. [pause short]
+
+Then, we run the same pipeline defensively. [pause short] We use a for each loop over pipeline dot Get Invocation List cast to Action. [pause short] Inside the loop, a try catch block surrounds each step call. [pause short] Step one runs. [pause short] Step two runs, fails, and its exception is caught and logged. [pause short] Then Step three DOES run successfully. [pause short]
+
+The lesson here is clear. [pause short] Calling the delegate directly stops dead after Step two. [pause short] Only the manual for each loop with try catch gives every subscriber a turn, [pause short] because that loop provides the fault isolation that the delegate itself lacks. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+In a real order-processing service, an order placed event might be raised for three independent subsystems: [pause short] reserving inventory, sending an email confirmation, and recording analytics. [pause short] If the email service has an outage, inventory reservation and analytics should still run. [pause short] One subsystem failing shouldn't disable the other two. [pause short]
+
+We define an Order record with an Id and Total. [pause short] We create an Order Publisher class with a private Action of Order field named underscore on Order Placed. [pause short] It has a Subscribe method using plus equals. [pause short]
+
+Its Publish Order Placed method checks if underscore on Order Placed is null. [pause short] If it's not null, it drives the invocation list manually. [pause short] It loops over underscore on Order Placed dot Get Invocation List cast to Action of Order. [pause short] Inside the loop, it calls each handler within a try catch block. [pause short] If a handler throws, it catches the exception, prints a warning that the subscriber failed and that it's continuing with remaining subscribers, and lets the loop move on. [pause short]
+
+In Main, we subscribe inventory reservation, email confirmation which throws an email provider timeout, and analytics recording. [pause short] When we publish order 1042 for eighty-nine dollars and ninety-nine cents, [pause short] inventory is reserved, [pause short] the email subscriber fails and logs the error, [pause short] and analytics recording runs successfully. [pause short]
+
+This demonstrates the exact gap between default delegate behavior and resilient event handling, [pause short] which is why production pub sub systems manually loop over Get Invocation List. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a multicast delegate's default invocation as a relay race with no backup runner. [pause short] The baton, which represents control flow, passes from runner to runner on a single track, representing one thread. [pause short] If runner number two trips and drops out, runner number three never receives the baton. [pause short] The race stops right there. Nobody radios ahead to skip runner two. [pause short]
+
+Driving Get Invocation List yourself with a try catch around each runner is like giving every runner their own independent track. [pause short] If one runner falls, the others still finish their legs, [pause short] because their runs don't depend on a physical baton handoff. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Now let's examine three things that matter specifically at production scale. [pause short]
+
+Step one: delegate instances are immutable, but the field holding one isn't. [pause short] Once created, an individual delegate object never changes. [pause short] Delegate dot Combine, which plus equals compiles to, and Delegate dot Remove, which minus equals compiles to, don't mutate existing delegate instances. [pause short] Each call creates a brand-new delegate instance with a new invocation list. [pause short]
+
+The Combine and Remove operations themselves are safe. [pause short] The danger lies in the read-modify-write sequence that field plus equals handler expands to. [pause short] First, C sharp reads the current value of the field. [pause short] Second, it combines that value with the new handler. [pause short] Third, it writes the result back into the field. [pause short] That's three separate steps, not one atomic operation. [pause short]
+
+Step two: why unsynchronized plus equals can lose subscribers under concurrency. [pause short] Imagine two threads run underscore handlers plus equals Handler A and underscore handlers plus equals Handler B at the exact same instant on the same field, without a lock. [pause short] Both threads read the same original value of underscore handlers. [pause short] Thread one combines original with Handler A and writes the new delegate back. [pause short] Thread two, still holding the stale original value it read earlier, combines original with Handler B and writes that back. [pause short] Thread two silently overwrites Thread one's update. [pause short] Handler A is lost completely, with no exception and no warning. [pause short]
+
+This is a classic lost update data race. [pause short] It's not a defect in delegates, [pause short] it's the same category of bug as two threads incrementing an integer without synchronization. [pause short] The fix is standard concurrency hygiene: guard the field with a lock, or use Interlocked dot Compare Exchange in a retry loop. [pause short]
+
+Step three: delegate variance. Return types are covariant, and parameters are contravariant. [pause short] In the Variance lesson, you learned that generic interfaces like IEnumerable of out T are covariant, [pause short] while IComparer of in T is contravariant. [pause short] Delegate types support this exact same generic variance mechanism. [pause short] A delegate signature is a pure contract with no storage, so the same rules apply. [pause short]
+
+For example, suppose we define a custom delegate called Producer of out T Result, where T Result is output-only. [pause short] That makes T Result covariant. [pause short] And we define Consumer of in T, where parameter item of type T is input-only. [pause short] That makes T contravariant. [pause short]
+
+If we have an Animal class and a Dog class that inherits from Animal, [pause short] a Producer of Dog can be assigned directly to a Producer of Animal variable without a cast. [pause short] A Dog producer is a valid Animal producer because anything producing a Dog is producing an Animal. That's covariance. [pause short]
+
+Going the other direction, a Consumer of Animal can be assigned directly to a Consumer of Dog variable. [pause short] Anything capable of handling any Animal can safely handle a Dog. That's contravariance. [pause short]
+
+This isn't a trick. [pause short] It's why System dot Func of out T Result is declared covariant in the Base Class Library, [pause short] and why assigning a Func of Dog to a Func of Animal compiles seamlessly. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up three common points of confusion. [pause short]
+
+First, many developers assume multicast delegates catch exceptions from subscribers automatically. [pause short] They don't, ever. [pause short] There's no hidden try catch inside Multicast Delegate. [pause short] If you want subscriber fault isolation, you must write it yourself using Get Invocation List. [pause short]
+
+Second, people think that because delegate objects are immutable, plus equals must be thread-safe. [pause short] The object is immutable, but the sequence of updating the field isn't. [pause short] Immutability prevents corrupting an active call when a subscriber is added elsewhere, [pause short] but it doesn't make reading, combining, and writing a field concurrent-safe. [pause short]
+
+Third, delegate variance isn't implicit type conversion of the underlying types. [pause short] Assigning a Dog producer to an Animal producer variable works because the delegate type itself is generically variant, [pause short] not because Dog converts to Animal in a new way. [pause short] The reference conversion from Dog to Animal was already valid, [pause short] generic variance lets the compiler safely apply that conversion to the generic argument of the delegate type. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to avoid. [pause short]
+
+Mistake one: assuming every subscriber ran just because the delegate call didn't throw an exception. [pause short] Wrapping a direct delegate call in an outer try catch only tells you if the whole chain completed or failed early. [pause short] If observing every individual subscriber matters, drive Get Invocation List yourself. [pause short]
+
+Mistake two: mutating a shared delegate field from multiple threads without synchronization. [pause short] Exposing a public Action field and using plus equals concurrently across threads can silently drop subscribers under load. [pause short] Instead, make the field private, [pause short] create a lock object like private readonly object underscore lock equals new object, [pause short] and guard the plus equals operation inside a lock block. [pause short] Treat delegate fields like any other shared mutable state. [pause short]
+
+Mistake three: trying to make a custom delegate variant on a type parameter used in both directions. [pause short] Declaring public delegate T Transformer of in T taking T input won't compile. [pause short] T appears as both an input parameter and an output return type. [pause short] Just like with interfaces in the Variance lesson, [pause short] only mark a type parameter as out if it's strictly output, [pause short] and in if it's strictly input. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Reach for Get Invocation List and a manual per-subscriber loop whenever independent subscribers must not break each other, [pause short] such as notification fan-outs, plugin hooks, or audit chains. [pause short]
+
+Guard delegate fields with a lock, or use C sharp events, [pause short] whenever subscriptions happen across multiple threads. [pause short]
+
+Declare custom variant delegates using in or out when building reusable factory or handler delegates, [pause short] allowing callers to pass derived or base type arguments without casting. [pause short]
+
+And skip manual invocation loops for simple single-subscriber delegate calls where extra error isolation isn't needed. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Every delegate inherits from System dot Object, to System dot Delegate, to System dot Multicast Delegate, to your type. [pause short] Invocation is an unprotected sequential loop where one exception stops everything that follows. [pause short] Plus equals uses safe immutable delegate objects, but performs an unsafe field update unless locked. [pause short] And delegate variance applies the exact same output-is-covariant, input-is-contravariant rules from the Variance lesson to method signatures. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Every delegate type derives from System dot Multicast Delegate, System dot Delegate, and System dot Object. [pause short] An instance holds a target reference, a method pointer, and an invocation list. [pause short]
+
+An uncaught exception in any subscriber immediately stops the invocation loop, [pause short] preventing subsequent subscribers from running. [pause short]
+
+Use Get Invocation List with your own try catch loop to insulate independent subscribers from each other's failures. [pause short]
+
+Delegate instances are immutable, but field updates using plus equals are read-modify-write sequences that require synchronization in multithreaded code. [pause short]
+
+Delegates support generic variance: return types can be declared covariant with out, [pause short] and parameters can be declared contravariant with in, [pause short] enabling assignments like Func of Dog to Func of Animal without casting. [pause short]
+
+That's the end of this lesson on Advanced Delegates. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

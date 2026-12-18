@@ -1,0 +1,119 @@
+High CPU. [pause short] By the end of this lesson, you'll know how to tell the difference between a server that's busy because it's successful and one that's busy because of a bug, [pause short] and you'll learn how to use a tool called dot net dash trace to find the exact cause. [pause short]
+
+Imagine your server's CPU is pegged at one hundred percent. [pause short] If that's happening because real customers are hammering your service, [pause short] that's a success story. [pause short] But if it's happening because a loop is spinning on nothing, [pause short] that's a bug wearing the same costume. [pause short]
+
+In the Memory Leaks lesson, we saw that leaks have a quiet signature, [pause short] with memory climbing slowly over hours or days. [pause short] High CPU is the opposite. [pause short] It's loud, immediate, and visible on any dashboard within seconds. [pause short] When a CPU graph hits the ceiling, [pause short] requests start queuing up, [pause short] and your first reaction is usually to assume something's broken. [pause short]
+
+But sometimes, nothing's broken. [pause short] The CPU's at one hundred percent because the app's doing exactly what it's supposed to do, [pause short] just under more load than usual. [pause short] This lesson will help you distinguish between legitimate high CPU and pathological high CPU, [pause short] show you the bug patterns that cause the pathological kind, [pause short] and teach you how to use dot net dash trace to find the method that's burning all those cycles. [pause short] This tool is the production version of the sampling profiler concept we covered in the Profiling dot net Applications lesson. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] High CPU just means one or more processor cores are spending most of their time executing your code instead of sitting idle. [pause short] That fact alone doesn't tell you if there's a problem. [pause short] The real question is why the CPU's busy. [pause short] Is it doing useful work that needs to happen, [pause short] or wasted work that shouldn't be happening at all? [pause short]
+
+Now for the technical definition. [pause short] Legitimate high CPU is processor time spent on necessary computation. [pause short] This could be things like serializing real data, running business logic, or handling a spike in traffic. [pause short] Pathological high CPU is time spent on work that accomplishes nothing useful, [pause short] or does it in a way that's way too expensive. [pause short] Examples include a loop that spins instead of waiting, [pause short] a retry storm without any delay, [pause short] or a regular expression that's gone haywire on a specific input. [pause short] Both look identical on a basic percentage graph, [pause short] so you have to look inside the process to tell them apart. [pause short]
+
+Let's look at the differences. [pause short] Legitimate high CPU correlates with a real increase in traffic. [pause short] If you look at a flame graph, you'll see time spread across various necessary business logic methods. [pause short] It scales up with load and comes back down when the load drops. [pause short] The right response here is to scale out your servers or optimize a hot path, [pause short] as we discussed in the Profiling dot net Applications lesson. [pause short]
+
+Pathological high CPU often shows up even when useful throughput is flat or falling. [pause short] A flame graph will show time dominated by one narrow, suspicious method. [pause short] It can stay high even after traffic drops, [pause short] or appear without any traffic increase at all. [pause short] In this case, the only right response is fixing the bug. [pause short] Adding more servers won't help. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Just like we have a short list of leak patterns in the Memory Leaks lesson, [pause short] pathological high CPU usually comes from a few recurring suspects. [pause short]
+
+First, there are busy wait loops. [pause short] This is when code spins in a tight loop, [pause short] checking a condition over and over again, [pause short] instead of blocking or awaiting until the condition changes. [pause short]
+
+Second, we have retries without backoff. [pause short] As we saw in the Retries lesson, [pause short] this happens when you retry a failing operation immediately in a tight loop, [pause short] instead of adding a growing delay between attempts. [pause short]
+
+Third is catastrophic regex backtracking. [pause short] This happens when a regular expression pattern has nested, ambiguous repetitions. [pause short] On certain inputs, the time it takes to match can explode exponentially. [pause short]
+
+And fourth, excessive or needless serialization. [pause short] This is when you repeatedly serialize or parse the same large piece of data inside a hot loop, [pause short] when you could've just done it once and reused the result. [pause short]
+
+What ties these together is that none of them look like the CPU is broken. [pause short] It's just application code doing more work than it needs to. [pause short] Often, the code looks completely ordinary at a glance. [pause short] This is the same kind of trap the Deadlocks lesson warned about with sync over async. [pause short] The dangerous code doesn't look dangerous. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Here's the flow for moving from a high CPU alert to finding the cause. [pause short]
+
+Step one is to confirm and correlate using dot net dash counters. [pause short] Confirm the CPU percentage is actually elevated and sustained. [pause short] Then, check it against your traffic graph. [pause short] If CPU's high but throughput is flat or falling, [pause short] that's a strong signal that you're dealing with pathological CPU use. [pause short]
+
+Step two is to capture a CPU profile using dot net dash trace. [pause short] You'd use a command like dot net dash trace collect, [pause short] dash p followed by the process ID, [pause short] and dash dash duration set to thirty seconds. [pause short] This captures a sampled profile from the live process. [pause short] It uses the same low overhead approach from the Profiling dot net Applications lesson, [pause short] so it's safe to run in production. [pause short]
+
+Step three is to open the trace and read the flame graph. [pause short] You can use tools like Visual Studio's profiling tools, PerfView, or Speedscope. [pause short] In a flame graph, the width of the bars represents time. [pause short] The widest bars, especially near the top, are where the process is spending its cycles. [pause short]
+
+Step four is to follow the widest path to a specific method. [pause short] A legitimate workload's graph is usually spread across many business logic methods. [pause short] A pathological one is often dominated by one narrow, unexpected method, [pause short] like a regex match, a JSON serialize call, [pause short] or a tight loop with no I O in it. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Let's look at catastrophic regex backtracking. [pause short] This is a notorious pattern that's almost invisible if you just read the code. [pause short]
+
+Imagine a line of code where a variable called is valid equals Regex dot Is Match, [pause short] using the input and a pattern that looks for one or more groups of the letter a. [pause short] On most inputs, this is instant. [pause short] But on a carefully crafted input, [pause short] like a long string of a's ending with an X, [pause short] the engine tries an exponential number of ways to match before giving up. [pause short]
+
+You can fix this by rewriting the pattern to be non catastrophic. [pause short] Instead of nested groups, you'd use a simpler pattern that just looks for one or more a's. [pause short]
+
+Dot net also lets you cap how long a match attempt is allowed to run. [pause short] You can create a new Regex object and pass in a timeout, [pause short] such as five hundred milliseconds. [pause short] This turns a runaway match into a controlled failure [pause short] instead of a thread that pins the CPU. [pause short]
+
+The key here is that the buggy pattern and the fixed pattern behave exactly the same on ordinary input. [pause short] The difference only shows up on adversarial or unusually long input. [pause short] That's why these bugs often reach production, [pause short] because they pass every normal test case just fine. [pause short]
+
+[pause long] Real world example. [pause short]
+
+Imagine an A S P dot net Core API where the CPU climbs to one hundred percent across every instance. [pause short] This happens shortly after a deploy that added a new email validation rule to a minimal API endpoint, [pause short] which we covered in the Minimal APIs lesson. [pause short] Traffic hasn't changed, [pause short] so the triage framework from the Debugging Production Issues lesson flags the deploy as the cause. [pause short]
+
+A dot net dash trace capture, opened as a flame graph, shows over ninety percent of samples sitting inside a single call to Regex dot Is Match. [pause short] It turns out one customer is sending a slightly malformed email address in a batch import. [pause short] This triggers the catastrophic backtracking we just talked about. [pause short] Every request with that input pins a thread pool worker at one hundred percent for seconds. [pause short] Under enough concurrent requests, the whole service saturates. [pause short]
+
+Notice that more replicas, more cores, or bigger instances wouldn't help here. [pause short] None of that fixes a bug that gets exponentially worse with input length. [pause short] Only fixing the pattern does. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a car's tachometer pinned near the redline. [pause short] That alone doesn't tell you if the car's doing anything useful. [pause short] It could be climbing a steep hill at full power, [pause short] genuinely working hard and making progress. [pause short] That's legitimate high CPU. [pause short] Or, it could be stuck in a ditch with the wheels spinning uselessly in mud, [pause short] engine screaming, but going nowhere. [pause short] That's pathological high CPU. [pause short]
+
+From the dashboard, both look the same. [pause short] The only way to tell them apart is to look past the tachometer and see if the car's actually moving. [pause short] That's the equivalent of checking if throughput is climbing along with CPU. [pause short] Then, you pop the hood, which is like looking at a flame graph, [pause short] to see exactly which part of the engine is working and if that work is going anywhere. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Remember from the Profiling dot net Applications lesson how a sampling profiler works. [pause short] It interrupts the process hundreds of times per second and records the call stack. [pause short] This builds a statistical picture rather than recording every single call. [pause short]
+
+Dot net dash trace is the command line front end for this. [pause short] It captures sampled data from a live process via EventPipe, [pause short] which avoids the heavy overhead of an instrumentation profiler. [pause short]
+
+A flame graph is just that raw data rendered visually. [pause short] The width of each frame is proportional to how many samples included that method. [pause short] Stacking them vertically shows the call chain. [pause short] So, the widest bar at the very top of a tall stack is where the cycles are actually going. [pause short] This helps you distinguish self time, [pause short] which is the method's own code, [pause short] from total time, [pause short] which includes everything that method called. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, some people think high CPU always means they need bigger or more servers. [pause short] Scaling helps with legitimate high CPU under real load. [pause short] But it does nothing for pathological high CPU. [pause short] In fact, it can hide the bug, [pause short] because more replicas just mean more instances burning cycles on the same wasted work, [pause short] which just increases your cost. [pause short]
+
+Second, don't confuse this with deadlocks. [pause short] As you'll see in the Deadlocks and Thread Pool Starvation lessons, [pause short] a genuine deadlock shows threads permanently blocked. [pause short] CPU usage for those threads sits near zero, not high. [pause short] High CPU and a hang from blocked threads are opposite symptoms, [pause short] even though both make the app feel stuck to the user. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is retrying a failing call in a tight loop with no backoff. [pause short] If you wrap a call in a retry loop that fires again immediately, [pause short] a real outage can turn one failing dependency into a CPU and network storm across every instance. [pause short] You should use exponential backoff, [pause short] as we discussed in the Retries lesson, [pause short] and pair it with a circuit breaker, [pause short] which we cover in the Circuit Breakers lesson. [pause short]
+
+The second mistake is writing a busy wait loop instead of actually waiting. [pause short] This is when you poll a flag in a tight while loop with no delay, [pause short] burning a whole core just to notice a change. [pause short] Instead, use a real waiting primitive, [pause short] like an await on a task, [pause short] a semaphore slim, [pause short] or a channel, [pause short] as described in the Channels lesson. [pause short] These release the thread while nothing has changed. [pause short]
+
+The third mistake is shipping a hand written regex pattern with nested, ambiguous quantifiers without testing it against adversarial input. [pause short] A pattern might work fine on normal tests but explode on a malicious string. [pause short] Avoid nested repetition, [pause short] set a matching timeout for untrusted input, [pause short] and test your validators against long, adversarial strings, [pause short] not just the happy path. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Whenever a CPU metric is sustained and elevated, [pause short] reach for dot net dash trace to find out if the work is real or wasted. [pause short] Always correlate against a throughput graph first. [pause short] High CPU that tracks real load is a scaling conversation. [pause short] High CPU with flat load is a bug hunt. [pause short]
+
+This isn't the right approach if threads are sitting idle and requests are hanging with near zero CPU. [pause short] That's a deadlock, [pause short] which we'll cover in the Deadlocks and Deadlocks lesson, [pause short] or thread pool starvation, [pause short] which we'll cover in the Thread Pool Starvation lesson. [pause short]
+
+Here's a rule of thumb. [pause short] If a flame graph shows time spread broadly across business logic, [pause short] you're probably looking at legitimate load. [pause short] Consider scaling or the optimization workflow from the Profiling dot net Applications lesson. [pause short] If it shows a single narrow method dominating the graph, [pause short] especially one that doesn't relate to traffic, [pause short] you've found a bug. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Legitimate high CPU is like a tachometer being high because the car's climbing a real hill. [pause short] Pathological high CPU is like the tachometer being high because the wheels are spinning in mud, [pause short] going nowhere. [pause short]
+
+To diagnose it, correlate CPU percentage against throughput using dot net dash counters. [pause short] Then capture a sampled profile using dot net dash trace. [pause short] Read the flame graph, [pause short] and look for a narrow, dominant method. [pause short] And remember, a genuine deadlock or thread pool starvation looks like the opposite of this, [pause short] with near zero CPU and idle or blocked threads. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+High CPU is just a symptom. [pause short] Legitimate high CPU tracks real load, [pause short] while pathological high CPU is wasted work from a bug. [pause short] They look the same on a percentage graph, [pause short] so you must correlate with throughput and look inside the process. [pause short]
+
+The usual pathological causes are busy wait loops, [pause short] retries without backoff, [pause short] catastrophic regex backtracking, [pause short] and needless serialization. [pause short]
+
+The tool dot net dash trace captures a sampled CPU profile from a live process, [pause short] and a flame graph makes the dominant method visible at a glance. [pause short]
+
+Scaling fixes legitimate load, [pause short] but it does nothing for pathological bugs. [pause short] It only masks the symptom while the bug ships to every new instance. [pause short]
+
+Finally, remember that deadlocks and thread pool starvation have the opposite signature, [pause short] with near zero CPU and blocked threads, [pause short] which is where the next two lessons pick up. [pause short]
+
+That's the end of this lesson on High CPU. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

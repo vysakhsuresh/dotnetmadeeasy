@@ -1,0 +1,97 @@
+Order Flow database. [pause short] By the end of this lesson, you'll know how to bring together the repository pattern, query optimization, and connection management for a real application. [pause short]
+
+In previous lessons, you've looked at the repository pattern, query optimization, and connection pooling as separate tools. [pause short] But a real app like Order Flow needs all three working together on the same tables at the same time. [pause short]
+
+When you looked at clean architecture, you saw that the interface for the order repository lives in the domain layer, while the actual implementation lives in the infrastructure layer. [pause short] But back then, we left the interior details empty. [pause short] We're closing that gap now. [pause short] We'll apply everything we've learned to Order Flow's four tables and its two main ways of using data: the fast checkout write and the wide, read-heavy order queries. [pause short]
+
+[pause long] What is it? [pause short]
+
+Order Flow's database structure is built around four tables. [pause short] These map directly to the entities we designed in earlier lessons. [pause short]
+
+First, there's the Customers table, which stores the I D, email, and name. [pause short] One customer can have many orders. [pause short] Second, there's the Products table, with the I D, name, price, and stock quantity. [pause short] One product can appear in many order items. [pause short] Third is the Orders table, which has the I D, a foreign key for the customer I D, the status, and the time it was placed in U T C. [pause short] One order can have many order items. [pause short] And finally, the Order Items table acts as the link between an order and a product, storing the I D, order I D, product I D, quantity, and the unit price at the time of purchase. [pause short]
+
+Instead of one giant, generic repository for everything, Order Flow uses three narrow, specific repositories: one for orders, one for products, and one for customers. [pause short] This lets each one handle its own unique needs. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Order Flow has two ways of using data that pull in opposite directions. [pause short] Placing an order needs to be narrow and fast. [pause short] You're just inserting one order row and a few item rows. [pause short] We need E F Core to track these so it can save them together. [pause short]
+
+On the other hand, showing an order's detail page needs to be wide and read-only. [pause short] You need the order, its items, and the name of each product. [pause short] None of this will ever be changed or saved back. [pause short] A single generic repository can't do both of these well at the same time. [pause short] That's why the order repository has distinct methods for each job, rather than one generic find method that everyone has to twist to fit. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at these two paths and their different priorities. [pause short]
+
+The write path is for placing an order. [pause short] It uses tracked entities so E F Core can detect and save the new data. [pause short] It's narrow, meaning it doesn't pull in unrelated data. [pause short] It runs inside a single D B context lifetime that lasts for one request. [pause short] And it's very sensitive to connection pool problems when lots of people are checking out at once. [pause short]
+
+The read path is for order details and catalog listings. [pause short] It uses as no tracking because nothing is being saved. [pause short] It's wide, using include to get related data, but it's carefully shaped to avoid accidental extra queries. [pause short] The catalog listing is read much more often than it's written, which is something we'll handle in the caching lesson. [pause short] And the order detail read touches three tables at once, making it a great candidate for as split query. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's see how we move from the general repository idea to the actual methods in Order Flow. [pause short]
+
+Step one. [pause short] The order repository interface declares exactly what the app needs, with nothing generic. [pause short] Instead of get all, it has add async for the write path, get by id with items async for reading details, and get by customer id async for a customer's history. [pause short]
+
+Step two. [pause short] The write method stays tracked and narrow. [pause short] Add async adds exactly the new order data that E F Core needs to insert. [pause short] It doesn't use include or as no tracking because this data is meant to be saved. [pause short]
+
+Step three. [pause short] The detail read uses as split query to avoid a cartesian product. [pause short] When an order has several items and each item has a product, a single join can multiply the rows and slow things down. [pause short] As split query sends separate, focused queries instead. [pause short]
+
+Step four. [pause short] The connection pool is sized against the real number of database operations happening at once, not just the number of requests. [pause short] Order Flow's checkout usually does one or two short database tasks per request. [pause short] We set the max pool size against that real number so we don't waste resources. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the code in the infrastructure layer. [pause short] We have an Order Flow D B context that includes D B sets for Customers, Products, Orders, and Order Items. [pause short]
+
+The I Order repository interface lives in the domain layer. [pause short] It's narrow and specific to orders. [pause short] It has three methods: add async, get by id with items async, and get by customer id async. [pause short]
+
+The implementation, called E F Order repository, uses the D B context. [pause short] For the write path, add async adds the order to the D B set. [pause short] For the read path, get by id with items async uses as no tracking, includes the items and their products, and uses as split query before finding the right order. [pause short] The method to get orders by customer I D also uses as no tracking and a simple where clause. [pause short]
+
+This shows two different ways of using E F Core in the same repository. [pause short] Add async stays tracked because it's for saving. [pause short] The read methods are untracked and split because they're read-only and touch multiple tables. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Imagine Order Flow expects five hundred people to use the site at the same time. [pause short] You might think you need a connection pool of five hundred, but that's usually way too high. [pause short] Most of those people are just looking at the catalog, which comes from a cache, or checking an order status. [pause short] Only a few are actually talking to the database at any single moment. [pause short]
+
+In the app settings file, we size the pool against those real, mid-flight operations. [pause short] We might set the min pool size to ten and the max pool size to one hundred and fifty. [pause short]
+
+In the program dot C S file, we use add D B context to set things up. [pause short] We don't use add D B context pool yet. [pause short] Even though it's low risk here, we only use it if we've measured a real need for it. [pause short] Add D B context is the best place to start. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a mail room with two different counters. [pause short] The drop-off counter is fast and narrow. [pause short] You hand over exactly one package, get a receipt, and you're done. [pause short] The pickup counter is wider. [pause short] Someone might ask for all the mail addressed to them, sorted out, with related paperwork attached. [pause short]
+
+You wouldn't staff both counters the same way, or force everyone to use the same single window. [pause short] The add async method is like the drop-off counter. [pause short] The get by id with items async method is like the pickup counter. [pause short] It's the same mail room, but with two counters built for specific jobs. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why the order detail read specifically needs as split query. [pause short] If you have an order with three items and each item points to a product, a single query with joins across three tables will repeat the order's information for every single item row. [pause short] This is called a cartesian product, and it's a waste of data. [pause short]
+
+As split query sends one query for the order, a second for its items, and a third for the products. [pause short] There are no duplicated columns and no row multiplication. [pause short] It costs a little more because it's not a single trip to the database, but it's worth it because the read is small and read-only. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, wouldn't one generic repository have been simpler for these four tables? [pause short] It might be simpler to write at first, but it's harder to keep it doing the right thing. [pause short] Orders need split queries and customer filters, while products might need caching and no includes at all. [pause short] If you use a generic interface, you'll eventually end up bolting on specific methods anyway, or leaking database logic back out to the rest of your app. [pause short] Three narrow interfaces avoid that mess from the start. [pause short]
+
+Second, does as split query fix the N plus one problem? [pause short] No, it solves a different problem. [pause short] N plus one happens when you don't use eager loading and end up with a loop that queries once for every row. [pause short] We already fixed that by using include. [pause short] As split query is there to fix the cost of a single wide join that repeats data. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using as no tracking on the checkout write path just to be consistent. [pause short] If you do this on a new order before saving, E F Core won't know it needs to insert anything. [pause short] Only the read paths should be untracked. [pause short]
+
+The second mistake is sizing the max pool size based on the number of users. [pause short] If you set it to five hundred just because you have five hundred users, you're overshooting what's needed and might overwhelm your database server. [pause short] You should measure the actual database operations and size it against that. [pause short]
+
+The third mistake is letting the order repository grow a generic find method just in case you need it later. [pause short] This leads back into the trap of leaking database logic. [pause short] It's better to add a precisely named method, like get cancelled orders, only when you actually have a real need for it. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Narrow, specific repositories pay off when different parts of your app need different query shapes. [pause short] As split query is worth the cost when you're including more than one collection at a time. [pause short] And connection pool tuning only really matters once you have real load to measure. [pause short] A good rule of thumb is to let the real query decide the repository's method name, never the other way around. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+We have four tables for customers, products, orders, and items. [pause short] We have three narrow repositories that are specific to those entities. [pause short] The write path is tracked and narrow for saving. [pause short] The read path is untracked and split for speed. [pause short] And the connection pool is sized for real database work. [pause short] These repositories live in the infrastructure layer, implementing interfaces that the domain layer owns. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Order Flow uses four tables and three specific repositories rather than one generic one. [pause short] The write path for placing an order stays tracked, while the read path for history and details uses as no tracking and as split query to stay efficient. [pause short] We size the connection pool based on real database work, not just the number of users. [pause short] We start with the standard add D B context and only optimize it later if we need to. [pause short] This setup is the foundation for the caching and background processing we'll look at in future lessons. [pause short]
+
+That's the end of this lesson on the Order Flow database. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

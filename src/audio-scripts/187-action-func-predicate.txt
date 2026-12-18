@@ -1,0 +1,147 @@
+Action, Func, and Predicate. [pause short] By the end of this lesson, you'll know how Action, Func, and Predicate are actually declared inside the Base Class Library, [pause short] why their parameters stop at sixteen, [pause short] and what passing a lambda actually costs in memory. [pause short]
+
+You've used Action and Func in every lesson since the Action lesson. [pause short] By now, Action of T and Func of T and TResult are second nature. [pause short] You reach for them without thinking, [pause short] just like you reach for List of T. [pause short] But that familiarity is why taking a closer look is worth your time. [pause short] The details you skipped over earlier explain three things every experienced dot net developer is expected to know cold. [pause short] Why Func of Dog assigns to Func of Animal. [pause short] Why nobody writes Action with seventeen parameters. [pause short] And why passing a lambda isn't actually a free operation. [pause short] None of this changes how you write daily code. [pause short] It changes how precisely you can explain what your code costs, [pause short] and why it's shaped the way it's shaped. [pause short]
+
+[pause long] What is it? [pause short]
+
+Let's start with the simple explanation. [pause short] There's no special language feature called Action or Func. [pause short] They're ordinary generic delegate types, [pause short] using the exact same delegate keyword mechanism you met in the Custom Delegates lesson. [pause short] Microsoft wrote them once and shipped them inside System dot Private dot CoreLib, [pause short] which is the assembly at the core of the Base Class Library. [pause short] Nothing about them is more privileged than a delegate type you declare yourself. [pause short]
+
+Now let's look at the technical definition and their real declarations. [pause short] Here's how Action, Func, and Predicate are declared inside the dot net source code, complete with variance annotations. [pause short]
+
+In the System namespace, Microsoft declared a non-generic delegate called Action that returns void and takes no parameters. [pause short] Then Action of in T, taking one parameter of type T. [pause short] Then Action of in T1 and in T2, taking two parameters. [pause short] This pattern continues all the way up to Action with sixteen type parameters. [pause short]
+
+For Func, Microsoft declared Func of out TResult, taking no parameters and returning TResult. [pause short] Then Func of in T and out TResult, taking one input parameter and returning TResult. [pause short] Then Func of in T1, in T2, and out TResult, taking two inputs and returning TResult. [pause short] This pattern continues up to Func with sixteen input parameters and one return type. [pause short] Finally, Predicate of in T takes a parameter of type T and returns a bool. [pause short]
+
+Notice the in and out keywords. [pause short] That's not a simplification for this lesson, [pause short] it's the literal shape of these declarations inside System dot Private dot CoreLib. [pause short] Every input parameter type is marked with in, [pause short] which means contravariant. [pause short] Func's return type is marked with out, [pause short] which means covariant. [pause short] This is precisely the mechanism shown in the Advanced Delegates lesson with custom producer and consumer delegates. [pause short] Action, Func, and Predicate are variant delegates, [pause short] using the exact rules from the Variance lesson. [pause short]
+
+First, let me explain in T, which is contravariant. [pause short] It applies to every parameter type on Action and Func. [pause short] A handler for a less derived type can substitute for one expecting a more derived type. [pause short] That's why an Action of Animal can be assigned to an Action of Dog. [pause short]
+
+Next, let's look at out TResult, which is covariant. [pause short] It applies only to Func's return type, because Action has no return type to vary. [pause short] A factory for a more derived type can substitute for one expecting a less derived type. [pause short] That's why a Func of Dog can be assigned to a Func of Animal. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problems that shaped how Action and Func behave. [pause short] Two separate design pressures shaped how Action and Func work in practice. [pause short]
+
+First, arity has to stop somewhere. [pause short] In C sharp and dot net, generics are resolved per arity. [pause short] That means Func of T1 and TResult, and Func of T1, T2, and TResult, are entirely separate generic type definitions, [pause short] not one flexible type with a variable number of parameters. [pause short] Every arity the Base Class Library wants to support has to be hand-declared and shipped. [pause short]
+
+Second, a delegate is a real object. [pause short] Assigning a lambda to a Func or Action variable isn't free. [pause short] It constructs an actual object on the managed heap, [pause short] just like creating a new instance of any class. [pause short] As you learned in the garbage collection lessons back in Advanced Part One, [pause short] heap allocation is fast, but it's never zero cost. [pause short]
+
+Here's the solution Microsoft chose. [pause short] Microsoft drew the line at sixteen type parameters for input parameters, [pause short] making seventeen total for Func when you count the return type, [pause short] and stopped there. [pause short] That choice wasn't arbitrary. [pause short] A method needing more than sixteen parameters is almost always a sign that the design itself needs fixing, [pause short] not that the delegate family needs to grow. [pause short]
+
+Rather than pretend lambdas are magically free, [pause short] dot net is explicit in its allocation profiling tools and runtime behavior about when a lambda allocates and when it doesn't. [pause short] That's what the Lambda Internals lesson covers in full. [pause short]
+
+Here's the key insight. [pause short] Action and Func aren't an unlimited, free abstraction. [pause short] They're a deliberately bounded family of ordinary heap-allocating delegate types. [pause short] Both of those facts are design decisions with real, learnable reasons behind them, [pause short] not accidental quirks. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at the big picture and compare what you learned earlier with what we're covering now. [pause short]
+
+First, what are they? [pause short] The beginner answer was that they're built-in delegate types. [pause short] Now you know they're ordinary generic delegates, declared with real in and out variance inside System dot Private dot CoreLib. [pause short]
+
+Second, why stop at sixteen parameters? [pause short] That wasn't covered earlier. [pause short] Now you know each generic arity requires its own type definition, [pause short] and taking more than a handful of parameters is a design smell anyway. [pause short]
+
+Third, does assigning a lambda cost anything? [pause short] That wasn't covered earlier either. [pause short] Now you know it allocates a delegate object on the heap, [pause short] and sometimes a second object called a closure as well. [pause short]
+
+[pause long] How it works. [pause short]
+
+Now let me trace how a lambda becomes an allocation step by step. [pause short]
+
+Step one: You write a lambda where a Func or Action is expected. [pause short] For example, items dot Where, passing x arrow x dot Price greater than threshold. [pause short]
+
+Step two: The compiler target-types the lambda to Func of Item and bool. [pause short] It checks the lambda's parameter and body against the signature of Func of Item and bool, [pause short] matching one input parameter and one boolean return value. [pause short]
+
+Step three: A real delegate object is created on the heap. [pause short] Just like any object, this delegate instance needs memory. [pause short] It holds a target object and a method pointer, as explained back in the Delegates lesson. [pause short] Because x arrow x dot Price greater than threshold reads the outer variable threshold, [pause short] the compiler also needs a place to store that captured variable. [pause short] As covered in the Lambda Internals lesson, [pause short] that usually causes a second allocation for a closure object. [pause short]
+
+Step four: The delegate is invoked, once per element. [pause short] The Where method calls the Func of Item and bool once for each item in the collection. [pause short] The allocation already happened once up front when the lambda was created, not on every call. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at a simple example that demonstrates variance directly in code. [pause short]
+
+We have a base class called Animal with a Name property returning Animal, [pause short] and a derived class Dog that overrides Name to return Dog. [pause short]
+
+In Program dot Main, we start with covariance on Func. [pause short] We create a dogFactory of type Func of Dog that creates a new Dog. [pause short] Then we assign dogFactory to a variable called animalFactory of type Func of Animal, without any cast. [pause short] Calling animalFactory dot Name prints Dog on the console. [pause short]
+
+Next, we see contravariance on Action. [pause short] We create announceAnimal of type Action of Animal that prints An animal, followed by the animal's name. [pause short] Then we assign announceAnimal to a variable called announceDog of type Action of Dog, again with no cast needed. [pause short] Calling announceDog with a new Dog prints An animal colon Dog. [pause short]
+
+Neither assignment needs a cast, [pause short] because the compiler checks the exact in and out annotations from Action and Func's declarations. [pause short] This isn't special treatment, [pause short] it's standard generic delegate variance at work. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let me show you a real-world example in a shipping calculator service. [pause short]
+
+We have a class called ShippingQuote with a decimal Amount property. [pause short] We also have ExpressShippingQuote, which inherits from ShippingQuote and adds a GuaranteedByUtc date property. [pause short]
+
+The ShippingCalculator class has a Calculate method that accepts any Func of ShippingQuote called quoteFactory, [pause short] and calls it to return a ShippingQuote. [pause short]
+
+In Main, we create a ShippingCalculator instance. [pause short] Then we build an expressFactory of type Func of ExpressShippingQuote, which returns a new ExpressShippingQuote with an amount of twenty-four ninety-nine and a guarantee date for tomorrow. [pause short]
+
+We pass expressFactory directly into calculator dot Calculate. [pause short] This compiles without a cast because Func of out TResult is covariant, [pause short] allowing a Func of ExpressShippingQuote to stand in for a Func of ShippingQuote. [pause short] Finally, we print the quote amount. [pause short]
+
+ShippingCalculator dot Calculate was written once using the base ShippingQuote type. [pause short] It never needs to change to accept more specific quote factories, [pause short] showing the exact same benefit variance gives you for interfaces, now applied to an everyday Func signature. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Let's use an analogy to picture this clearly. [pause short]
+
+Action and Func are like a standard socket set. [pause short] You get a fixed set of standard sizes, manufactured once and shipped everywhere, [pause short] which fits the vast majority of bolts you'll ever encounter. [pause short] Past a certain size, no toolmaker keeps making bigger sockets forever. [pause short] If you need something that large, the real fix is a different tool, like a parameter object, not a larger socket. [pause short]
+
+And reaching into the toolbox to pick up a socket takes a moment. [pause short] Assigning a lambda to Func or Action is the same. [pause short] It's fast and routine, [pause short] but it's not instantaneous or free, [pause short] because you're still creating a real object in memory. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Now let me explain what happens under the hood with arity and allocation costs. [pause short]
+
+First, why sixteen parameters specifically. [pause short] Generics in C sharp and dot net are resolved by exact arity. [pause short] The runtime sees Func with one parameter, Func with two parameters, and Func with three parameters as completely separate type definitions inside metadata. [pause short] The Base Class Library team had to physically write, compile, and ship each arity as its own declaration. [pause short] Sixteen parameters was chosen as a generous practical ceiling, [pause short] far beyond what almost any real method needs. [pause short] You can still declare custom delegates with more parameters if you want, [pause short] but sixteen is where the built-in family stops. [pause short] If a method seems to need more than a few parameters, [pause short] that's a strong signal to introduce a parameter object, like a small record or class, [pause short] instead of adding more positional parameters. [pause short]
+
+Second, what assigning a lambda actually allocates. [pause short] A delegate value, whether created from a method group like Func of int and int f equals Square, [pause short] or a lambda like Func of int and int f equals x arrow x times x, [pause short] is a real object derived from MulticastDelegate. [pause short] Creating it requires a heap allocation, just like calling new. [pause short] If the lambda captures a variable from outside its scope, [pause short] the compiler creates a second object called a closure to store that captured state. [pause short] That allows the lambda to access the variable even after the surrounding method finishes. [pause short] A lambda that captures nothing is the cheapest case. [pause short] The compiler can create a single delegate instance once, cache it, and reuse it every time. [pause short]
+
+Third, why this matters concretely. [pause short] As you learned in the garbage collection and performance lessons back in Advanced Part One, [pause short] Generation zero heap allocation is very fast, but it isn't free. [pause short] Every allocated object must eventually be traced and cleaned up by the garbage collector. [pause short] If you call a method that takes a Func inside a fast loop, [pause short] and pass a capturing lambda on every iteration, [pause short] you pay an allocation cost on every single turn of the loop. [pause short] That can show up as a real performance bottleneck in allocation profilers. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let me clear up three common points of confusion. [pause short]
+
+First, could Action be marked with out for consistency? [pause short] No. Every type parameter on Action is marked in because they're all input parameters. [pause short] Action always returns void, so there's no return type to mark with out. [pause short] This isn't an oversight, [pause short] it directly follows from what Action is designed to do. [pause short]
+
+Second, are all sixteen arities equally common? [pause short] No. In real-world code, almost all Action and Func usage uses zero, one, or two type parameters. [pause short] The higher arities exist for completeness and rare edge cases. [pause short] Their existence doesn't mean you should reach for eight type parameters in normal designs. [pause short]
+
+Third, does a method group avoid allocation compared to a lambda? [pause short] No, both allocate a delegate object. [pause short] Writing Func of int and int f equals Square, [pause short] and writing Func of int and int f equals x arrow x times x, [pause short] both construct a delegate instance. [pause short] The real difference for allocation is whether the lambda captures variables, [pause short] and whether the runtime can cache the delegate. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Now let's look at common mistakes to avoid. [pause short]
+
+The first mistake is reaching for a high-arity Func or Action instead of a parameter object. [pause short] Writing a Func with six input parameters and a return type is valid C sharp, [pause short] but it's unreadable at call sites and signals a poor design. [pause short] Instead, group related inputs into a small record or class, [pause short] turning it into a clean Func taking one request object and returning a result. [pause short]
+
+The second mistake is allocating a capturing lambda inside a tight loop when it could be moved outside. [pause short] On the page, you'll see a loop where a lambda checking an item I D is created on every iteration, [pause short] allocating a new delegate and closure every single time. [pause short] If the logic doesn't change per iteration, [pause short] build the delegate once outside the loop and reuse it. [pause short] When capturing a per-iteration value is truly necessary, [pause short] the allocation may be unavoidable, [pause short] but don't allocate inside loops needlessly. [pause short]
+
+The third mistake is assuming variance works on generic classes like List of T, just because it works on Func and Action. [pause short] You cannot assign a List of Dog to a List of Animal variable. [pause short] As you learned in the Variance lesson, [pause short] variance applies only to generic interfaces and delegates. [pause short] List of T is a class with read and write access, so it's always invariant. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+When should you keep these details in mind? [pause short]
+
+Use variance intentionally when designing A P Is that accept factories or handlers, [pause short] allowing callers to pass more specific or broader delegates without extra adapter code. [pause short]
+
+Reach for a parameter object as soon as a delegate signature grows past two or three type parameters. [pause short]
+
+Be allocation conscious inside tight loops or high-frequency code paths, [pause short] moving non-changing lambdas outside loops and preferring non-capturing lambdas. [pause short]
+
+At the same time, don't over-optimize delegate allocation in regular, low-frequency code. [pause short] The goal is knowing where the memory cost lives, not eliminating it everywhere. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+In Action of in T, every parameter is contravariant. [pause short] In Func of in T and out TResult, parameters are contravariant and the result is covariant. [pause short] It's a fixed family, not an unlimited one. Past a few parameters, redesign your data instead of adding parameters. [pause short] And a lambda assigned to a delegate is a real object in memory, not free syntax, [pause short] and sometimes two objects if it captures outside variables. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Action of in T and Func of in T and out TResult are the literal declarations inside the Base Class Library. [pause short] Parameters are contravariant, and Func's result is covariant, following the exact rules from the Variance lesson. [pause short]
+
+The family stops at sixteen type parameters because generic types in dot net are defined per arity, [pause short] and signatures with many parameters are better refactored into parameter objects. [pause short]
+
+Assigning a lambda or method group to Action or Func allocates a real delegate object on the heap, [pause short] and capturing variables adds a closure allocation as well. [pause short]
+
+This connects directly to garbage collection in dot net. [pause short] Memory allocation is fast, but passing capturing lambdas inside tight loops creates real G C work. [pause short]
+
+That's the end of this lesson on Action, Func, and Predicate. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

@@ -1,0 +1,117 @@
+Logging. [pause short] This lesson is about what your application actually says when it talks to the logs, and what it knows better than to say at all. [pause short]
+
+You've already learned how to use the logger in the previous Logging lesson. [pause short] This time, we're looking at the Order Flow system. [pause short] On a good day, an order touches five different services as it moves through the pipeline. [pause short] On a bad day, that system needs to be able to explain exactly what went wrong. [pause short]
+
+We've spent the last several lessons building the skeleton of Order Flow. [pause short] You've seen Clean Architecture layering in the lessons on Designing Enterprise Apps and Clean Architecture. [pause short] You've seen J W T authentication in the Authentication lesson. [pause short] We added an E F Core database in the Database lesson, and a distributed cache in the Caching lesson. [pause short] Then, we added background services for payments and shipping in the Background Processing lesson, and a Kafka messaging pipeline in the Messaging lesson. [pause short]
+
+That's a real, working system now, with five pieces working together. [pause short] The next few lessons won't add new pieces. [pause short] Instead, they're going to make the system you've already built observable, testable, and ready for the real world. [pause short] It's the difference between a program that only works on your own machine and one that you can prove works in production. [pause short]
+
+We're starting with logging. [pause short] We won't re-explain the I Logger interface or log levels here. [pause short] Instead, you'll walk through the actual order pipeline, stage by stage. [pause short] You'll decide exactly what gets logged at each hop, what level of importance it has, and what should never be logged at all. [pause short]
+
+[pause long] What is it? [pause short]
+
+Applied logging for Order Flow is the process of making deliberate choices for every stage an order passes through. [pause short] Whether it's an A P I request, a validation step, or a notification email, you need to pick one specific thing worth logging and the right severity for that event. [pause short] You'll use the same mechanics you learned in the first Logging lesson, but you'll apply them with a strategy. [pause short] It also means drawing a hard, clear line around what your logs are never allowed to contain. [pause short]
+
+If we look at the technical side, this strategy uses a structured logger. [pause short] The moment an order enters the pipeline, we start a scope using the Begin Scope method. [pause short] This scope carries the Order I D. [pause short] This is powerful because every log line that follows, across all five services, will carry that same ID. [pause short] Even when the order moves across a Kafka message topic, we can correlate the logs back to that one order without having to pass the ID manually into every single method. [pause short]
+
+Each stage logs at a level that matches what happened. [pause short] We use Information for things we expect to happen, Warning for things that are a bit odd but can be fixed, and Error for failures that need a human to look at them. [pause short] We also enforce a strict denylist. [pause short] Credit card numbers, C V V codes, raw payment tokens, and passwords are never allowed in the logs. [pause short] We ensure this by never passing those fields into a log call in the first place. [pause short] We don't try to scrub them out later, we just don't let them in. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Before we built the messaging pipeline, a broken checkout was easier to find because you only had to look at one service. [pause short] Now, an order lives across five different pieces. [pause short] There's the A P I that accepted it, the background publisher that sent it to the queue, and three separate consumers that react to it later. [pause short] If each service just logs whatever it wants without a shared plan, finding out why an order never shipped becomes a nightmare. [pause short] It's like a scavenger hunt across five different sets of logs that don't seem to belong to the same story. [pause short]
+
+The solution is to have one correlated story that's told on purpose. [pause short] By using structured templates, the Order I D becomes a real, queryable field instead of just being a word buried in a sentence. [pause short] When you apply this across all five services, a support ticket about one specific order becomes easy to handle. [pause short] You can run one query to show every log line with that Order I D across every service. [pause short] You don't have to guess how different teams phrased things, the ID connects everything. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Let's look at the whole pipeline from the Database lesson through to the Messaging lesson, and see the logging decisions for each stage. [pause short]
+
+First, the A P I receives a checkout request. [pause short] The J W T authentication has already checked who the caller is. [pause short] At this stage, we log that the order was received, along with the Customer I D and the item count. [pause short] This is an Information level log. [pause short]
+
+Second, the Order Service saves the order and its items to the database. [pause short] We log that the order was persisted and what Order I D was assigned. [pause short] This is also Information. [pause short]
+
+Third, an outbox row is committed in the same transaction. [pause short] We log that an outbox message was queued for the Order Placed event. [pause short] Since this is a very frequent internal step, we log it at the Debug level. [pause short]
+
+Fourth, the background publisher ships that outbox row to Kafka. [pause short] We log that the event was published, along with the topic, the partition, and the offset. [pause short] This is Information. [pause short]
+
+Fifth, the Payment Service consumes the message and charges the customer. [pause short] We log that a charge was attempted. [pause short] If it succeeds, that's Information. [pause short] If the card is declined, it might be retryable, so we log that as a Warning. [pause short] If the payment gateway is completely unreachable, that's an Error. [pause short]
+
+Sixth, the Inventory Service reserves the stock. [pause short] We log that stock was reserved at the Information level. [pause short] If there isn't enough stock for an item, we log that as a Warning. [pause short]
+
+Seventh, the Shipping Service schedules the shipment with a carrier. [pause short] We log that the shipment was scheduled at the Information level. [pause short]
+
+Eighth, the Notification Service emails the customer. [pause short] We log that the confirmation email was sent as Information. [pause short] If the send fails but will be retried, we log that as a Warning. [pause short]
+
+You can see the pattern here. [pause short] The happy path is Information. [pause short] A problem that can be recovered from is a Warning. [pause short] A failure that needs a person to step in is an Error. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's follow one Order I D as it travels across those five services. [pause short]
+
+In step one, the Order Service opens a scope the very second the order is created. [pause short] It uses a using statement with logger dot Begin Scope. [pause short] It passes in a template with the Order I D. [pause short] From that point on, every log line in that request automatically carries that ID. [pause short] You don't have to type it again. [pause short]
+
+In step two, the Order Placed event is sent. [pause short] A log scope can't travel across a Kafka topic because that's a boundary between different processes. [pause short] So, the event itself carries the Order I D as a plain field. [pause short]
+
+In step three, the other services like Payment, Inventory, and Shipping receive the message. [pause short] These are four independent processes with four separate log streams. [pause short] But the instant each one reads the message, it re-opens the scope using that same Order I D. [pause short]
+
+In step four, we use a centralized log tool to query the data. [pause short] Because every service used the same ID and the same field name, we can reconstruct the whole story in order. [pause short] We see the order placed, charged, stock reserved, shipped, and notified, even though different programs wrote those lines. [pause short]
+
+[pause long] Simple example. [pause short]
+
+On the page, there's a code example for a Payment Service. [pause short] The class takes a payment gateway and a logger in its constructor. [pause short] Inside the Charge Async method, the first thing it does is open a scope with the Order I D from the event. [pause short]
+
+Then, it logs an Information message saying it's charging a specific amount for the order. [pause short] There's a very important comment here: never log the card number, the C V V, or the raw gateway token. [pause short] You should only log an identifier that the gateway itself says is safe to show. [pause short]
+
+Next, the code calls the gateway to charge the payment. [pause short] It then checks the result. [pause short] If it succeeded, it logs an Information message with a gateway reference number. [pause short] If it was declined but can be retried, it logs a Warning with the reason. [pause short] If it's a permanent failure, it logs an Error. [pause short]
+
+This shows that the scope makes the Order I D free for every line in the method. [pause short] The log level depends on what actually happened, and the sensitive card data never even enters a log call. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+In the lesson on Production Incident Analysis, we talked about a checkout A P I that was timing out. [pause short] We found out it was because of a missing line of code that caused too many database queries. [pause short] That investigation was hard and needed special tools. [pause short]
+
+Applied logging helps you find those problems much faster. [pause short] If the Order Service logs that an order was saved, and the next line from the Payment Service doesn't show up for several seconds, you can see that gap immediately in the logs. [pause short] You'll know exactly where the delay is happening before you even look at a profiler. [pause short] Good logging is the first and cheapest signal that something is worth investigating. [pause short]
+
+[pause long] Analogy. [pause short]
+
+Think of a package tracking number. [pause short] As a box moves through a courier network, it goes through a sorting facility, a hub, a truck, and finally your front door. [pause short] Those are four different places with four different systems. [pause short]
+
+Tracking works because every single scan is tagged with that same tracking number. [pause short] When you search for that number, the system pulls all those separate notes together into one journey. [pause short] Our Order I D is that tracking number. [pause short] It's the correlation that makes five separate logs read like one single story. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Some people think they can just write a tool that scrubs out card numbers from the logs before they're stored. [pause short] Don't rely on that as your main defense. [pause short] A scrubber uses patterns to find data, and it might miss a format it wasn't expecting. [pause short] Also, by the time the scrubber runs, the raw data might have already been sent to a message queue or a third-party service. [pause short]
+
+The only reliable way to stay safe is the rule from the first Logging lesson: never put a sensitive field into a log call in the first place. [pause short] In our example, we never pass the payment method object to the logger. [pause short] We only pass the gateway reference, which was designed to be safe. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+The first confusion is thinking a declined card is an Error. [pause short] It's not. [pause short] Cards get declined every day because people mistype numbers or cards expire. [pause short] If you log every decline as an Error, your error rate will always look like a disaster. [pause short] You'll start to ignore the alerts because they fire all the time for things that aren't actually broken. [pause short] A decline is a Warning. [pause short] It's worth knowing about, but it doesn't mean the system is failing. [pause short]
+
+The second confusion is thinking that only passwords are dangerous. [pause short] Card numbers, C V V codes, and payment tokens are just as bad. [pause short] Anything that can be used to move money or pretend to be someone else belongs on your denylist. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Mistake number one is logging a whole event object by using the at symbol in a structured log. [pause short] If you log the whole Order Placed event, the logger will serialize every single field, including the credit card details inside it. [pause short] You should always log specific, named fields instead of the whole object. [pause short] That way, if someone adds a new sensitive field to the object later, it won't accidentally leak into your logs. [pause short]
+
+Mistake number twice is letting each service use a different name for the Order I D. [pause short] If one service calls it Order I D and another calls it order underscore i d, you won't be able to search for it easily. [pause short] You have to agree on one name and use it everywhere. [pause short]
+
+Mistake number three is logging high-volume steps at the Information level. [pause short] If you log every single time a background task scans the database, even when there's nothing to do, you'll create too much noise. [pause short] Use Debug or Trace for those routine details so they don't drown out the important events. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+You should open an Order I D scope the very moment an order is created, and do it in every service that touches that order. [pause short] Don't just do it where it's easy. [pause short]
+
+Reserve the Error level for things that need a human to fix them right now. [pause short] Use Warning for things that are unusual but can be handled. [pause short] And use Information for the normal, expected steps of the pipeline. [pause short]
+
+Always treat your denylist as a rule you follow while writing the code. [pause short] Never build a log call that includes a sensitive value. [pause short] If a support engineer could read a single log line and see a full card number or a password, you've made a mistake. [pause short] There are no exceptions for debugging. [pause short]
+
+[pause long] Mental model. [pause short]
+
+Think of the scope as the tracking number that stays with the order. [pause short] The level is how loudly you're announcing what happened. [pause short] And the denylist is a safety rule you enforce at the very moment you write a log message. [pause short] The first Logging lesson gave you the tools, and this lesson gives you the discipline to use them correctly in a big system. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Every stage of the Order Flow pipeline has a specific log level chosen to match what's actually happening. [pause short] A single, consistent Order I D scope turns five separate log streams into one story you can follow. [pause short] Payment details never become log arguments, you enforce that rule when you write the code, not as a cleanup step later. [pause short] Applied logging is your first and cheapest way to see if something is wrong in the pipeline. [pause short] It doesn't replace other diagnostic tools, but it tells you when it's time to use them. [pause short]
+
+That's the end of this lesson on logging. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

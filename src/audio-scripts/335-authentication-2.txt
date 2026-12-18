@@ -1,0 +1,111 @@
+Authentication and authorization in practice. [pause short] In this lesson, you'll learn how the OrderFlow application decides, endpoint by endpoint, what a user is actually allowed to do. [pause short]
+
+You've already seen how tokens prove who's asking in the lessons on Authentication, J W T, and O Auth. [pause short] But those lessons focused on the mechanism. [pause short] This lesson is about the actual rules a real application has to enforce. [pause short] In OrderFlow, those rules are straightforward but easy to get wrong if you aren't careful. [pause short] A customer can place and view their own orders, and only their own. [pause short] Staff can view every order in the system. [pause short] And the product catalog is open to everyone. [pause short]
+
+We won't re-explain how to build a policy or verify a J W T here. [pause short] If you need a refresher on those, head back to the Authentication and Authorization lessons. [pause short] Instead, we'll look at OrderFlow's actual token shape, its specific policies, and the one mistake that can quietly break your entire security system. [pause short]
+
+[pause long] What is it? [pause short]
+
+OrderFlow secures every private request with a J W T bearer token. [pause short] This token is issued when a user logs in and carries two vital pieces of information. [pause short] First is the sub claim, which is short for subject. [pause short] This is the authenticated customer's own I D. [pause short] Second is the role claim, which says whether the user is a Staff member or a Customer. [pause short]
+
+Every endpoint in the OrderFlow A P I follows one of four access rules. [pause short]
+
+First, getting the list of products is public. [pause short] No authentication is required at all. [pause short]
+
+Second, placing an order is authenticated. [pause short] The order is always placed using the customer I D found inside the token, never from the data sent in the request body. [pause short]
+
+Third, getting a specific order by its I D is restricted. [pause short] It can only be seen by the person who owns that order, or by any Staff member. [pause short] This is a resource-based rule, which we'll look at in detail. [pause short]
+
+Fourth, getting a list of all orders is for Staff only. [pause short] A regular customer's order history should be private from everyone else. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The biggest risk for OrderFlow isn't a stranger looking at the products. [pause short] The real danger is one customer reading or placing orders using someone else's identity. [pause short] You might also have customers trying to reach endpoints meant only for staff. [pause short]
+
+As you saw in the Authorization lesson, checking roles isn't enough. [pause short] If you only check if someone is a customer, they could still try to look at an order that doesn't belong to them. [pause short] You need to know exactly which customer is asking and whether that specific order is theirs. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how a request for a specific order moves through the system. [pause short] It starts with a get request that includes a bearer token. [pause short]
+
+First, the authentication layer verifies the J W T signature and expiration date. [pause short] It builds a user object from the claims in that token. [pause short]
+
+Next, the authorization layer uses a policy called Owns Order Or Is Staff. [pause short] This policy loads the order from the database and compares its customer I D against the I D in the token. [pause short] It also checks if the user has the Staff role. [pause short]
+
+If the check fails, the user gets a four zero three Forbidden response. [pause short] This means we know who they are, but they aren't allowed to see this specific data. [pause short] If it succeeds, the controller calls the order service to return the data, just like any other request. [pause short]
+
+[pause long] How it works. [pause short]
+
+Building these rules happens in four steps. [pause short]
+
+Step one is registering the bearer scheme. [pause short] This looks exactly like what you saw in the J W T lesson. [pause short] You add authentication and J W T bearer support to the A P I, validating the issuer, the audience, and the signing key. [pause short]
+
+Step two is defining a simple role policy for staff. [pause short] You add a policy called Staff Only that requires the user to have the Staff role. [pause short]
+
+Step three is defining the resource-based policy. [pause short] A simple claim check isn't enough here because the policy needs to see the actual order being requested. [pause short] You create an authorization handler that receives the order as a resource. [pause short]
+
+Step four is calling that check in the controller. [pause short] Unlike a simple attribute, a resource-based check needs the data to be loaded first. [pause short] The controller fetches the order, then explicitly asks the authorization service if the current user is allowed to see it. [pause short]
+
+[pause long] A simple example. [pause short]
+
+The most important part of this lesson is how we decide whose order is being placed. [pause short] It comes down to one specific line of code. [pause short]
+
+In the Place Order method, we use the Authorize attribute. [pause short] Inside the method, we find the customer I D by looking at User dot Find First Value and asking for the subject claim from the verified token. [pause short] We then pass that I D to the order service. [pause short]
+
+Notice that the Place Order Request object doesn't have a customer I D property at all. [pause short] There's nothing in the request body for a malicious person to change. [pause short] If we trusted a customer I D sent in the J S O N body, a user could place orders for anyone else just by changing a number. [pause short] By taking the I D only from the verified token, we close that security hole. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at the handler that protects a specific order. [pause short] First, in the setup code, we add a policy called Owns Order Or Is Staff and register a custom handler called Owns Order Authorization Handler. [pause short]
+
+The handler itself looks at the user and the order. [pause short] It checks two things. [pause short] Is the user in the Staff role? [pause short] Or, does the customer I D on the order match the subject claim in the user's token? [pause short] If either is true, the check succeeds. [pause short]
+
+In the Orders Controller, the Get Order method first fetches the order by its I D. [pause short] If the order doesn't exist, it returns a Not Found result. [pause short] If it does exist, it calls the authorization service dot Authorize Async. [pause short] If that result didn't succeed, it returns Forbid, which sends a four zero three status code. [pause short] If it did succeed, it returns the order. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a building badge that is checked against a specific room, not just the front door. [pause short] When you scan your badge at the entrance, it proves who you are. [pause short] That's authentication. [pause short]
+
+But a shared mailroom doesn't just let any employee open any box. [pause short] It checks if the specific mailbox you're trying to open belongs to you. [pause short] Or, it checks if you're a member of the mailroom staff who is allowed to handle everyone's mail. [pause short] The badge tells them who you are, but the mailbox check is a second, separate step. [pause short] That's exactly what our resource-based handler does for an order. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+You might wonder why we can't just use a plain Authorize attribute for everything. [pause short] Attributes run before the main code of your method starts. [pause short] At that point, the system hasn't loaded the specific order from the database yet, so it has nothing to compare the user against. [pause short]
+
+This is a structural limit of how attributes work. [pause short] Any check that depends on specific data from a database must happen after that data is loaded. [pause short] That's why we have to call the authorization service manually inside the method. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+A common mistake is thinking that the Authorize attribute is enough on its own. [pause short] It only proves that someone is logged in. [pause short] It doesn't say anything about which data they should be allowed to touch. [pause short] The real safety comes from where you get the customer I D. [pause short]
+
+Another mix-up is between the four zero one and four zero three error codes. [pause short] A four zero one means authentication failed because there was no valid token. [pause short] A four zero three means authentication worked, but the user is forbidden from seeing that specific resource. [pause short] Using the wrong one can make it hard to debug why access was denied. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is trusting a customer I D sent from the client. [pause short] You might be tempted to add it to the request body to make the A P I more flexible. [pause short] Don't do it. [pause short] The token is the only trustworthy source for who the user is. [pause short]
+
+The second mistake is trying to check ownership with a static policy. [pause short] A standard policy can only check for a fixed value. [pause short] It has no way to know which order I D is in the U R L. [pause short] You must use a resource-based handler for these cases. [pause short]
+
+The third mistake is forgetting the ownership check on endpoints that get data by I D. [pause short] If you only use the Authorize attribute, any logged-in user could guess order numbers and see other people's data. [pause short] Always perform an explicit ownership check. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use a plain role policy like Staff Only when the check is simple and doesn't depend on specific data. [pause short]
+
+Use a resource-based handler whenever you need to compare the caller's identity against a specific database record. [pause short]
+
+And never accept an identity field as input if it's already in the verified token. [pause short]
+
+A good rule of thumb is this. [pause short] If you have to load a row from the database to decide if the request is allowed, you need a resource-based check. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Public endpoints need no token. [pause short] Self-only actions like placing an order get the I D from the token. [pause short] Viewing a specific record uses a resource-based handler. [pause short] And staff-only areas use a plain role policy. [pause short] The token proves who is asking, and the policy decides what they can touch. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+OrderFlow's J W T uses a sub claim for the user I D and a role claim for their permissions. [pause short] Placing an order is safe because we use the I D from the token, not the request body. [pause short] Viewing an order is safe because we use a resource-based handler to check ownership or staff status. [pause short] And staff-only lists are protected by a simple role policy. [pause short]
+
+These rules form the foundation for the rest of the application. [pause short] The work we do here ensures that the background processing and messaging systems always work with verified identities. [pause short]
+
+That's the end of this lesson on authentication and authorization in practice. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

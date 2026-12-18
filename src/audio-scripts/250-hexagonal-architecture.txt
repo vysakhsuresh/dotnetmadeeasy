@@ -1,0 +1,153 @@
+Hexagonal Architecture. [pause short] By the end of this lesson, you'll understand the Ports and Adapters model, [pause short] see how it connects to Clean Architecture, [pause short] and know how to plug interchangeable technologies into your core logic. [pause short]
+
+In the Clean Architecture lesson, [pause short] you saw architecture drawn as concentric circles, [pause short] with the Domain at the center and Infrastructure on the outside. [pause short] A few years before that model gained popularity, [pause short] Alistair Cockburn described essentially the same underlying idea using a different picture: [pause short] a hexagon with sockets cut into its sides. [pause short] He called those sockets Ports, [pause short] and called whatever plugs into them Adapters. [pause short]
+
+Hexagonal Architecture, [pause short] also known as Ports and Adapters, [pause short] isn't a rival to Clean Architecture, [pause short] and it isn't a new set of rules to learn from scratch. [pause short] It's the exact same goal: [pause short] isolate your core business logic from infrastructure details, [pause short] and keep dependencies pointing inward. [pause short] Once you know one, [pause short] recognizing the other is just a matter of translating terms. [pause short] In this lesson, you'll learn the model precisely, [pause short] see how it connects directly to the pattern you learned in the Adapter Pattern lesson, [pause short] and build a small, concrete code example with one port and two interchangeable adapters. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple way to picture it. [pause short] Hexagonal Architecture puts your application's core logic in the center of a hexagon. [pause short] The hexagon's sides have sockets cut into them, [pause short] which are called Ports. [pause short] Each Port describes something the core needs from the outside world, [pause short] or something it offers to the outside world. [pause short] Outside the hexagon, Adapters plug into those sockets, [pause short] with one Adapter per specific technology. [pause short] You might have a R E S T A P I adapter, [pause short] a database adapter, [pause short] or a message queue adapter. [pause short] The core never touches a specific technology directly, [pause short] and only ever talks through a Port. [pause short]
+
+Now let's define ports and adapters more formally. [pause short]
+
+A Port is an interface owned by the application core. [pause short] It describes a capability the core needs, [pause short] which is a driven or outbound port like data persistence, [pause short] or a capability the core offers, [pause short] which is a driving or inbound port like a use-case entry point. [pause short] A Port is defined entirely in terms the core cares about, [pause short] and never in terms of any specific technology. [pause short]
+
+An Adapter is a concrete class that implements a Port for one specific technology, [pause short] such as E F Order Repository, [pause short] Stripe Payment Adapter, [pause short] or Orders A P I Controller. [pause short] An Adapter lives entirely outside the hexagon, [pause short] and the core never references an Adapter's concrete type. [pause short]
+
+If you look at the structure, [pause short] inside the hexagon sits the Application Core containing your domain and use cases, [pause short] with no framework references at all. [pause short] Defined on the core are Ports, [pause short] such as I Order Repository, [pause short] I Payment Gateway, [pause short] and an inbound port like I Place Order. [pause short] Outside the hexagon sit the Adapters that plug into those Ports, [pause short] such as E F Order Repository, [pause short] Stripe Gateway Adapter, [pause short] and Orders A P I Controller. [pause short]
+
+Let's also look at driving versus driven Ports, [pause short] which describes the direction of the conversation. [pause short] A driving Port, [pause short] also called a primary or inbound Port, [pause short] is how something outside asks the core to do work, [pause short] like an I Place Order Use Case that a R E S T controller Adapter calls into. [pause short] A driven Port, [pause short] also called a secondary or outbound Port, [pause short] is how the core asks something outside to do work for it, [pause short] like an I Order Repository that the core calls, [pause short] implemented by a database Adapter. [pause short] Both are still just interfaces owned by the core. [pause short] The only difference is which side initiates the call. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let me explain the problem this architecture solves, [pause short] the need it addresses, [pause short] and the solution it provides. [pause short]
+
+First, the problem. [pause short] Cockburn observed the same recurring problem that Clean Architecture's authors later described. [pause short] Business logic was quietly wired directly to a specific U I framework, [pause short] a specific database, [pause short] or a specific external service. [pause short] That meant testing the logic required standing up a real database, [pause short] and swapping any piece of infrastructure meant rewriting logic that had nothing to do with that infrastructure. [pause short]
+
+Second, the need. [pause short] Developers needed a way to describe, precisely, [pause short] that the application core should be symmetric, [pause short] meaning equally isolated from a U I on one side and a database on the other. [pause short] They needed a vocabulary that treats every external technology the same structural way, [pause short] whether it drives the application or is driven by it. [pause short]
+
+Third, the solution. [pause short] Ports, which are interfaces the core owns, [pause short] and Adapters, which are technology-specific implementations plugged in from outside. [pause short] The hexagon's sides represent as many Ports as the core needs, [pause short] with no special status given to any single side. [pause short] This avoids layered diagrams that visually imply a single top for U I and a single bottom for the database. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's line up the terms from the Clean Architecture lesson and Hexagonal Architecture side by side, [pause short] because they share the exact same underlying ideas. [pause short]
+
+What Clean Architecture calls the Domain and Application inner rings, [pause short] Hexagonal calls the hexagon's core. [pause short] Both represent your business logic, isolated from technology. [pause short]
+
+An interface that the Domain or Application layer defines, [pause short] like I Product Repository, [pause short] is what Hexagonal calls a Port. [pause short] Both are abstractions owned by the core, [pause short] shaped around what the core needs. [pause short]
+
+An Infrastructure implementation, [pause short] like E F Product Repository, [pause short] is what Hexagonal calls an Adapter. [pause short] Both are technology-specific implementations, plugged in from outside. [pause short]
+
+Clean Architecture's Dependency Rule, [pause short] where arrows point inward, [pause short] translates to Adapters depending on Ports, never the reverse. [pause short] Both mean the core never knows a specific technology exists. [pause short]
+
+And concentric circles versus a hexagon with sockets are two different pictures of the identical structural rule. [pause short]
+
+The genuinely new idea Hexagonal contributes, [pause short] beyond just a different picture, [pause short] is treating the U I side and the persistence side symmetrically. [pause short] A layered or concentric circle diagram visually suggests a single special top layer for Presentation [pause short] and a single special bottom layer for Infrastructure. [pause short] A hexagon has no top or bottom, [pause short] just however many sides the core actually needs Ports on, [pause short] with each side exactly as isolated from the core as every other. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's see how the Adapter Pattern operates at an architectural scale, [pause short] moving from a single class adapter to a whole application boundary. [pause short]
+
+Step one: the core defines a Port shaped around what it actually needs. [pause short] Inside the application core, [pause short] you declare I Order Notifier, [pause short] with a method named Notify Order Shipped Async that takes order details. [pause short] It's named in the core's own vocabulary, [pause short] not technical terms like Send S M T P Message with host and port parameters. [pause short]
+
+Step two: an Adapter implements the Port, translating to a specific technology. [pause short] S M T P Order Notifier Adapter implements I Order Notifier, [pause short] and it's the only class that knows an S M T P client exists at all. [pause short] This is precisely the pattern from the Adapter Pattern lesson: [pause short] converting one interface shape into another without modifying either side. [pause short]
+
+Step three: a second Adapter can implement the same Port interchangeably. [pause short] Slack Order Notifier Adapter also implements I Order Notifier. [pause short] It uses a completely different technology, [pause short] but plugs into the same Port with zero changes required inside the core. [pause short]
+
+Step four: the Composition Root wires the chosen Adapter to the Port. [pause short] In Program dot C S, [pause short] you write builder dot Services dot Add Scoped for I Order Notifier to S M T P Order Notifier Adapter. [pause short] This is exactly the same composition root responsibility from the Dependency Injection at Scale lesson, [pause short] whether you call the abstraction an interface or a Port. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's walk through a concrete code example with one Port and two Adapters. [pause short]
+
+Inside the application core, [pause short] we define a driven Port interface named I Order Notifier. [pause short] It contains a single method, Notify Order Shipped Async, [pause short] which accepts a customer email string and a tracking number string, [pause short] and returns a Task. [pause short]
+
+Next, also inside the core, [pause short] we have the Place Order Use Case class. [pause short] Its primary constructor receives an I Order Repository and an I Order Notifier. [pause short] It exposes an async method named Ship Async taking an order I D. [pause short] The method fetches the order from the repository, [pause short] throws an exception if the order isn't found, [pause short] marks the order as shipped, [pause short] saves the updated order back to the repository, [pause short] and calls notifier dot Notify Order Shipped Async with the customer email and tracking number. [pause short] Place Order Use Case has no idea whether email, Slack, or S M S is behind that interface. [pause short]
+
+Outside the hexagon, we define two Adapters. [pause short] The first is S M T P Order Notifier Adapter, [pause short] which takes an S M T P Client in its constructor and implements I Order Notifier. [pause short] Its implementation uses the S M T P Client to send an email using Mail Message. [pause short] The second adapter is Slack Order Notifier Adapter, [pause short] which takes an Http Client and implements I Order Notifier. [pause short] Its implementation uses Post As Json Async to send a message to a webhook. [pause short]
+
+In Program dot C S, which acts as our Composition Root, [pause short] we register I Order Notifier to use S M T P Order Notifier Adapter. [pause short] If you want to swap to Slack, [pause short] you change that single line in Program dot C S, [pause short] and nothing inside Place Order Use Case changes. [pause short]
+
+To summarize what this code shows: [pause short] Place Order Use Case is the core of the hexagon. [pause short] It depends on I Order Notifier, a Port it effectively owns, [pause short] and never depends on S M T P Client or Http Client directly. [pause short] Both notifier classes are Adapters, [pause short] each translating the core's simple request into whatever a specific technology requires. [pause short] That's precisely the Adapter Pattern operating at the boundary of an entire application. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Now let's see how Ports and Adapters makes unit testing the core straightforward without any real infrastructure. [pause short]
+
+Because Place Order Use Case depends only on Ports, [pause short] a unit test can supply fake, in-memory Adapters. [pause short]
+
+On the page, you'll see In Memory Order Repository implementing I Order Repository using an internal Dictionary of integer and Order. [pause short] Get By Id Async looks up the order in the dictionary, [pause short] and Save Async stores it there. [pause short]
+
+You'll also see Recording Order Notifier implementing I Order Notifier. [pause short] It holds a public list of notified email strings. [pause short] When Notify Order Shipped Async is called, [pause short] it adds the customer email to that list and returns a completed task. [pause short]
+
+In the test code, [pause short] you instantiate the fake repository and recording notifier, [pause short] then pass them directly into Place Order Use Case. [pause short] You seed an order in memory, call Ship Async, [pause short] and verify that the notifier's email list contains the customer. [pause short]
+
+This is the practical payoff of Ports and Adapters. [pause short] The exact same core logic runs in production behind real Adapters, [pause short] and in a test suite behind fake ones, [pause short] with Place Order Use Case completely unaware of which situation it's in. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of an electrical wall socket and appliance plugs. [pause short]
+
+An electrical wall socket defines a standard shape, which is a Port. [pause short] It doesn't know or care whether a lamp, a laptop charger, or a vacuum cleaner is plugged in. [pause short] It supplies power to whatever fits its standard shape. [pause short] Each specific appliance has a plug, which is an Adapter, [pause short] shaped to match the socket while hiding the appliance's inner complexity. [pause short] Travel to a different country, [pause short] and only the plug adapter needs to change. [pause short] The socket's underlying purpose and the appliance's inner workings stay exactly the same. [pause short]
+
+Your application core is the electrical system inside the wall, [pause short] defining Ports as standard shapes it needs filled. [pause short] A R E S T controller, a database, and a message queue are appliances plugging in through Adapters. [pause short] Swap the database technology, [pause short] and only that one Adapter plug needs replacing. [pause short] The core's wiring is never touched. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's examine how driving and driven Ports work under the hood. [pause short]
+
+Step one: a driving or inbound Port is how something outside calls into the core. [pause short] For example, I Place Order Use Case is a Port. [pause short] An A S P dot net Core controller, acting as a driving Adapter, calls this Port to trigger core logic. [pause short] The controller depends on the Port, [pause short] while the core doesn't depend on the controller at all. [pause short]
+
+Step two: a driven or outbound Port is how the core calls out to something outside. [pause short] For example, I Order Repository is a Port the core calls to persist an order, [pause short] and an E F Core Adapter implements it. [pause short] The core still owns the interface, [pause short] and the database technology knows nothing about the core beyond that interface. [pause short]
+
+Step three: in both directions, the structural rule is identical. [pause short] Whether an Adapter is calling into the core or the core is calling out to an Adapter, [pause short] the Adapter always depends on the Port, never the reverse. [pause short] This is Clean Architecture's Dependency Rule, [pause short] restated without reference to inner or outer rings. [pause short] The core defines the Port, and an Adapter implements or calls it. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common points of confusion. [pause short]
+
+First: "Should I use Clean Architecture or Hexagonal Architecture?" That's the wrong question. [pause short] They aren't two competing choices you pick between, [pause short] the way you'd pick between two database technologies. [pause short] They're two well-known ways of describing essentially the same underlying structural rule: [pause short] isolate the core, keep dependencies pointing inward, and treat infrastructure as replaceable detail. [pause short] Many real teams say Clean Architecture and draw a hexagon, [pause short] or say Hexagonal and organize projects into concentric circles. [pause short] Picking a vocabulary is a communication choice for your team, [pause short] not an architectural decision with different runtime consequences. [pause short]
+
+Second: "Is every interface a Port?" Not quite. [pause short] Every Port is an interface, [pause short] but not every interface in your codebase is a Port in the Hexagonal sense. [pause short] The term specifically means an interface sitting at the core's boundary with the outside world, [pause short] such as persistence, external services, or the U I entry point. [pause short] An interface used purely for internal polymorphism inside the core, [pause short] like a Strategy from the Strategy Pattern lesson, [pause short] isn't a Port. [pause short] It's just an ordinary interface used for internal logic. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Here are three common mistakes to avoid. [pause short]
+
+Mistake one: shaping a Port around an Adapter's technology instead of the core's needs. [pause short] Defining I Order Notifier with a method like Send S M T P Message Async taking host, port, and Mail Message parameters leaks S M T P details into the core. [pause short] A Slack Adapter would then have to awkwardly pretend to be an S M T P server just to satisfy the interface. [pause short] Shape every Port entirely around what the core needs to express, [pause short] such as Notify Order Shipped Async, [pause short] and let each Adapter handle the translation cost, [pause short] exactly as taught in the Adapter Pattern lesson. [pause short]
+
+Mistake two: treating Hexagonal and Clean Architecture as requiring a debate over which is more correct. [pause short] Spending design meetings arguing whether a project should be Hexagonal or Clean as if choosing wrong would break the app is a waste of effort. [pause short] Recognize that both describe the identical discipline. [pause short] Pick whichever vocabulary your team communicates with most naturally, and focus on isolating the core. [pause short]
+
+Mistake three: adding Ports for things that will never realistically have a second Adapter. [pause short] Defining a Port and a single Adapter for something that will provably never be swapped or faked in a test is pure ceremony that adds indirection with no payoff. [pause short] As taught in the Factory Pattern lesson, [pause short] a Port earns its place when there's a genuine reason to keep the core ignorant of a technology, [pause short] such as testability or potential technology changes, [pause short] not automatically for every external touchpoint. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Let's look at how to evaluate when Hexagonal Architecture fits your project. [pause short]
+
+If your team is already fluent in Clean Architecture's ring vocabulary, keep using rings. [pause short] The underlying discipline is identical, so don't force a vocabulary switch without a clear reason. [pause short]
+
+If your application genuinely has multiple driving Adapters, [pause short] such as a R E S T A P I, a message queue consumer, and a C L I all triggering the same core logic, [pause short] Hexagonal's symmetric framing communicates that shape especially clearly. [pause short]
+
+If you have a small application with one U I and one database that is unlikely to swap either, [pause short] follow the guidance from the Clean Architecture lesson. [pause short] The full Ports and Adapters ceremony is real, avoidable overhead in simple applications. [pause short]
+
+If you're deciding between Hexagonal and Clean Architecture as mutually exclusive options, reconsider the framing. [pause short] They pursue the same goal described two well-known ways. [pause short]
+
+As a rule of thumb, [pause short] the core discipline is what actually matters: [pause short] core logic depends only on abstractions it owns, [pause short] technology plugs in from outside, [pause short] and dependencies never point back toward the core. [pause short] Whether you draw circles or a hexagon while explaining it is a communication choice. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+A Port is an interface the application core owns, shaped around what the core needs. [pause short] An Adapter is a technology-specific implementation of a Port, living entirely outside the core. [pause short] The rule is that Adapters depend on Ports, while the core never depends on a specific Adapter. [pause short] Remember: this is Clean Architecture's Dependency Rule, and literally the Adapter Pattern, described through a hexagon instead of concentric circles. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Hexagonal Architecture, or Ports and Adapters, puts the application core at the center of a hexagon. [pause short] Ports are interfaces owned by the core, [pause short] and Adapters are technology-specific implementations plugged in from outside. [pause short]
+
+Driving ports let something outside call into the core, [pause short] while driven ports let the core call out to external systems. [pause short] In both directions, the Adapter depends on the Port, never the reverse. [pause short]
+
+This is literally the Adapter Pattern applied at the scale of an entire application boundary. [pause short] It translates interface shapes around the whole core instead of a single third-party class. [pause short]
+
+Hexagonal and Clean Architecture pursue the identical goal of isolating business logic with inward-pointing dependencies. [pause short] They use different vocabulary and visual metaphors, but aren't competing choices. [pause short]
+
+The genuine payoff Hexagonal emphasizes is a symmetric core, [pause short] equally isolated from every direction, whether U I, database, or external service alike. [pause short]
+
+That's the end of this lesson on Hexagonal Architecture. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

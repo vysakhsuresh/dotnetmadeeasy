@@ -1,0 +1,137 @@
+Minimal A P Is. [pause short] In this lesson, you'll learn Map Get, Map Post, Map Put, Map Delete, [pause short] how dependency injection reaches directly into a handler's parameters with no constructor involved, [pause short] endpoint filters, [pause short] and how to group related routes cleanly with Map Group. [pause short]
+
+You actually wrote these earlier, [pause short] back in the lessons on the REST A P I Project and the Employee Management A P I. [pause short] You wrote code like app dot Map Get, [pause short] passing in a route for tasks with an I D, [pause short] and a function taking an integer I D and a task repository. [pause short] It worked right away. [pause short] Route parameters got matched up, [pause short] a repository arrived out of nowhere, [pause short] and jason came back to the caller, [pause short] without writing a single class, base type, or attribute. [pause short] You were using Minimal A P Is in practice before this course introduced the term. [pause short]
+
+Now we're making it formal. [pause short] You'll learn the exact mechanism that binds route parameters and services into your function's parameter list, [pause short] how to group related routes cleanly, [pause short] how to attach shared logic to specific endpoints using I Endpoint Filter, [pause short] and an honest look at when this style is the right choice and when it starts to stretch thin. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] Minimal A P Is are a way of building H T T P endpoints in A S P dot net Core by mapping a route straight to a function. [pause short] There's no controller class, no base class, and no attributes needed. [pause short] You write app dot Map Get with a path like products slash I D, [pause short] and the function you pass in is the entire handler for that route. [pause short]
+
+Now for the technical definition. [pause short] You register a Minimal A P I endpoint by calling one of the Map extension methods on Web Application, [pause short] or on an I Endpoint Route Builder interface more generally. [pause short] That includes Map Get, Map Post, Map Put, Map Delete, [pause short] and others for the rest of the H T T P verbs. [pause short] Each call takes a route template and a function, called a delegate. [pause short] Inside the framework, A S P dot net Core looks at the delegate's parameter list using a mechanism called the request delegate factory. [pause short] It generates code that extracts each parameter's value from the right place in the incoming request, [pause short] whether that's the route, the query string, the request body, or the D I container, [pause short] right before calling your function. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To see why Minimal A P Is exist, let's look at the problem with classic controllers. [pause short]
+
+As you saw in the Controllers lesson, classic M V C controllers require a fair bit of structure before you write your first line of business logic. [pause short] You need a class, a base type, attribute routing, [pause short] and a set project folder structure so controllers can be discovered. [pause short] For a large A P I with dozens of resources, that structure earns its keep. [pause short] But for a small service, [pause short] like a microservice with five endpoints or a quick internal tool, [pause short] that ceremony is extra baggage that adds boilerplate without adding clarity. [pause short]
+
+Here's how Minimal A P Is solve that problem. [pause short]
+
+Introduced in dot net six, Minimal A P Is strip that ceremony away. [pause short] A route and its handling logic sit right next to each other, [pause short] as a route template and a function. [pause short] There's still a full framework underneath. [pause short] You get the exact same D I container, [pause short] the same middleware pipeline, [pause short] and the same binding concepts you saw in the Model Binding lesson. [pause short] But the code needed to expose one H T T P endpoint drops down to almost nothing. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let me paint the picture of a Minimal A P I endpoint piece by piece. [pause short]
+
+Imagine a call to app dot Map Post for orders slash customer I D. [pause short] The handler takes three parameters: an integer customer I D, a Create Order Request body, and an I Order Service called svc. [pause short]
+
+Every piece of that signature does double duty. [pause short] It acts as an ordinary C sharp parameter list, [pause short] while also declaring where each value comes from. [pause short] The H T T P verb is POST. [pause short] The route segment customer I D binds to the integer customer I D parameter. [pause short] The complex Create Order Request type automatically binds from the H T T P request body as jason. [pause short] And the I Order Service parameter is recognized as a registered service and pulled straight from the D I container. [pause short] There's no separate configuration step, [pause short] because the shape of the function is the binding contract. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's walk through how the Map methods work and what they bind, in five steps. [pause short]
+
+Step one, map a verb to a route. [pause short] You call app dot Map Get for orders slash I D, [pause short] app dot Map Post for orders, [pause short] app dot Map Put for orders slash I D, [pause short] or app dot Map Delete for orders slash I D. [pause short] Each call registers one combination of route and H T T P method as an endpoint. [pause short] Writing colon int inside the route template segment I D is a route constraint, [pause short] meaning that part of the path must parse as an integer to match. [pause short]
+
+Step two, parameters bind from matching sources. [pause short] A parameter whose name matches a route template segment gets its value from the route. [pause short] A simple type that isn't in the route usually comes from the query string. [pause short] A complex class type generally binds from the jason request body. [pause short] You'll find full details and important caveats in the Model Binding lesson. [pause short]
+
+Step three, D I resolves service parameters directly. [pause short] In a handler taking an integer I D and an I Order Service, [pause short] you never construct the order service yourself. [pause short] The framework sees that the parameter type is registered in D I, [pause short] and the container supplies it automatically. [pause short] It works just like a constructor parameter, [pause short] even though there's no class or constructor here. [pause short]
+
+Step four, add endpoint filters for cross-cutting logic. [pause short] You can chain Add Endpoint Filter onto a Map Post call, [pause short] passing a filter type like Validation Filter of Create Order Request. [pause short] This is the Minimal A P I answer to M V C filters from the Filters lesson. [pause short] It lets you wrap cross-cutting logic around a specific endpoint without needing a controller class. [pause short]
+
+Step five, group related routes with Map Group. [pause short] You can create a group by calling app dot Map Group with a base path like api slash orders, [pause short] and chain methods like Require Authorization onto it. [pause short] Then you map Get and Post routes on that group using relative paths like slash I D or slash. [pause short] Every route on the group automatically gets the api slash orders prefix [pause short] and inherits shared rules like authorization without repeating them on every single route. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Now let's walk through a complete set of C R U D endpoints for a Product record using modern C sharp features. [pause short]
+
+We start with two records. [pause short] Product has an I D, a Name, and a Price. [pause short] Create Product Request has just a Name and a Price. [pause short]
+
+Next, we set up the application. [pause short] We create a Web Application builder, [pause short] register an in-memory product repository as a singleton service for I Product Repository, [pause short] and build the app. [pause short]
+
+Then we create a route group for api slash products. [pause short]
+
+First, we map Get for the root path of the group. [pause short] The handler takes the I Product Repository from D I and calls Get All. [pause short]
+
+Second, we map Get with an integer I D route constraint. [pause short] The handler takes the integer I D and the repository. [pause short] It looks up the product by I D. [pause short] If found, it returns Results dot Ok with the product. [pause short] Otherwise, it returns Results dot Not Found. [pause short]
+
+Third, we map Post for the group root path. [pause short] The handler takes a Create Product Request from the jason body and the repository. [pause short] It adds the product, [pause short] then returns Results dot Created with the location header set to api slash products slash product I D, [pause short] passing the new product in the response. [pause short]
+
+Fourth, we map Put with an integer I D. [pause short] The handler takes the I D, the request body, and the repository. [pause short] It updates the product, returning Results dot No Content if successful, [pause short] or Results dot Not Found if the product wasn't found. [pause short]
+
+Fifth, we map Delete with an integer I D. [pause short] The handler takes the I D and the repository, [pause short] returning Results dot No Content if deleted, or Results dot Not Found. [pause short]
+
+Finally, we call app dot Run. [pause short]
+
+Here's what's happening in each line. [pause short] The I D comes from the route segment, [pause short] request bodies bind from jason, [pause short] and the repository is resolved by D I, exactly like a constructor parameter, except there's no class or constructor. [pause short] Helper methods like Results dot Ok, Results dot Not Found, Results dot Created, and Results dot No Content produce the right H T T P status code and serialize the body as jason. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let me show you how this looks in a real application. [pause short] We'll revisit the employee management A P I from earlier, [pause short] now formalized with a group and an endpoint filter for validation, [pause short] just like a focused microservice in production. [pause short]
+
+First, we define a Logging Filter class that implements I Endpoint Filter. [pause short] Its constructor receives an I Logger of Logging Filter. [pause short] Inside its Invoke Async method, [pause short] it receives an endpoint filter invocation context and a next delegate. [pause short] It logs an information message showing the request path being handled, [pause short] calls await next to run the rest of the filter chain and the route handler, [pause short] then logs another message with the type name of the result, [pause short] and returns the result. [pause short]
+
+Next, we map an employee group on api slash employees. [pause short] We chain Add Endpoint Filter with Logging Filter, [pause short] and chain With Tags passing Employees. [pause short]
+
+On that group, we map Get with an integer I D, [pause short] taking the I D and an I Employee Service to get the employee by I D. [pause short] And we map Post for the root path, [pause short] taking a Create Employee Request and the service, [pause short] returning Results dot Created with the location and created employee. [pause short]
+
+Notice the shape of I Endpoint Filter. [pause short] You get a next delegate to call to continue down the chain, [pause short] allowing code to run both before and after that call. [pause short] It's the exact same onion pattern from the Middleware lesson and the Filters lesson, [pause short] just scoped specifically to one endpoint or one group of endpoints instead of the whole app or a whole controller. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look under the hood at how A S P dot net Core turns a delegate into an endpoint in four steps. [pause short]
+
+Step one, the request delegate factory inspects your signature. [pause short] When you call Map Get, A S P dot net Core examines your function's parameter list, [pause short] looking at types, names, and explicit From attributes, [pause short] and builds a specialized Request Delegate tailored to that exact signature. [pause short]
+
+Step two, to the middleware pipeline, it's still a normal Request Delegate. [pause short] As you saw in the Middleware lesson and the A S P dot net Core Architecture lesson, [pause short] a Minimal A P I handler looks to endpoint routing like any other endpoint. [pause short] It's the terminal node that the pipeline calls into once routing has matched it. [pause short]
+
+Step three, endpoint filters wrap that delegate one layer deeper. [pause short] Calling Add Endpoint Filter composes your filter around the handler in the same nested delegate style as middleware. [pause short] Each filter you add wraps everything registered after it, all the way down to the actual handler. [pause short]
+
+Step four, Map Group produces a route group that prefixes and shares configuration. [pause short] Metadata attached to a group, [pause short] like a route prefix, filters, or authorization requirements, [pause short] gets applied to every endpoint mapped through that group without repeating it on every route. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let me clear up two common points of confusion. [pause short]
+
+First, some people think Minimal A P Is are a separate, lightweight mini-framework. [pause short] They aren't. [pause short] They run on the exact same Kestrel server, [pause short] the same middleware pipeline, [pause short] and the same D I container as controller-based apps, as you saw in the A S P dot net Core Architecture lesson. [pause short] The word minimal describes the amount of ceremony needed to define a handler, [pause short] not a smaller framework underneath. [pause short] You can even freely mix Minimal A P I endpoints and controllers in the exact same app. [pause short]
+
+Second, some think Minimal A P Is have no way to do cross-cutting logic per endpoint. [pause short] That was a fair criticism early on, before I Endpoint Filter existed, [pause short] but it's no longer true today. [pause short] Endpoint filters cover much of the same ground that classic M V C filters do, [pause short] like logging, validation, short-circuiting, and transforming results, [pause short] all designed around delegates and route groups instead of classes and attributes. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+Now let's go over three common mistakes to avoid. [pause short]
+
+The first mistake is cramming all your business logic straight into the lambda function. [pause short] A sixty-line Map Post delegate that validates data, calls three services, and builds a response all inline will compile fine, [pause short] but it's untestable in isolation and impossible to skim. [pause short] Keep the delegate thin. [pause short] Bind parameters, call a service method, and translate the result to a Results response. [pause short] Put the actual logic in an injected service, exactly as you would for a controller. [pause short]
+
+The second mistake is assuming a complex parameter's binding source without checking. [pause short] Adding a class-typed parameter to a Minimal A P I handler and assuming it behaves identically to a parameter in a controller action can lead to surprises. [pause short] The two styles have separate parameter binding inference rules, [pause short] which are covered carefully in the Model Binding lesson. [pause short] When a signature is ambiguous, use an explicit From Query, From Body, or From Services attribute rather than relying on inference you aren't sure about. [pause short]
+
+The third mistake is repeating the same prefix and filters on every route by hand. [pause short] Writing app dot Map Get with api slash orders, [pause short] app dot Map Post with api slash orders, [pause short] and having each one call Require Authorization and Add Endpoint Filter separately is repetitive. [pause short] Calling Map Group with api slash orders centralizes the prefix and shared configuration in one place. [pause short] Change it once, and every route in the group picks it up automatically. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+When should you choose Minimal A P Is over controllers? [pause short]
+
+Minimal A P Is fit well in several situations. [pause short] When your A P I is small to medium-sized, like a focused microservice or a handful of resources. [pause short] When you want the leanest possible mental model, where a route is a function. [pause short] When you don't need classic M V C filters, and endpoint filters cover what you do need. [pause short] Or when your team values seeing the route and its handler right next to each other. [pause short]
+
+On the other hand, consider classic controllers in other cases. [pause short] When your A P I is large, with many resources sharing significant cross-cutting logic best expressed as classic filters. [pause short] When your team already has established M V C conventions and tooling. [pause short] Or when you want more built-in structure and scaffolding for a big, long-lived codebase. [pause short] As you'll see when comparing both sides, the Controllers lesson covers this in full. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Here's a mental model to keep in mind. [pause short] A Minimal A P I endpoint equals a route plus a function, [pause short] where the function's parameter list is the binding contract. [pause short] Remember these rules. [pause short] A parameter matching a route template name comes from the route. [pause short] A simple unmatched type usually comes from the query string. [pause short] A complex type comes from the request body as jason. [pause short] A parameter typed as a registered service is resolved by D I, with no constructor required. [pause short] Add Endpoint Filter is the Minimal A P I answer to M V C filters. [pause short] And Map Group provides a shared prefix and shared configuration for a whole family of routes. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Let's recap the key takeaways from this lesson. [pause short]
+
+Map Get, Map Post, Map Put, and Map Delete register a route and H T T P method combination directly against a delegate, with no controller class involved. [pause short]
+
+Dependency injection reaches directly into a handler's parameter list. [pause short] A service-typed parameter is resolved by the container exactly like a constructor parameter, with no constructor at all. [pause short]
+
+I Endpoint Filter is the Minimal A P I mechanism for cross-cutting, per-endpoint logic, acting as the modern equivalent of classic M V C filters for this style. [pause short]
+
+Map Group shares a route prefix and configuration, including filters and authorization, across a whole family of related routes. [pause short]
+
+And Minimal A P Is and controllers run on the identical underlying pipeline. [pause short] The choice between them is about ceremony and structure, not framework capability. [pause short]
+
+That's the end of this lesson on Minimal A P Is. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

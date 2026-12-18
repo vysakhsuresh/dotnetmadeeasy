@@ -1,0 +1,125 @@
+Cancellation tokens under the hood. [pause short] By the end of this lesson, you'll understand how cancellation tokens work internally, [pause short] how to use timer-based cancellation and linked tokens, [pause short] and how to handle cancellation safely in your own loops. [pause short]
+
+Earlier, in the Cancellation Token lesson, [pause short] you learned the basic cooperative cancellation pattern. [pause short] A Cancellation Token Source creates a Cancellation Token, [pause short] you pass that token down through your async calls, [pause short] and your code checks it to stop cleanly. [pause short] That's the core pattern you'll use every day. [pause short] But what that lesson didn't cover is the machinery underneath. [pause short] How does a token notice it's been canceled without constantly polling in the background? [pause short] What happens when you combine a caller's token with your own internal timeout? [pause short] And what's the disposal gotcha that trips up experienced developers? [pause short]
+
+In this lesson, you'll learn how Cancellation Token Source actually works inside. [pause short] You'll see the callback registry that token dot Register adds to, [pause short] timer-based cancellation with Cancel After, [pause short] linking multiple cancellation sources together with Create Linked Token Source, [pause short] a disposal ordering gotcha to avoid in production, [pause short] and solid patterns for checking cancellation inside long-running loops. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation revisited. [pause short] You already know the basic shape. [pause short] A Cancellation Token Source is the trigger, [pause short] a Cancellation Token is the listener, [pause short] and calling Cancel flips every token from that source into a canceled state. [pause short] What we're adding now is how that flip actually reaches code that's waiting. [pause short] The answer isn't that something polls a flag in a background loop. [pause short] It's actually a subscription list. [pause short]
+
+Now for the technical definition: the callback registry. [pause short] Inside, a Cancellation Token Source maintains a registry of callbacks. [pause short] These are delegates that code has asked to run the moment Cancel is called. [pause short] Calling token dot Register, passing an Action callback, adds an entry to that registry. [pause short] It returns a handle called a Cancellation Token Registration, [pause short] which you can dispose later if you no longer need the notification. [pause short]
+
+When Cancel runs, the source walks its entire registry and calls every registered callback, [pause short] one after another, right on the thread that called Cancel. [pause short] The Is Cancellation Requested flag flipping to true, [pause short] and awaiting methods throwing an Operation Canceled Exception, [pause short] are both built on top of this exact registry mechanism. [pause short]
+
+Why does this matter practically? [pause short] Is Cancellation Requested is a value you check yourself inside your own loop. [pause short] Token dot Register is how you get notified reactively, [pause short] the instant cancellation happens, [pause short] without any polling at all. [pause short] That's what lets async APIs transition to a canceled state immediately. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Let's look at the problem. [pause short] The basic pattern of passing a token and checking it periodically works well for simple cases. [pause short] But real systems need more. [pause short] What if you want an operation to cancel itself automatically after a timeout, [pause short] with no external trigger? [pause short] What if a method needs to combine two reasons to cancel, [pause short] like a caller's token and an internal timeout, [pause short] so either one stops the work? [pause short] And what if you need code to react instantly when cancellation happens, [pause short] like closing a network socket or releasing a lock, [pause short] instead of waiting for the next manual check in a loop? [pause short]
+
+Here's the solution: a richer toolkit built on the same foundation. [pause short] Cancellation Token Source gives you these tools using the registry. [pause short] Cancel After provides automatic timer-based cancellation. [pause short] Create Linked Token Source combines multiple cancellation signals into one token. [pause short] And token dot Register gives you reactive cleanup the moment cancellation is requested. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let me walk you through how Cancel actually propagates. [pause short] First, Cancel is called on the source. [pause short] This can happen explicitly in your code, [pause short] automatically when a Cancel After timer elapses, [pause short] or because a linked source canceled. [pause short]
+
+Second, the source flips its internal state, [pause short] then walks its callback registry. [pause short] Every registered callback is invoked, one by one, right on that thread. [pause short] This includes callbacks registered by built-in dot net APIs. [pause short]
+
+Third, token dot Is Cancellation Requested becomes true. [pause short] Any code polling this flag will see it on its next check. [pause short]
+
+And fourth, registered callbacks run immediately and reactively. [pause short] There's no polling needed here, [pause short] making this the fast, notification-driven path. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's break down the two main parts of this mechanism. [pause short]
+
+Part one is Cancel After, for timer-based automatic cancellation. [pause short] On the page, you'll see a Cancellation Token Source created with a using declaration. [pause short] We call cts dot Cancel After, passing a Time Span of ten seconds. [pause short] Then we await Long Running Operation Async, passing cts dot Token. [pause short]
+
+Cancel After starts an internal timer. [pause short] If that timer elapses before anything else cancels the source, [pause short] it calls Cancel automatically. [pause short] You don't need manual timer code or delay races. [pause short] You can also call Cancel After again to reset the countdown, [pause short] and calling Cancel manually before the timer fires cancels the source immediately, [pause short] just as if the timer was never set. [pause short]
+
+Part two is Create Linked Token Source, for combining multiple cancellation reasons. [pause short] A common scenario is a method that receives a caller's Cancellation Token, [pause short] but also wants its own internal timeout, [pause short] so that either signal stops the operation. [pause short]
+
+In the code on the page, the method Generate Report Async takes a caller Token. [pause short] Inside, it creates a timeout C T S with a thirty-second timer using a using declaration. [pause short] Next, it creates a linked C T S by calling Cancellation Token Source dot Create Linked Token Source, [pause short] passing both caller Token and timeout C T S dot Token. [pause short] Finally, it returns the awaited result of Build Report Async, passing linked C T S dot Token. [pause short]
+
+Create Linked Token Source returns a brand-new source whose token cancels when any of the input tokens cancel. [pause short] Internally, it registers a callback on each input token using the exact Register mechanism we discussed. [pause short] When any input token fires, its callback cancels the linked source. [pause short] To the method building the report, it's just one token to check. [pause short] The fact that it represents two independent reasons is completely hidden behind that single linked token. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at registering a callback directly to see the notification-driven path in action. [pause short]
+
+In the code, we create a Cancellation Token Source named cts. [pause short] We get its token into a variable named token. [pause short] Then we register a callback by writing token dot Register, [pause short] storing the returned handle in a Cancellation Token Registration variable named registration, wrapped in a using declaration. [pause short] The callback prints that cancellation was requested, [pause short] and calls connection dot Close. [pause short]
+
+Next, the program prints that it's waiting, [pause short] then calls cts dot Cancel. [pause short] Finally, it prints that Cancel has returned. [pause short]
+
+Here's what happens. [pause short] The lambda passed to Register is added to the source's registry. [pause short] Nothing runs it until Cancel is actually called. [pause short] At that exact moment, the source walks its registry and invokes the callback right before Cancel returns. [pause short] That's why the output order is guaranteed. [pause short] The message saying cancellation was requested always prints before the message saying Cancel has returned. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at cooperative cancellation inside a long-running loop. [pause short] Processing a large batch of records in a background service is where cancellation design really matters. [pause short] Checking at the wrong points can make cancellation feel unresponsive, [pause short] or leave data half-processed. [pause short]
+
+In the code on the page, the method Process Batch Async takes a list of orders and a Cancellation Token. [pause short] It loops through each order using a foreach loop. [pause short] At the top of every iteration, it calls token dot Throw If Cancellation Requested. [pause short] Then it awaits Validate Async, Charge Payment Async, and Ship Order Async, passing the token into each one. [pause short]
+
+Notice that the check happens once per iteration, right at the top. [pause short] That's a sensible, regular point where stopping leaves the system in a clean, well-defined state. [pause short] The method doesn't check again in the middle of processing a record, [pause short] so a record isn't left partially charged and partially shipped. [pause short] This is the key design skill: checking often enough to be responsive, [pause short] but only at points where stopping is safe. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of a fire alarm, not a checklist you re-read every second. [pause short] Polling Is Cancellation Requested in a loop is like periodically looking up from your desk to check if the fire light is on. [pause short] Registering a callback is like installing an actual fire alarm. [pause short] It goes off and reacts the instant the alarm is triggered, whether you were looking up or not. [pause short]
+
+Creating a linked token source is like wiring two separate alarms, [pause short] a manual pull station and an automatic smoke detector, [pause short] into one shared bell. [pause short] Either one triggers the same evacuation, [pause short] and everyone downstream only needs to listen for that one bell. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's examine the disposal ordering gotcha inside the runtime. [pause short]
+
+Step one: Cancel runs callbacks synchronously on the calling thread. [pause short] Every registered callback finishes before Cancel returns. [pause short] This is predictable, [pause short] but it means a callback could still be executing on one thread when another thread decides to dispose the Cancellation Token Source. [pause short]
+
+Step two: disposing a source while a callback might still be running needs care. [pause short] Calling Dispose on a source releases its underlying resources, including any timer set by Cancel After. [pause short] If a callback registered via Register is running on another thread while Dispose is called, [pause short] there's a race between the callback using resources and the source being torn down. [pause short] This can cause subtle bugs in production. [pause short]
+
+Step three: the safe pattern is to let Cancel or natural completion finish before disposing. [pause short] Use a using declaration on the source at the scope that owns it. [pause short] That way, disposal happens naturally after the awaited operation and any cancellation have fully unwound, [pause short] rather than racing from another thread. [pause short]
+
+Step four: unregister callbacks you no longer need. [pause short] Calling token dot Register returns a Cancellation Token Registration handle. [pause short] Disposing that registration removes the callback from the registry. [pause short] If your work finishes before cancellation occurs, disposing the registration prevents the callback from firing later, [pause short] and frees the memory reference. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common mix-ups. [pause short]
+
+First, thinking cancellation is like an exception thrown from the outside. [pause short] It's not. It's entirely cooperative. [pause short] Calling Cancel doesn't forcibly interrupt running code like a thread abort. [pause short] It flips a flag and runs registered callbacks. [pause short] If a piece of code never checks Is Cancellation Requested, never calls Throw If Cancellation Requested, and never uses a cancellation-aware API, [pause short] it keeps running completely unaffected, no matter how many times Cancel is called. [pause short]
+
+Second, thinking a linked token source's token is the same object as the tokens it was created from. [pause short] It's not. It's a new, independent token. [pause short] Create Linked Token Source returns a brand-new source with its own distinct token. [pause short] That token happens to be wired, via callbacks, to cancel when any input token cancels. [pause short] Canceling the linked source directly doesn't cancel the original input tokens. [pause short] The relationship only flows one way, from the originals into the linked source. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is only checking cancellation at the very start of a long-running method. [pause short] On the page, you'll see a method called Process All Async that checks the token once at the top, [pause short] then loops over thousands of items for minutes with no further check. [pause short] The fix is to check at regular points inside the loop, like once per iteration. [pause short]
+
+The second mistake is checking cancellation so often that it hurts readability or performance. [pause short] Calling Throw If Cancellation Requested after every single line inside a fast inner loop that takes microseconds adds noise and overhead. [pause short] Match your check frequency to the actual duration of the work. [pause short] Checking once per iteration over meaningful units, like a record or a batch, is usually right. [pause short]
+
+The third mistake is disposing a Cancellation Token Source from a different thread while another thread might still be canceling it. [pause short] Manually calling Dispose on a shared source while another thread calls Cancel creates the race condition we discussed in Under the Hood. [pause short] Prefer using a using declaration scoped to the code that owns the source, [pause short] so disposal happens after the operation fully completes. [pause short]
+
+[pause long] When should I use it? [pause short]
+
+Reach for these tools in specific scenarios. [pause short] Use Cancel After for any operation that needs a hard timeout with no external caller required. [pause short] Use Create Linked Token Source when a method needs to honor a caller's token while enforcing its own internal timeout. [pause short] Use Register for reactive cleanup that must happen the instant cancellation occurs. [pause short] And when writing any long-running loop, deliberately decide where checking cancellation is both responsive and safe. [pause short]
+
+Keep things proportionate. [pause short] Short, fast operations rarely need explicit checks beyond passing the token down to async APIs. [pause short] Don't use Register callbacks for logic that's simpler as a periodic check in a loop. [pause short] Cancellation adds complexity, so add it where work is genuinely long-running or interruptible. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+Think of the callback registry as a subscription list on the source. [pause short] Register subscribes to notifications, and Cancel notifies every subscriber synchronously. [pause short] Cancel After is an automatic, timer-driven Cancel call. [pause short] Create Linked Token Source creates one new token wired to fire when any source token fires. [pause short] And the disposal gotcha reminds us not to tear down a source while Cancel or a callback might still be running. [pause short]
+
+Remember: cancellation is cooperative and opt-in. [pause short] Is Cancellation Requested is polling, while Register is reactive notification, both powered by the registry. [pause short] Check cancellation at sensible points in your loops. [pause short] And scope your source lifetime with a using declaration so disposal happens naturally after completion. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Here's what to remember from this lesson. [pause short]
+
+A Cancellation Token Source maintains a callback registry. [pause short] Token dot Register subscribes a callback, and Cancel synchronously invokes every registered callback. [pause short] This mechanism powers both reactive notifications and the Is Cancellation Requested flag. [pause short]
+
+Cancel After provides automatic timer-based cancellation without needing an external caller. [pause short]
+
+Create Linked Token Source combines multiple cancellation signals, like a caller's token and an internal timeout, into one token that fires when any signal fires. [pause short]
+
+Disposing a Cancellation Token Source while Cancel or a callback is still running on another thread causes a race condition. [pause short] Scope your source with a using declaration to ensure disposal happens after the operation finishes. [pause short]
+
+In long-running loops, check Throw If Cancellation Requested at sensible boundaries, like between items, so cancellation is responsive and safe. [pause short]
+
+That's the end of this lesson on cancellation tokens under the hood. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

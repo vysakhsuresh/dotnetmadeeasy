@@ -1,0 +1,83 @@
+Performance optimization. [pause short] In this lesson, you'll learn how to turn a slow number on a dashboard into a profiled, fixed, and verified line of code. [pause short]
+
+The dashboard we built in the Monitoring lesson is where we first see a real slow spot in our Order Flow app. [pause short] We've already seen how to find bottlenecks in the Profiling lesson and how to measure them in the Benchmarking lesson. [pause short] This lesson brings all those pieces together. [pause short] We'll walk through the entire loop of measuring, optimizing, and verifying against a real problem: a database query that gets slower as more data is added. [pause short]
+
+[pause long] What is it? [pause short]
+
+Optimizing our Order Flow app means finding a real, measured slow spot rather than just guessing. [pause short] We use the dashboard from our Monitoring lesson and the tools from our Profiling lessons to find the hot path. [pause short] Then we fix that specific path with the right technique and prove the fix actually worked. [pause short] We don't just trust that a change which looks faster actually is faster. [pause short]
+
+To put it technically, the loop starts when a histogram on our dashboard flags a regression in the p ninety-nine. [pause short] That's the slowest one percent of our requests. [pause short] We narrow down the cause using a tool called dot net trace against a running app. [pause short] We confirm the specific query using E F Core logging, which is a technique we learned for finding database bottlenecks. [pause short] Finally, we fix it with a targeted change, verify it with Benchmark dot net, and confirm it holds up under pressure with a load test. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+The problem we're looking at is called an N plus one query. [pause short] These are invisible until they aren't. [pause short] As we saw in the Production Incident Analysis lesson, a missing line of code can turn one database query into dozens of separate queries. [pause short] This usually sails through code review because if you only have three rows of test data, you won't notice the difference. [pause short] But when a real customer has twenty orders with fifteen items each, the cost of all those extra database trips starts to multiply. [pause short] By the time it shows up, it's already live in production. [pause short]
+
+The solution is to measure the real hot path and fix it precisely. [pause short] We don't want to fall into the trap of adding eager loading everywhere just in case. [pause short] That's a blanket optimization that can cause other problems. [pause short] Instead, we use a disciplined loop. [pause short] We let the dashboard point us to the actual problem, find the exact query responsible, apply one targeted fix, and then use benchmarks and load tests to prove it helped. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Here's the loop applied to our Order Flow app. [pause short] First is the dashboard signal. [pause short] We see the checkout duration for the slowest users is climbing. [pause short] That's a real measurement, not a guess. [pause short] Second, we profile. [pause short] We use dot net trace and E F Core logging to pinpoint the exact query that has that N plus one shape. [pause short] Third, we fix it precisely. [pause short] We make one targeted change to the Order Repository and touch nothing else. [pause short] Fourth, we verify. [pause short] Benchmark dot net confirms that the speed and the memory used have both improved, and a load test confirms it holds up when many people use the app at once. [pause short]
+
+[pause long] How it works. [pause short]
+
+Let's follow a checkout slowdown from the first spike to the verified fix. [pause short]
+
+Step one: the dashboard flags it. [pause short] The checkout duration for the slowest one percent of users has climbed from about one hundred twenty milliseconds to nine hundred milliseconds. [pause short] There isn't a traffic spike or a new deploy, just a steady degradation. [pause short]
+
+Step two: dot net trace confirms where the time goes. [pause short] We look at a flame graph from a live instance. [pause short] It shows that a huge share of time is being spent inside a method called Get Order History Async. [pause short] Specifically, it's spending time repeatedly calling the database driver, N P G S Q L, to execute commands. [pause short]
+
+Step three: E F Core logging names the exact query. [pause short] When we enable logging, we see the smoking gun. [pause short] There's one query for the customer's orders, followed by one additional query for every single order to load its items. [pause short] This is a classic N plus one pattern that grows as a customer's history grows. [pause short]
+
+Step four: one targeted fix. [pause short] We add a call to dot Include for the items. [pause short] This restores eager loading for this one method. [pause short] We don't apply this everywhere else speculatively. [pause short]
+
+Step five: Benchmark dot net and a load test close the loop. [pause short] We compare the old and new versions. [pause short] We confirm the average time and the number of queries dropped. [pause short] Then a load test confirms that the checkout speed returns to normal even when the system is busy. [pause short]
+
+[pause long] A simple example. [pause short]
+
+Let's look at the fix and the benchmark that proves it. [pause short]
+
+In the before version, we have an async task that returns a list of orders called Get Order History Async. [pause short] It finds orders for a customer I D and turns them into a list. [pause short] Then, it loops through every order and accesses the items count. [pause short] Because those items weren't loaded yet, E F Core has to go back to the database for every single order in that list. [pause short]
+
+In the after version, we use a single line. [pause short] We get the orders where the customer I D matches, but we add dot Include and point it to the items. [pause short] This fetches everything in one single trip to the database. [pause short]
+
+To prove this works, we use a class called Order History Benchmarks with a Memory Diagnoser attribute. [pause short] We set up a test database using Testcontainers with forty orders and about eight items each. [pause short] We use forty orders because a tiny amount of data would hide the problem we're trying to fix. [pause short] One benchmark runs the lazy version, and the other runs the eager loaded version. [pause short] The Allocated column in the results tells us exactly how much memory each version used, turning a hunch into a hard number. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Winning in an isolated benchmark doesn't always mean the fix holds up in the real world. [pause short] That's why we use a load test. [pause short] We replay a realistic mix of requests against a staging environment that looks just like production. [pause short] We use the same large data volume, but now we have fifty concurrent virtual users instead of just one. [pause short] This proves the fix survives things like connection pool pressure and database contention. [pause short] If the checkout speed stays fast and the connection pool doesn't run out of room, then we know the incident is truly closed. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of this as a diagnosis, a treatment, and a follow-up scan. [pause short] A doctor doesn't treat a patient based on a hunch. [pause short] They use imaging like an X-ray to confirm exactly where the problem is. [pause short] That's profiling. [pause short] Then they apply a targeted treatment to that exact spot. [pause short] That's the fix. [pause short] Finally, they do a follow-up scan to confirm the treatment actually worked before sending the patient home. [pause short] That's the benchmark and the load test. [pause short] If you skip the diagnosis, you might treat the wrong thing. [pause short] If you skip the follow-up, you might think you're finished when the problem is still there. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+You might wonder why we need both a benchmark and a load test. [pause short] A benchmark runs code in a clean, isolated room. [pause short] It's great for comparing two versions of a method to see which is faster on its own. [pause short] But it doesn't show what happens when dozens of requests are fighting for the same database C P U or the same cache entries. [pause short] A fix that looks great in a benchmark might behave differently under real load. [pause short] Benchmarking compares candidates, but load testing proves behavior under pressure. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+The first confusion is thinking a one-line fix doesn't need a benchmark. [pause short] Just because a change is small doesn't mean its impact is small. [pause short] Adding one Include call can change the query count from fifty down to one. [pause short] You can't judge that impact just by looking at the code, you have to measure it. [pause short]
+
+The second confusion is thinking you should now eagerly load everything defensively. [pause short] That's the opposite of what we're learning. [pause short] If you add Include to every query in your app just in case, you'll end up fetching massive amounts of data that you never use. [pause short] That just trades one performance problem for another. [pause short] Only fix the paths where the evidence tells you there's a problem. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is jumping straight to a fix from a dashboard symptom. [pause short] If you see a slowdown and immediately guess it's the payment gateway or the cache, you're likely to rewrite code that wasn't the problem. [pause short] Always profile first. [pause short] Developer intuition is famously wrong about where time is actually spent. [pause short]
+
+The second mistake is benchmarking against toy rows. [pause short] If you run your benchmark against a database with only three orders, you won't see the regression. [pause short] You have to seed your test database with a realistic amount of data to see the real impact. [pause short]
+
+The third mistake is treating a passing benchmark as total proof. [pause short] Don't ship a fix just because a benchmark looks good. [pause short] You need that follow-up load test to make sure the advantage survives real production traffic. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Always start from a real, measured signal like a dashboard or a customer report. [pause short] Never start from a guess. [pause short] Profile before you touch the code every single time, even if the fix seems obvious. [pause short] The profiling step is what proves your guess was right. [pause short] Finally, verify with both a benchmark and a load test. [pause short] A good rule of thumb is that if you can't point to a specific metric or profiler output that told you where to look, you aren't optimizing, you're just guessing. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+The dashboard is the symptom. [pause short] The profile and logging are the diagnosis. [pause short] The fix is the precise treatment. [pause short] And the benchmark and load test are the follow-up confirmation. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+We use a measure, optimize, and verify loop that starts with a real dashboard signal. [pause short] N plus one queries are a common bug that stays hidden with small data but causes real pain at production scale. [pause short] When we find one, the fix should be precisely scoped to that one method rather than sprayed across the whole codebase. [pause short] We use benchmarks to prove a fix is better in isolation and load tests to prove it works under real pressure. [pause short]
+
+That's the end of this lesson on performance optimization. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

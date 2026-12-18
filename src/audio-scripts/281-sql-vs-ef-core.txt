@@ -1,0 +1,137 @@
+Sequel versus E F Core. [pause short] By the end of this lesson, you'll know when to use E F Core, [pause short] when raw sequel is genuinely the right choice, [pause short] and how to pick between them for any specific query. [pause short]
+
+Saying E F Core is always right or raw sequel is always faster are both wrong for the exact same reason. [pause short] They're trying to give a single answer to a question that only ever has an honest answer once you look at one specific query. [pause short]
+
+Somewhere on the internet right now, two developers are arguing past each other. [pause short] One says just use raw sequel, because object mappers are slow. [pause short] The other says just use E F Core, because hand-writing sequel is a maintenance nightmare. [pause short] Both of them are describing something real, [pause short] and both of them are wrong to state it as a rule for everything. [pause short] The honest answer was never always one or the other. [pause short] It's, it depends on the specific query, [pause short] and here's exactly what it depends on. [pause short]
+
+You've spent this entire part of the course learning E F Core deeply, [pause short] from query optimization and compiled queries, [pause short] to transactions, concurrency, connection management, stored procedures, bulk operations, and caching. [pause short] You've also learned, back in the Parameters lesson, that raw sequel done carelessly is a genuine security liability. [pause short] And in the Profiling dot net Applications lesson, you saw that feeling slow is never a substitute for actually measuring where time goes. [pause short]
+
+This lesson pulls all of that together into one honest, practical guide. [pause short] You'll learn the specific cases where raw sequel or A D O dot net genuinely outperforms E F Core, [pause short] the much more common cases where E F Core is the better tool, [pause short] and how to make the decision without falling into either extreme camp. [pause short]
+
+[pause long] What is it? [pause short]
+
+Here's the simple explanation. [pause short] This isn't a lesson about a new tool, because you already have both tools in your hands. [pause short] E F Core translates your C sharp link code into sequel, [pause short] tracks your objects, [pause short] and handles connections, transactions, and change detection for you. [pause short] Raw sequel, whether through A D O dot net directly or through E F Core's own From Sequel Raw or From Sequel Interpolated methods, [pause short] hands you full, direct control over the exact sequel text that runs, [pause short] with none of E F Core's translation or tracking layered on top. [pause short] The question this lesson answers is, given one specific task, which one is actually the right choice? [pause short]
+
+Now for the technical definition. [pause short] E F Core is an object-relational mapper. [pause short] It translates link expression trees into parameterized sequel at query time, [pause short] manages an in-memory identity map and change-tracking graph, as you saw in the Caching Strategies lesson, [pause short] and generates INSERT, UPDATE, and DELETE statements when you call Save Changes Async. [pause short]
+
+Raw sequel and A D O dot net are the direct database-driver layer sitting underneath all of that. [pause short] There's no translation step, no tracking, and no automatic statement generation. [pause short] You write the exact sequel text, safely parameterized, [pause short] and read the results back yourself. [pause short] E F Core is built on top of A D O dot net, not a replacement for it. [pause short] That's why dropping down to raw sequel for one specific query, inside an application built with E F Core, is a fully supported capability rather than breaking away from the framework. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+To understand why this is a real question, you need to see that both side's extreme arguments are describing real, narrow truths. [pause short]
+
+The statement that object mappers are slow comes from a real place. [pause short] E F Core's translation layer, change tracking, and general-purpose sequel generation do carry real overhead compared to sending raw sequel directly. [pause short] And for a handful of unusual, hand-tuned queries, E F Core's link translation might not produce the exact execution plan a database administrator would write by hand. [pause short]
+
+On the flip side, the statement that hand-written sequel is a maintenance nightmare is also describing something real. [pause short] A codebase full of sequel strings scattered across methods loses compile-time checking whenever query shapes change. [pause short] It becomes fragile the moment a database column is renamed, [pause short] and it reintroduces security risks like sequel injection anywhere a developer gets careless with parameters. [pause short]
+
+Both statements are true for the narrow situations they describe, [pause short] and false as a general rule for everything else. [pause short]
+
+That's why E F Core doesn't force an all-or-nothing choice. [pause short] Because it's built on A D O dot net, it exposes built-in methods like From Sequel Raw, From Sequel Interpolated, Execute Sequel Raw, and Execute Sequel Interpolated. [pause short] That lets you default to link for most of your app, where its speed and safety wins are huge, [pause short] while selectively dropping to raw sequel for the rare query that genuinely needs it, [pause short] without rebuilding the rest of your data access code. [pause short]
+
+[pause long] The big picture. [pause short]
+
+Let's look at how to make the decision as a clear sequence of steps, rather than flipping a coin. [pause short]
+
+Step one is your default. [pause short] Write it in link. [pause short] This covers the overwhelming majority of real application code, such as standard create, read, update, and delete actions, filtered lists, projections, and loading related items. [pause short]
+
+Step two asks a question. [pause short] Is this specific query a complex reporting query with set-based logic, or does it need exact control over the generated sequel? [pause short] If yes, consider raw sequel or a stored procedure for this single query, as you saw in the Stored Procedures lesson. [pause short]
+
+Step three asks another question. [pause short] Is a hot path measurably slow, based on real profiling tools, and not just a guess? [pause short] As you learned in the Profiling dot net Applications lesson, if profiling points directly to E F Core's generated sequel as the actual bottleneck, and not the network or a missing index, only then is hand-tuning that query with raw sequel worth the maintenance cost. [pause short]
+
+Step four is the default outcome. [pause short] If there's no profiled evidence, no complex reporting needs, and no requirement for exact sequel control, stay in link. [pause short] The default remains correct, and it usually is. [pause short]
+
+[pause long] When raw sequel genuinely wins. [pause short]
+
+There are four legitimate cases where raw sequel is the better choice. [pause short]
+
+First, complex reporting queries. [pause short] Multi-table pivots, window functions, recursive queries, and database-specific features are often far clearer and more efficient as hand-written sequel than as a deeply nested link expression straining to represent the same logic. [pause short] Forcing a sequel-shaped report through link can end up producing code that's harder to read and less efficient. [pause short]
+
+Second, bulk set-based operations. [pause short] As you saw in the Bulk Operations lesson, methods like Execute Update and Execute Delete close most of this gap in link. [pause short] But for giant one-time bulk inserts, a dedicated bulk tool or custom batch sequel can still outperform row-by-row tracked operations. [pause short]
+
+Third, when you need exact control over the generated sequel. [pause short] Occasionally, a query needs a specific index hint, a particular join strategy, or a query shape that E F Core's translator won't generate from link. [pause short] When the exact sequel text matters, raw sequel is the only way to guarantee it. [pause short]
+
+Fourth, on a hot path after profiling, and never before. [pause short] This is the reason people bring up most often, but earn least often. [pause short] Guessing that a query will be faster in raw sequel is just a guess. [pause short] In the Profiling dot net Applications lesson, you learned why performance guesses are usually wrong. [pause short] The right process looks like this. [pause short] First, tools like dot net dash counters or a profiler show that a specific endpoint is slow. [pause short] Second, calling To Query String or checking query logs shows the exact sequel E F Core generated. [pause short] Third, comparing that generated sequel against a hand-tuned version proves a real, measured speed improvement. [pause short] Only then is raw sequel for that one query justified. [pause short] Skipping straight to raw sequel without that proof is falling into premature optimization. [pause short]
+
+[pause long] When E F Core is the better tool. [pause short]
+
+Now let me explain why E F Core is the right choice for the vast majority of your code. [pause short]
+
+First, everyday C R U D operations. [pause short] Loading an object, changing a property, and saving takes a few clean lines in link with change tracking, instead of manual SELECT and UPDATE statements. [pause short]
+
+Second, maintainability and refactoring. [pause short] If you rename a property in your model, every link query referencing it is updated automatically or catches errors at compile time. [pause short] A raw sequel string with the old column name will keep compiling silently, then crash when your app runs. [pause short]
+
+Third, compile-time type safety. [pause short] A typo in a link property name is caught instantly by the compiler before you ever run the app. [pause short] A typo in a hand-written sequel string is a runtime error, caught by tests at best and by users at worst. [pause short]
+
+Fourth, automatic protection against sequel injection. [pause short] Sequel generated by link is automatically parameterized every single time. [pause short] Developers don't need to remember parameter rules on every query, because there's no raw string building where mistakes can happen. [pause short]
+
+Beyond these technical points, E F Core makes you faster at writing correct code for most data access tasks. [pause short] That developer productivity win means fewer bugs, easier onboarding for team members, and less code to review. [pause short]
+
+[pause long] A real-world example. [pause short]
+
+Let's look at how both tools can live side by side in a single retail application. [pause short]
+
+First, standard order management uses E F Core and link. [pause short] A method named Get Order Async takes an order ID, calls context dot Orders, uses Include to fetch line items, adds As No Tracking for performance, and calls First Or Default Async. [pause short] Another method named Update Shipping Status Async finds the order by ID using Find Async, updates its status property, and calls Save Changes Async. [pause short] This is clean, safe, everyday C R U D code. [pause short]
+
+Right alongside it, there's a quarterly finance report. [pause short] It needs database-specific window functions using L A G to calculate month-over-month revenue changes, which wouldn't translate cleanly from link. [pause short] So it drops down to raw sequel. [pause short] A method named Get Monthly Revenue Trend Async uses context dot Database dot Sequel Query, passing a parameterized SQL query string that selects Month, Revenue, and calculates Month Over Month Change using L A G OVER Month from Monthly Revenue View for a given year, returning a list with To List Async. [pause short]
+
+Writing that single report in raw sequel didn't require abandoning E F Core anywhere else in the project. [pause short] Both tools coexist peacefully in the exact same codebase, picked query by query. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of your data access tools like a full toolbox. [pause short] E F Core is like a powerful cordless drill. [pause short] It's fast, safe, and right for the overwhelming majority of tasks. [pause short] It's what you reach for by default, and what you'd give a beginner without hesitation. [pause short]
+
+Raw sequel is like a precision hand tool in that same box, like a specialized chisel or screwdriver for a tricky corner the drill can't reach. [pause short] A good craftsperson doesn't pledge loyalty to the drill and refuse the chisel, [pause short] nor do they use the chisel on every screw just because it feels more precise. [pause short] They pick the tool that fits the task at hand. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+Let's look at why guessing about E F Core's performance is unreliable. [pause short]
+
+First, E F Core's query translator is not naive. [pause short] It's a mature, actively developed pipeline. [pause short] For standard query shapes, the sequel it generates is very close to what an experienced developer would write by hand. [pause short]
+
+Second, feeling like a query should be slow is an intuition you shouldn't trust. [pause short] As you learned in the Profiling dot net Applications lesson, when you actually profile a slow feature, the real bottleneck is frequently a missing index, an N plus one query issue from the Avoiding L I N Q Performance Traps lesson, network latency, or application logic, rather than E F Core's sequel translation. [pause short]
+
+Third, the only reliable way to know is to check. [pause short] You can inspect the actual generated sequel using To Query String or query logging before rewriting anything in raw sequel. [pause short] Often, adding As No Tracking or refining your projection fixes the issue without touching raw sequel at all. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+Let's clear up two common mix-ups. [pause short]
+
+First, some people think picking raw sequel for one query means abandoning E F Core for that entire feature. [pause short] That's not true. [pause short] As you saw in our example, one method can use raw sequel via Sequel Query for a report, while every other method in the same class and D B Context uses standard link. [pause short] The decision is made per query, not per project. [pause short]
+
+Second, people often assume that if E F Core generates slightly longer sequel text than a human would write, it must be slower. [pause short] Verbose sequel text isn't proof of bad performance. [pause short] Database query planners frequently generate identical execution plans for different-looking sequel queries. [pause short] As you saw in the D B Performance Troubleshooting lesson, judge by measured execution time and query plans, not by how pretty the SQL looks to a human. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is reaching for raw sequel as a default habit just in case it's faster. [pause short] Writing raw sequel for basic queries without profiling evidence is unnecessary. [pause short] Default to link, and earn the switch to raw sequel with real complexity or measured proof. [pause short]
+
+The second mistake is assuming abstractions are always too slow to use. [pause short] Every abstraction layer adds a tiny cost, but non-zero cost doesn't mean it's the bottleneck in your app. [pause short] Always use profiling tools to find real bottlenecks. [pause short]
+
+The third mistake is forgetting parameter rules when writing raw sequel. [pause short] Switching to raw sequel doesn't mean safety rules go away. [pause short] Every raw sequel call must use parameters rather than string concatenation, as you learned in the Parameters and Stored Procedures lessons. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Here's how to choose for different situations. [pause short]
+
+For everyday C R U D, filtered lists, and projections, use E F Core and link. [pause short]
+
+For complex multi-table reporting with window functions or recursive logic, use raw sequel or a stored procedure. [pause short]
+
+For giant one-time bulk inserts beyond what E F Core handles, use a dedicated bulk library or batch sequel. [pause short]
+
+For a query that needs a specific index hint or join strategy, use raw sequel for that single query. [pause short]
+
+If a query feels slow but hasn't been measured, profile first using the techniques from the Profiling dot net Applications lesson. [pause short]
+
+And for a measured hot path where profiling proves E F Core's sequel is the bottleneck, use raw sequel for that path, verified with before and after benchmarks. [pause short]
+
+As a rule of thumb, default to link everywhere it isn't getting in your way, and drop to raw sequel selectively when complexity or measured evidence demands it. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+E F Core is your default tool for most application code. [pause short] Raw sequel is a precision tool earned by complexity or profiling evidence, not intuition. [pause short] You pick per query, and both tools coexist in the same codebase. [pause short] Always EF Core and always raw sequel are both wrong for the same reason. [pause short] The honest answer only ever exists at the level of one specific query. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+Raw sequel genuinely wins for complex set-based reporting, exact control over generated sequel, giant bulk operations, and hot paths confirmed by profiling. [pause short] E F Core is the better tool for everyday C R U D, maintainability, type safety, and automatic sequel injection protection. [pause short] Neither tool wins everywhere, so make your choice query by query based on real evidence. [pause short] Because E F Core is built on A D O dot net, methods like From Sequel Interpolated let you drop to raw sequel without leaving E F Core. [pause short] And always measure first before deciding to rewrite code in raw sequel. [pause short]
+
+That's the end of this lesson on E F Core versus raw sequel. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.

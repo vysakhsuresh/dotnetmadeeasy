@@ -1,0 +1,113 @@
+Caching in OrderFlow. [pause short] In this lesson, you'll see how we apply caching to a real enterprise app, [pause short] deciding exactly what to cache and how to keep that data accurate across many servers. [pause short]
+
+The lessons on Caching, Distributed Caching, and Caching Strategies gave you the tools. [pause short] Now it's time to use them. [pause short] OrderFlow runs as more than one instance, [pause short] so we have to be very specific about which tool we pick. [pause short]
+
+Back in the Designing Enterprise Apps lesson, we decided that OrderFlow must be able to scale. [pause short] That means having more than one copy of the program running at once behind a load balancer. [pause short] Because of this, the I Memory Cache you saw in the Caching lesson is the wrong tool. [pause short] If each instance kept its own private memory cache, they'd quickly disagree on things like product prices or stock levels. [pause short] That's exactly the problem the Distributed Caching lesson solves. [pause short]
+
+We won't re-teach the basics here. [pause short] Instead, we're looking at the actual decisions for OrderFlow: [pause short] what gets cached, what stays in the database, and how we make sure a customer never sees an old price after a staff member updates it. [pause short]
+
+[pause long] What is it? [pause short]
+
+OrderFlow caches exactly one thing with real intent: [pause short] the product catalog. [pause short] We use I Distributed Cache, [pause short] backed by Redis, [pause short] so every instance shares the same information. [pause short]
+
+Let's look at why we cache some things and not others. [pause short]
+
+First, the product catalog. [pause short] This is the list of products you get from the A P I. [pause short] We cache this because it's read constantly by customers, [pause short] but only changed occasionally by staff. [pause short] Since it's changed through one known path, it's easy to manage. [pause short]
+
+Second, a single order's current status. [pause short] We do not cache this. [pause short] As you'll see in the Background Processing lesson, an order status changes at almost every step of the pipeline. [pause short] When data changes as often as it's read, caching adds a lot of work for very little gain. [pause short]
+
+Third, a customer's order history. [pause short] We don't cache this either. [pause short] As we saw in the Database lesson, these queries are already fast and small. [pause short] The risk of showing a customer stale data outweighs the tiny speed boost we might get. [pause short]
+
+[pause long] Why does it exist? [pause short]
+
+Without caching, every single request to see products hits the database. [pause short] Even though we built that query to be fast in the Database lesson, it's still a full trip to the database every time. [pause short]
+
+The Distributed Caching lesson explained why OrderFlow needs a shared cache. [pause short] With several instances running, an in-process cache can't be trusted. [pause short] Each instance would decide on its own when its data is old. [pause short] A shared, external cache like Redis is the only way to keep every instance giving the same answer. [pause short]
+
+[pause long] Big picture. [pause short]
+
+Imagine every OrderFlow instance is connected to one shared cache. [pause short] Instance A, Instance B, and Instance C all talk to the same Redis cache. [pause short] That cache holds one copy of the product catalog. [pause short] If there's a cache miss, or if the data has been cleared, the app goes to the OrderFlow D B Context to talk to the products table in the database. [pause short]
+
+Because they all use the same Redis server, there's no way for Instance A to see an updated price while Instance B sees an old one. [pause short] This is a guarantee that the local I Memory Cache just couldn't make. [pause short]
+
+[pause long] How it works. [pause short]
+
+We use the cache-aside pattern from the Distributed Caching lesson and apply it to our Product Service. [pause short] It happens in four steps. [pause short]
+
+Step one. [pause short] A read check happens first. [pause short] The Get By I D method in the Product Service checks I Distributed Cache for a key like product, colon, followed by the I D. [pause short] It does this before it ever touches the database repository. [pause short]
+
+Step two. [pause short] If the data isn't there, it's a miss. [pause short] The app falls through to the database repository we built in the Database lesson. [pause short] It runs the real query, turns the result into a jason string, and writes it back to Redis with a short expiration time. [pause short]
+
+Step three. [pause short] When a staff member updates a product, we use explicit invalidation. [pause short] This comes from the Caching Strategies lesson. [pause short] The moment the Update method saves a change to the database, it also tells the cache to remove that specific product entry. [pause short] This means no customer sees an old price once the update is finished. [pause short]
+
+Step four. [pause short] We use a short expiration as a safety net. [pause short] While our main plan is to clear the cache manually when data changes, we also set a five-minute time-to-live. [pause short] This catches any updates that might have happened through a path that forgot to clear the cache. [pause short]
+
+[pause long] Simple example. [pause short]
+
+Let's look at the code for the Product Service using the cache-aside pattern. [pause short]
+
+The class takes an I Product Repository and an I Distributed Cache. [pause short] It has a small helper method to create a cache key string from a Guid I D. [pause short]
+
+In the Get By I D Async method, we first try to get a string from the cache using that key. [pause short] If the string isn't null, we turn that jason back into a Product object and return it. [pause short] If it is null, we ask the repository to get the product from the database. [pause short] If the database finds it, we turn that product into a jason string and save it in the cache with a five-minute expiration before returning it. [pause short]
+
+In the Update Async method, we do two things. [pause short] First, we tell the repository to update the product in the database. [pause short] Second, we tell the cache to remove the entry for that product I D. [pause short] This is that event-based invalidation we talked about. [pause short]
+
+Every instance running this code uses the exact same cache keys. [pause short] There's no risk of different servers having different versions of the data. [pause short]
+
+[pause long] Real-world example. [pause short]
+
+Imagine a staff member corrects a wrong price at two fourteen P M. [pause short] The Update Async method saves the new price to the database and immediately removes the old price from Redis. [pause short]
+
+The very next customer who asks for that product will trigger a cache miss. [pause short] It doesn't matter which server they talk to. [pause short] The app will go to the database, see the new price, and put it in the cache. [pause short]
+
+Compare that to the old I Memory Cache way. [pause short] Only the specific server the staff member talked to would know the price changed. [pause short] Every other server would keep showing the old price until their own local timers ran out. [pause short]
+
+[pause long] An analogy. [pause short]
+
+Think of the difference between one shared price board and three separate notepads. [pause short]
+
+If three cashiers each keep their own notepad of today's prices, that's like I Memory Cache. [pause short] When a price changes, the first cashier to update their notepad leaves the other two quietly wrong until they happen to notice. [pause short]
+
+But if there's one big price board on the wall that every cashier reads from, that's I Distributed Cache. [pause short] The moment anyone changes the board, every cashier sees the correct price instantly. [pause short] There was only ever one copy to begin with. [pause short]
+
+[pause long] Under the hood. [pause short]
+
+The Caching Strategies lesson warned us about a specific risk. [pause short] What happens if a price is changed without going through the Product Service? [pause short]
+
+Maybe someone runs a bulk import script, or a direct database update using raw sequel. [pause short] In those cases, the code that clears the cache never runs. [pause short] This leaves a stale price in the cache. [pause short] This is exactly why we use that five-minute safety net. [pause short] It's a belt-and-suspenders approach for when things happen outside the normal flow. [pause short]
+
+[pause long] Common confusion. [pause short]
+
+First, you might think caching more data always makes an app faster. [pause short] That's not true for data that changes a lot. [pause short] An order's status changes many times as it's processed. [pause short] Caching it would mean clearing the cache almost every time we write to it. [pause short] That adds a lot of complexity for almost no benefit. [pause short] We cache the product catalog because it's read much more than it's written. [pause short]
+
+Second, you might worry that if Redis goes down, OrderFlow goes down. [pause short] Actually, the cache-aside pattern is very resilient. [pause short] If Redis is offline, every cache check just fails or returns null. [pause short] The app falls back to the database for every request. [pause short] It will be a bit slower, but it won't be broken. [pause short]
+
+[pause long] Common mistakes. [pause short]
+
+The first mistake is using I Memory Cache just because it's easier to set up. [pause short] Ignoring the scale constraint we set earlier will cause bugs the moment you have a second server running. [pause short]
+
+The second mistake is relying only on the five-minute timer. [pause short] Some people skip the manual removal step, thinking five minutes is short enough. [pause short] But for a business, showing a wrong price for five minutes is a real problem that's easy to avoid. [pause short]
+
+The third mistake is caching things like live order status just because they are read often. [pause short] Remember, read frequency isn't the only factor. [pause short] If it changes just as often as it's read, it belongs in the database, not the cache. [pause short]
+
+[pause long] When should you use it? [pause short]
+
+Use I Distributed Cache when your system runs on more than one server and the data needs to be the same on all of them. [pause short]
+
+Cache data that's read much more often than it's written, and where a few minutes of being out of date is okay if the safety net has to kick in. [pause short]
+
+Always pair your database writes with a call to clear the cache. [pause short] Never rely on the timer alone. [pause short] A good rule of thumb is this: [pause short] if you don't know every way the data can be changed, you aren't ready to cache it yet. [pause short]
+
+[pause long] A simple way to remember it. [pause short]
+
+In OrderFlow, the product catalog is cached because it's read a lot and changed rarely. [pause short] Order status and history are not cached because they change too often or are too small to matter. [pause short] We use Redis so every server sees the same answer. [pause short] We clear the cache manually on every update, and use a short timer as a backup. [pause short] And remember, if Redis fails, the app keeps working, just a little slower. [pause short]
+
+[pause long] Key takeaways. [pause short]
+
+OrderFlow caches the product catalog using I Distributed Cache and Redis. [pause short] This fits our scale requirements and ensures every server stays in sync. [pause short]
+
+We don't cache order status or history because the trade-off isn't worth it. [pause short] Invalidation is handled by clearing the cache every time we update a product, with a short five-minute timer as a safety net. [pause short]
+
+This cache-aside approach is robust. [pause short] If the cache fails, the app falls back to the database automatically. [pause short] This is the final piece of how OrderFlow handles immediate requests. [pause short] Next, we'll look at how to move slow, heavy work into the background. [pause short]
+
+That's the end of this lesson on caching. [pause short] There's a short quiz on the page to check what you've learned. [pause short] Give it a go before moving on.
